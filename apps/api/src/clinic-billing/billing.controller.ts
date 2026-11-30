@@ -255,7 +255,7 @@ export class BillingController {
       throw new NotFoundException('Unknown report category');
     }
     const typed = category as ReportCategory;
-    // Appointment, doctor and patient reports carry patient visit data: managers only.
+    // Appointment, doctor, revenue and patient reports are for managers only.
     const ctx = MANAGER_ONLY_CATEGORIES.includes(typed)
       ? await this.clinicContext.resolve(session)
       : await this.clinicContext.resolveFinance(session);

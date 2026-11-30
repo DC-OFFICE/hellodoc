@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download, FileSpreadsheet, FileText } from 'lucide-react';
+import { ChevronDown, Download, FileDown, FileSpreadsheet, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -8,6 +8,12 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -57,7 +63,14 @@ type CategoryReport = {
   truncated: boolean;
 };
 
-type Category = 'collections' | 'invoices' | 'appointments' | 'doctors' | 'patients';
+type Category =
+  | 'collections'
+  | 'doctor-revenue'
+  | 'session-collections'
+  | 'invoices'
+  | 'appointments'
+  | 'doctors'
+  | 'patients';
 
 const CATEGORIES: Array<{ id: Category; label: string; description: string; managerOnly: boolean }> = [
   {
@@ -65,6 +78,18 @@ const CATEGORIES: Array<{ id: Category; label: string; description: string; mana
     label: 'Collections',
     description: 'Confirmed receipts and balances for the selected date range.',
     managerOnly: false,
+  },
+  {
+    id: 'doctor-revenue',
+    label: 'Doctor revenue',
+    description: 'Invoiced amounts, collections and refunds per doctor, with each doctor’s share of net collections.',
+    managerOnly: true,
+  },
+  {
+    id: 'session-collections',
+    label: 'Session collections',
+    description: 'Cash, card, bank transfers, refunds and net collections for each consultation session.',
+    managerOnly: true,
   },
   {
     id: 'invoices',
@@ -138,10 +163,15 @@ export function BillingReportsPage() {
   const [exporting, setExporting] = useState<ExportFormat | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function load(target: Category = category, start = from, end = to) {
+  /** Loads the report and returns it in export form, or null if it could not be loaded. */
+  async function load(
+    target: Category = category,
+    start = from,
+    end = to,
+  ): Promise<ExportableReport | null> {
     if (start && end && start > end) {
       setError('The From date must be on or before the To date');
-      return;
+      return null;
     }
     setLoading(true);
     setError(null);
@@ -154,6 +184,7 @@ export function BillingReportsPage() {
         setCollections(data);
         if (!start) setFrom(data.from);
         if (!end) setTo(data.to);
+        return collectionsToExport(data, user?.clinicName);
       } else {
         setCategoryReport(null);
         const data = await api<CategoryReport>(
@@ -162,9 +193,11 @@ export function BillingReportsPage() {
         setCategoryReport(data);
         if (!start) setFrom(data.from);
         if (!end) setTo(data.to);
+        return { ...data, clinicName: user?.clinicName };
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Report failed');
+      return null;
     } finally {
       setLoading(false);
     }
@@ -189,11 +222,15 @@ export function BillingReportsPage() {
     if (!exportable) return;
     setExporting(format);
     try {
+      // Export the dates shown in the filters, even if Apply was not clicked after changing them.
+      const report =
+        exportable.from === from && exportable.to === to ? exportable : await load();
+      if (!report) return;
       if (category === 'collections' && format === 'csv') {
         // Keep the existing audited server-side CSV export for collections.
         const params = new URLSearchParams();
-        if (from) params.set('from', from);
-        if (to) params.set('to', to);
+        params.set('from', report.from);
+        params.set('to', report.to);
         const res = await fetch(`${API_BASE}/clinic/billing/reports/export?${params.toString()}`, {
           credentials: 'include',
         });
@@ -207,7 +244,7 @@ export function BillingReportsPage() {
         link.click();
         URL.revokeObjectURL(url);
       } else {
-        await exportReport(exportable, format);
+        await exportReport(report, format);
       }
     } catch (err) {
       notify.error(err, 'Export failed');
@@ -235,11 +272,12 @@ export function BillingReportsPage() {
   const shownReport = categoryReport && categoryReport.category === category ? categoryReport : null;
 
   return (
-    <div className="space-y-6">
+    // Dark mode: lighter secondary text on this page so report details stay readable.
+    <div className="space-y-6 dark:[--muted-foreground:#d4d4d4]">
       <div className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">Billing reports</h1>
         <p className="text-sm text-muted-foreground">
-          Choose a report, set the date range, then export to CSV, Excel or PDF.
+          Choose a report, set the date range, then export to PDF, Excel or CSV.
         </p>
       </div>
 
@@ -286,33 +324,33 @@ export function BillingReportsPage() {
             <Button type="submit" disabled={loading}>
               {loading ? 'Loading…' : 'Apply'}
             </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={!exportable || exporting !== null}
-              onClick={() => void runExport('csv')}
-            >
-              <Download className="mr-1.5 size-4" />
-              {exporting === 'csv' ? 'Exporting…' : 'CSV'}
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={!exportable || exporting !== null}
-              onClick={() => void runExport('xlsx')}
-            >
-              <FileSpreadsheet className="mr-1.5 size-4" />
-              {exporting === 'xlsx' ? 'Exporting…' : 'Excel'}
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={!exportable || exporting !== null}
-              onClick={() => void runExport('pdf')}
-            >
-              <FileText className="mr-1.5 size-4" />
-              {exporting === 'pdf' ? 'Exporting…' : 'PDF'}
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={!exportable || loading || exporting !== null}
+                >
+                  <Download className="size-4" />
+                  {exporting ? 'Exporting…' : 'Export'}
+                  <ChevronDown className="size-4 opacity-60" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => void runExport('pdf')}>
+                  <FileText />
+                  PDF
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void runExport('xlsx')}>
+                  <FileSpreadsheet />
+                  Excel
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void runExport('csv')}>
+                  <FileDown />
+                  CSV
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </form>
         </CardHeader>
         <CardContent className="px-0 pt-0 pb-0">
