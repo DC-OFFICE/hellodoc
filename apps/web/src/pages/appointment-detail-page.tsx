@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { AppointmentTimingsCard } from '@/components/appointment-timings-card';
+import {
+  APPOINTMENT_CANCELLATION_REASONS,
+  CancellationReasonField,
+} from '@/components/cancellation-reason-field';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -88,6 +92,7 @@ export function AppointmentDetailPage() {
       if (actionTarget.id === appointment.id) setAppointment(updated);
       else setCurrentBooking(updated);
       setShowCancel(false);
+      setCancelReason('');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Cancel failed');
     } finally {
@@ -330,10 +335,11 @@ export function AppointmentDetailPage() {
               Queue number {actionTarget?.queueDisplay ?? appointment.queueDisplay} remains reserved and will
               not be reused.
             </p>
-            <div>
-              <Label>Reason</Label>
-              <Input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
-            </div>
+            <CancellationReasonField
+              id="appointment-cancel-reason"
+              reasons={APPOINTMENT_CANCELLATION_REASONS}
+              onChange={setCancelReason}
+            />
             <div className="flex gap-2">
               <Button
                 type="button"
@@ -342,7 +348,14 @@ export function AppointmentDetailPage() {
               >
                 Confirm cancel
               </Button>
-              <Button type="button" variant="outline" onClick={() => setShowCancel(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setShowCancel(false);
+                  setCancelReason('');
+                }}
+              >
                 Close
               </Button>
             </div>
