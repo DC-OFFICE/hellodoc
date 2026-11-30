@@ -438,7 +438,16 @@ export class BillingService {
                 COALESCE((SELECT SUM(r.amount) FROM ${ctx.quotedSchema}.payment_refunds r
                            JOIN ${ctx.quotedSchema}.payments pay ON pay.id = r.payment_id
                            WHERE pay.invoice_id = i.id),0)::text AS refunded,
-                COALESCE((SELECT SUM(amount) FROM ${ctx.quotedSchema}.invoice_credit_notes c WHERE c.invoice_id = i.id),0)::text AS credits
+                COALESCE((SELECT SUM(amount) FROM ${ctx.quotedSchema}.invoice_credit_notes c WHERE c.invoice_id = i.id),0)::text AS credits,
+                COALESCE((
+                  SELECT json_agg(m.method ORDER BY m.first_paid)
+                  FROM (
+                    SELECT pay.method, MIN(pay.recorded_at) AS first_paid
+                    FROM ${ctx.quotedSchema}.payments pay
+                    WHERE pay.invoice_id = i.id
+                    GROUP BY pay.method
+                  ) m
+                ), '[]'::json) AS payment_methods
          FROM ${ctx.quotedSchema}.invoices i
          JOIN ${ctx.quotedSchema}.patients p ON p.id = i.patient_id
          WHERE ($1::text IS NULL OR i.invoice_number ILIKE $1 OR p.full_name ILIKE $1 OR p.patient_number ILIKE $1)
@@ -468,6 +477,7 @@ export class BillingService {
           paid: money.netPaid,
           balance: money.balance,
           settlement: money.settlement,
+          paymentMethods: row.payment_methods as string[],
           issuedAt: row.issued_at,
           createdAt: row.created_at,
         };
@@ -514,6 +524,8 @@ export class BillingService {
         patient_id: string;
         patient_name: string;
         patient_number: string;
+        session_id: string;
+        doctor_id: string;
         doctor_name: string;
         local_date: string;
         start_at: Date;
@@ -529,6 +541,8 @@ export class BillingService {
                 a.patient_id,
                 pt.full_name AS patient_name,
                 pt.patient_number,
+                a.session_id,
+                s.doctor_id,
                 d.display_name AS doctor_name,
                 to_char(s.local_date, 'YYYY-MM-DD') AS local_date,
                 s.start_at,
@@ -566,6 +580,8 @@ export class BillingService {
           patientId: r.patient_id,
           patientName: r.patient_name,
           patientNumber: r.patient_number,
+          sessionId: r.session_id,
+          doctorId: r.doctor_id,
           doctorName: r.doctor_name,
           localDate: r.local_date,
           startAt: r.start_at.toISOString(),
