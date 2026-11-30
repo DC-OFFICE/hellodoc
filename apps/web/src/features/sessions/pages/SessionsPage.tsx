@@ -15,6 +15,7 @@ import { SessionDetailDialog } from '../components/SessionDetailDialog';
 import { OpenSessionsPanel } from '../components/OpenSessionsPanel';
 import { SessionEmptyState } from '../components/SessionEmptyState';
 import { SessionsCalendarView } from '../components/SessionsCalendarView';
+import { SessionsMonthView } from '../components/SessionsMonthView';
 import { SessionsDataTable, type SessionRow } from '../components/SessionsDataTable';
 import { SessionsPageHeader } from '../components/SessionsPageHeader';
 import {
@@ -26,8 +27,12 @@ import { useSessionFilters } from '../hooks/useSessionFilters';
 import {
   addDaysIso,
   clinicTodayIso,
+  monthGridDates,
   startOfWeekIso,
 } from '../utils/session-formatters';
+
+const CALENDAR_PAGE_LIMIT = 200;
+const CALENDAR_MAX_PAGES = 10;
 
 export function SessionsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -37,7 +42,12 @@ export function SessionsPage() {
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [weekStart, setWeekStart] = useState(() => startOfWeekIso(clinicTodayIso()));
+  // Calendar view: month by default, any date inside the visible month or week.
+  const [calendarMode, setCalendarMode] = useState<'month' | 'week'>('month');
+  const [calendarDate, setCalendarDate] = useState(() => filters.from || clinicTodayIso());
+  const [calendarItems, setCalendarItems] = useState<ConsultationSession[]>([]);
+  const [calendarLoading, setCalendarLoading] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [hasEverLoaded, setHasEverLoaded] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [createDefaults, setCreateDefaults] = useState<CreateSessionDefaults>({});
@@ -147,6 +157,7 @@ export function SessionsPage() {
         api<{ items: ConsultationSession[] }>(`/clinic/sessions?${summaryParams}`),
       ]);
       setItems(sessions.items);
+      setReloadKey((key) => key + 1);
       setDoctors(doctorList.items);
       setSummarySource(summarySessions.items);
       setHasEverLoaded(true);
@@ -163,9 +174,61 @@ export function SessionsPage() {
 
   useEffect(() => {
     if (filters.view === 'calendar') {
-      setWeekStart(startOfWeekIso(filters.from || clinicTodayIso()));
+      setCalendarDate(filters.from || clinicTodayIso());
     }
   }, [filters.view, filters.from]);
+
+  const weekStart = startOfWeekIso(calendarDate);
+
+  // The visible month or week. A custom From/To range narrows it; the default range does not.
+  const calendarRange = useMemo(() => {
+    const days = calendarMode === 'month' ? monthGridDates(calendarDate) : null;
+    const from = days ? days[0]! : weekStart;
+    const to = days ? days[days.length - 1]! : addDaysIso(weekStart, 6);
+    const today = clinicTodayIso();
+    if (filters.from === today && filters.to === addDaysIso(today, 90)) return { from, to };
+    return {
+      from: filters.from > from ? filters.from : from,
+      to: filters.to && filters.to < to ? filters.to : to,
+    };
+  }, [calendarMode, calendarDate, weekStart, filters.from, filters.to]);
+
+  // The calendar loads its own visible range so a busy month is never cut off by the list limit.
+  useEffect(() => {
+    if (filters.view !== 'calendar' || reloadKey === 0) return;
+    if (calendarRange.from > calendarRange.to) {
+      setCalendarItems([]);
+      return;
+    }
+    let cancelled = false;
+    setCalendarLoading(true);
+    (async () => {
+      const all: ConsultationSession[] = [];
+      for (let page = 0; page < CALENDAR_MAX_PAGES; page += 1) {
+        const params = new URLSearchParams({
+          status: filters.status === 'OPEN' ? 'OPEN,PAUSED' : filters.status,
+          from: calendarRange.from,
+          to: calendarRange.to,
+          limit: String(CALENDAR_PAGE_LIMIT),
+          offset: String(page * CALENDAR_PAGE_LIMIT),
+        });
+        if (filters.doctorId) params.set('doctorId', filters.doctorId);
+        const res = await api<{ items: ConsultationSession[] }>(`/clinic/sessions?${params}`);
+        all.push(...res.items);
+        if (res.items.length < CALENDAR_PAGE_LIMIT) break;
+      }
+      if (!cancelled) setCalendarItems(all);
+    })()
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof ApiError ? err.message : 'Failed to load sessions');
+      })
+      .finally(() => {
+        if (!cancelled) setCalendarLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [filters.view, filters.status, filters.doctorId, calendarRange.from, calendarRange.to, reloadKey]);
 
   const filteredRows: SessionRow[] = useMemo(() => {
     const q = filters.q.trim().toLowerCase();
@@ -214,11 +277,10 @@ export function SessionsPage() {
   }, [summarySource, hasEverLoaded]);
 
   const calendarSessions = useMemo(() => {
-    const weekEnd = addDaysIso(weekStart, 6);
-    return filteredRows.filter(
-      (s) => s.localDate >= weekStart && s.localDate <= weekEnd,
-    );
-  }, [filteredRows, weekStart]);
+    const q = filters.q.trim().toLowerCase();
+    if (!q) return calendarItems;
+    return calendarItems.filter((s) => (s.doctorDisplayName ?? '').toLowerCase().includes(q));
+  }, [calendarItems, filters.q]);
 
   const pageIndex = Math.max(0, filters.page - 1);
 
@@ -267,7 +329,7 @@ export function SessionsPage() {
             </div>
           ) : null}
 
-          {!loading && !error && filteredRows.length === 0 ? (
+          {!loading && !error && filters.view === 'list' && filteredRows.length === 0 ? (
             <SessionEmptyState
               variant={hasEverLoaded && items.length === 0 && !filters.q ? 'empty' : 'filtered'}
               onReset={reset}
@@ -302,15 +364,56 @@ export function SessionsPage() {
           ) : null}
 
           {!loading && !error && filters.view === 'calendar' ? (
-            filteredRows.length === 0 ? null : (
-              <SessionsCalendarView
-                sessions={calendarSessions}
-                weekStart={weekStart}
-                onWeekChange={setWeekStart}
-                onCreateDate={(date) => openCreate({ date })}
-                onSelectSession={(id) => openSessionDetail(id, false)}
-              />
-            )
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div
+                  className="inline-flex items-center rounded-md border border-border bg-muted/40 p-0.5"
+                  role="group"
+                  aria-label="Calendar period"
+                >
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={calendarMode === 'month' ? 'default' : 'ghost'}
+                    aria-pressed={calendarMode === 'month'}
+                    onClick={() => setCalendarMode('month')}
+                  >
+                    Month View
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={calendarMode === 'week' ? 'default' : 'ghost'}
+                    aria-pressed={calendarMode === 'week'}
+                    onClick={() => setCalendarMode('week')}
+                  >
+                    Week View
+                  </Button>
+                </div>
+                {calendarLoading ? <Skeleton className="h-4 w-24" /> : null}
+              </div>
+              {calendarMode === 'month' ? (
+                <SessionsMonthView
+                  sessions={calendarSessions}
+                  anchorDate={calendarDate}
+                  onAnchorChange={setCalendarDate}
+                  onCreateDate={(date) => openCreate({ date })}
+                  onSelectSession={(id) => openSessionDetail(id, false)}
+                  onOpenWeek={(date) => {
+                    setCalendarDate(date);
+                    setCalendarMode('week');
+                  }}
+                />
+              ) : (
+                <SessionsCalendarView
+                  sessions={calendarSessions}
+                  weekStart={weekStart}
+                  onWeekChange={setCalendarDate}
+                  onCreateDate={(date) => openCreate({ date })}
+                  onSelectSession={(id) => openSessionDetail(id, false)}
+                />
+              )}
+            </div>
           ) : null}
         </CardContent>
       </Card>
