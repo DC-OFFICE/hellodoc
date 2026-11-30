@@ -47,6 +47,15 @@ const schema = z.object({
   confirmDuplicate: z.boolean().optional(),
 });
 
+/** Phone is required when registering a doctor; older profiles without one can still be edited. */
+const createSchema = schema.extend({
+  contactNumber: z
+    .string()
+    .trim()
+    .min(1, 'Phone number is required')
+    .refine((v) => v === '' || isSriLankanMobile(v), SRI_LANKA_MOBILE_MESSAGE),
+});
+
 type FormValues = z.infer<typeof schema>;
 
 export function DoctorFormDialog({
@@ -72,7 +81,7 @@ export function DoctorFormDialog({
   const [loadingDoctor, setLoadingDoctor] = useState(false);
 
   const form = useForm<FormValues>({
-    resolver: zodResolver(schema),
+    resolver: zodResolver(isEdit ? schema : createSchema),
     defaultValues: {
       fullName: '',
       displayName: '',
@@ -195,31 +204,35 @@ export function DoctorFormDialog({
               <Input value={registrationNumber ?? ''} readOnly disabled />
             </div>
           ) : null}
-          <CatalogCombobox
-            label="Specialization"
-            kind="specializations"
-            value={form.watch('specializationId')}
-            selectedName={specName}
-            onChange={(idValue, name) => {
-              form.setValue('specializationId', idValue, { shouldValidate: true });
-              setSpecName(name);
-            }}
-            error={form.formState.errors.specializationId?.message}
-          />
-          <CatalogCombobox
-            label="Qualifications"
-            kind="qualifications"
-            value={form.watch('qualificationId')}
-            selectedName={qualName}
-            onChange={(idValue, name) => {
-              form.setValue('qualificationId', idValue, { shouldValidate: true });
-              setQualName(name);
-            }}
-            error={form.formState.errors.qualificationId?.message}
-          />
+          <div className="grid items-start gap-4 sm:grid-cols-2">
+            <CatalogCombobox
+              label="Specialization"
+              kind="specializations"
+              value={form.watch('specializationId')}
+              selectedName={specName}
+              onChange={(idValue, name) => {
+                form.setValue('specializationId', idValue, { shouldValidate: true });
+                setSpecName(name);
+              }}
+              error={form.formState.errors.specializationId?.message}
+            />
+            <CatalogCombobox
+              label="Qualifications"
+              kind="qualifications"
+              value={form.watch('qualificationId')}
+              selectedName={qualName}
+              onChange={(idValue, name) => {
+                form.setValue('qualificationId', idValue, { shouldValidate: true });
+                setQualName(name);
+              }}
+              error={form.formState.errors.qualificationId?.message}
+            />
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="doctor-phone">Phone</Label>
+              <Label htmlFor="doctor-phone">
+                Phone number{isEdit ? null : <span className="text-destructive"> *</span>}
+              </Label>
               <Input
                 id="doctor-phone"
                 type="tel"
@@ -277,7 +290,7 @@ export function DoctorFormDialog({
             <SheetTitle>{title}</SheetTitle>
             <SheetDescription>{description}</SheetDescription>
           </SheetHeader>
-          <div className="flex-1 overflow-y-auto px-5 py-4">{formBody}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{formBody}</div>
           <SheetFooter className="px-5 py-4 sm:flex-row">
             {actions}
           </SheetFooter>
@@ -293,7 +306,7 @@ export function DoctorFormDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <div className="flex-1 overflow-y-auto px-6 py-2">{formBody}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-2">{formBody}</div>
         <DialogFooter className="px-6 pt-2 pb-6">{actions}</DialogFooter>
       </DialogContent>
     </Dialog>

@@ -206,6 +206,7 @@ async function provisionClinic(adminJar, catalogs, label, mobileBase) {
         fullName: doctorName,
         specializationId: catalogs.specializationId,
         qualificationId: catalogs.qualificationId,
+        contactNumber: '0771234567',
         confirmDuplicate: true,
       },
     }),
