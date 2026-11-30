@@ -1,5 +1,6 @@
 import { Clock } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { cn } from '@/lib/utils';
 import type { HourlyArrivalItem } from '../../types';
 
 interface HourlyArrivalChartProps {
@@ -24,31 +25,42 @@ export function HourlyArrivalChart({ data }: HourlyArrivalChartProps) {
       </CardHeader>
 
       <CardContent className="flex flex-1 flex-col justify-end pt-2">
-        <div className="flex h-36 items-end justify-between gap-1.5 pt-4">
+        <div className="flex h-48 items-stretch justify-between gap-1 sm:gap-1.5">
           {data.map((item) => {
-            const heightPct = Math.max((item.count / maxCount) * 100, 4);
+            const heightPct = (item.count / maxCount) * 100;
             const isPeak = item.count === maxCount && item.count > 0;
+            const [hour, period] = item.label.split(' ');
 
             return (
-              <div key={item.hour} className="group relative flex flex-1 flex-col items-center">
-                {/* Tooltip on hover */}
-                <div className="pointer-events-none absolute -top-7 opacity-0 transition-opacity group-hover:opacity-100 rounded bg-popover px-1.5 py-0.5 text-[10px] font-medium text-popover-foreground shadow-xs border border-border whitespace-nowrap">
-                  {item.label}: {item.count}
+              <div
+                key={item.hour}
+                className="flex min-w-0 flex-1 flex-col"
+                title={`${item.label}: ${item.count} patient${item.count === 1 ? '' : 's'}`}
+              >
+                {/* Count label sits on top of the bar */}
+                <div className="flex min-h-0 flex-1 flex-col items-center justify-end border-b border-border pt-5">
+                  <div className="relative w-full" style={{ height: `${heightPct}%` }}>
+                    <span
+                      className={cn(
+                        'absolute bottom-full left-1/2 -translate-x-1/2 pb-0.5 text-[11px] leading-none tabular-nums',
+                        item.count > 0 ? 'font-semibold text-foreground' : 'text-muted-foreground/60',
+                      )}
+                    >
+                      {item.count}
+                    </span>
+                    <div
+                      className={cn(
+                        'h-full w-full rounded-t-sm',
+                        isPeak ? 'bg-primary' : 'bg-primary/50',
+                      )}
+                    />
+                  </div>
                 </div>
 
-                {/* Bar */}
-                <div
-                  className={`w-full rounded-t-sm transition-all duration-300 ${
-                    isPeak
-                      ? 'bg-primary'
-                      : 'bg-primary/30 hover:bg-primary/60'
-                  }`}
-                  style={{ height: `${heightPct}%` }}
-                />
-
-                {/* Hour Label */}
-                <span className="mt-2 text-[10px] text-muted-foreground">
-                  {item.hour % 2 === 0 ? item.label.split(' ')[0] : ''}
+                {/* Hour label */}
+                <span className="mt-1.5 text-center text-[10px] leading-tight text-muted-foreground">
+                  {hour}
+                  <span className="block">{period}</span>
                 </span>
               </div>
             );
