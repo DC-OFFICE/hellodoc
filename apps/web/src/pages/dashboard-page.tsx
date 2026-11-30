@@ -19,32 +19,34 @@ import { DoctorWorkloadChart } from '@/features/dashboard/components/charts/Doct
 import { HourlyArrivalChart } from '@/features/dashboard/components/charts/HourlyArrivalChart';
 import { PatientVolumeChart } from '@/features/dashboard/components/charts/PatientVolumeChart';
 import { RevenueBreakdownChart } from '@/features/dashboard/components/charts/RevenueBreakdownChart';
-import type { DashboardFilters, DashboardMetricsResponse, DashboardPreset } from '@/features/dashboard/types';
+import type { DashboardFilters, DashboardMetricsResponse } from '@/features/dashboard/types';
 
 function getTodayIso(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo' }).format(new Date());
 }
 
-function resolveDatesForPreset(preset: DashboardPreset): { from: string; to: string } {
-  const today = getTodayIso();
+const SESSION_PAGE_LIMIT = 200;
+const SESSION_MAX_PAGES = 10;
 
-  switch (preset) {
-    case 'today':
-      return { from: today, to: today };
-    case 'week': {
-      // Calendar week starting Monday (Asia/Colombo)
-      const todayUtc = new Date(`${today}T00:00:00Z`);
-      const daysSinceMonday = (todayUtc.getUTCDay() + 6) % 7;
-      const monday = new Date(todayUtc.getTime() - daysSinceMonday * 24 * 60 * 60 * 1000);
-      return { from: monday.toISOString().slice(0, 10), to: today };
-    }
-    case 'month': {
-      return { from: `${today.slice(0, 7)}-01`, to: today };
-    }
-    case 'custom':
-    default:
-      return { from: today, to: today };
+/** Sessions for the session filter: every session of the chosen doctor, or the default list for all doctors. */
+async function fetchFilterSessions(doctorId: string): Promise<ConsultationSession[]> {
+  if (doctorId === 'all') {
+    const res = await api<{ items: ConsultationSession[] }>('/clinic/sessions', { toast: false });
+    return res?.items ?? [];
   }
+  const all: ConsultationSession[] = [];
+  for (let page = 0; page < SESSION_MAX_PAGES; page += 1) {
+    const params = new URLSearchParams({
+      doctorId,
+      limit: String(SESSION_PAGE_LIMIT),
+      offset: String(page * SESSION_PAGE_LIMIT),
+    });
+    const res = await api<{ items: ConsultationSession[] }>(`/clinic/sessions?${params}`, { toast: false });
+    const items = res?.items ?? [];
+    all.push(...items);
+    if (items.length < SESSION_PAGE_LIMIT) break;
+  }
+  return all;
 }
 
 export function DashboardPage() {
@@ -54,11 +56,10 @@ export function DashboardPage() {
   const [sessions, setSessions] = useState<ConsultationSession[]>([]);
 
   const [filters, setFilters] = useState<DashboardFilters>(() => {
-    const dates = resolveDatesForPreset('today');
+    const today = getTodayIso();
     return {
-      preset: 'today',
-      from: dates.from,
-      to: dates.to,
+      from: today,
+      to: today,
       doctorId: 'all',
       sessionId: 'all',
     };
@@ -69,7 +70,7 @@ export function DashboardPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<{ message: string; code?: string } | null>(null);
 
-  // Load clinic metadata, doctors and sessions for filter dropdowns
+  // Load clinic metadata, and doctors for filter dropdowns
   useEffect(() => {
     let cancelled = false;
 
@@ -85,16 +86,26 @@ export function DashboardPage() {
       })
       .catch(() => {});
 
-    api<{ items: ConsultationSession[] }>('/clinic/sessions', { toast: false })
-      .then((res) => {
-        if (!cancelled && res?.items) setSessions(res.items);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Load the session filter options; only the chosen doctor's sessions once a doctor is selected
+  useEffect(() => {
+    let cancelled = false;
+    setSessions([]);
+
+    fetchFilterSessions(filters.doctorId)
+      .then((items) => {
+        if (!cancelled) setSessions(items);
       })
       .catch(() => {});
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [filters.doctorId]);
 
   // Fetch Dashboard Metrics
   const loadMetrics = useCallback(
@@ -105,7 +116,6 @@ export function DashboardPage() {
       setLoadError(null);
 
       const params = new URLSearchParams({
-        preset: filters.preset,
         from: filters.from,
         to: filters.to,
       });
@@ -138,23 +148,14 @@ export function DashboardPage() {
   }, [loadMetrics]);
 
   const handleFilterChange = (patch: Partial<DashboardFilters>) => {
-    setFilters((prev) => {
-      const next = { ...prev, ...patch };
-      if (patch.preset && patch.preset !== 'custom') {
-        const dates = resolveDatesForPreset(patch.preset);
-        next.from = dates.from;
-        next.to = dates.to;
-      }
-      return next;
-    });
+    setFilters((prev) => ({ ...prev, ...patch }));
   };
 
   const handleResetFilters = () => {
-    const dates = resolveDatesForPreset('today');
+    const today = getTodayIso();
     setFilters({
-      preset: 'today',
-      from: dates.from,
-      to: dates.to,
+      from: today,
+      to: today,
       doctorId: 'all',
       sessionId: 'all',
     });
@@ -199,7 +200,7 @@ export function DashboardPage() {
             </Link>
           </Button>
 
-          <Button asChild size="sm" className="h-9 cursor-pointer text-white hover:text-white">
+          <Button asChild size="sm" className="h-9 cursor-pointer text-white! hover:text-white!">
             <Link to="/sessions">
               <Plus className="mr-1.5 size-3.5" />
               New Session
