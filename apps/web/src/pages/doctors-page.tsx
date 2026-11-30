@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, Search } from 'lucide-react';
 import { DoctorDeactivateDialog } from '@/components/doctor-deactivate-dialog';
 import { DoctorFormDialog } from '@/components/doctor-form-dialog';
+import { DoctorsSummaryCards } from '@/components/doctors-summary-cards';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -47,6 +48,7 @@ export function DoctorsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deactivating, setDeactivating] = useState<Doctor | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [summaryKey, setSummaryKey] = useState(0);
 
   const openCreate = useCallback(() => {
     setEditingId(null);
@@ -119,6 +121,8 @@ export function DoctorsPage() {
           Add Doctor
         </Button>
       </div>
+
+      <DoctorsSummaryCards refreshKey={summaryKey} />
 
       <Card className="overflow-hidden shadow-none">
         <CardHeader className="gap-4 border-0 pb-4 sm:flex-row sm:items-center sm:justify-between">
@@ -275,6 +279,7 @@ export function DoctorsPage() {
         onDeactivated={(message) => {
           setDeactivating(null);
           setNotice(message);
+          setSummaryKey((key) => key + 1);
           void load();
         }}
       />
