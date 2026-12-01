@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { api } from '@/lib/api';
@@ -23,6 +23,13 @@ export function CatalogCombobox({
   const [q, setQ] = useState(selectedName ?? '');
   const [items, setItems] = useState<CatalogItem[]>([]);
   const [open, setOpen] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
+  const listShown = open && items.length > 0;
+
+  // The list takes space in the form instead of covering the next fields; scroll it into view.
+  useEffect(() => {
+    if (listShown) listRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [listShown]);
 
   useEffect(() => {
     if (selectedName) setQ(selectedName);
@@ -46,7 +53,12 @@ export function CatalogCombobox({
   }, [kind, q]);
 
   return (
-    <div className="relative">
+    <div
+      className="min-w-0"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      }}
+    >
       <Label>{label}</Label>
       <Input
         value={q}
@@ -61,14 +73,17 @@ export function CatalogCombobox({
       {value ? (
         <p className="mt-1 text-xs text-primary">Selected: {selectedName || value}</p>
       ) : null}
-      {open && items.length > 0 ? (
-        <div className="absolute z-20 mt-1 max-h-48 w-full overflow-auto rounded-md border bg-popover text-popover-foreground shadow-md">
+      {listShown ? (
+        <div
+          ref={listRef}
+          className="mt-1 max-h-44 w-full overflow-auto rounded-md border bg-popover text-popover-foreground"
+          onMouseDown={(e) => e.preventDefault()}
+        >
           {items.map((item) => (
             <button
               key={item.id}
               type="button"
               className="block w-full px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground"
-              onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 onChange(item.id, item.name);
                 setQ(item.name);

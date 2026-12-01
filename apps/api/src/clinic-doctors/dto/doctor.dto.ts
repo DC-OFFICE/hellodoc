@@ -31,10 +31,9 @@ export class CreateDoctorDto {
   @IsUUID()
   qualificationId!: string;
 
-  @IsOptional()
-  @IsString()
+  @IsString({ message: 'Phone number is required' })
   @IsSriLankanMobile()
-  contactNumber?: string;
+  contactNumber!: string;
 
   @IsOptional()
   @IsEmail()

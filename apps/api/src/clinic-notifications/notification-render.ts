@@ -5,7 +5,27 @@ export type TemplateVars = {
   peopleAhead?: string;
   delayHint?: string;
   clinicName?: string;
+  clinicContact?: string;
+  cancellationReason?: string;
 };
+
+/**
+ * Sent instead of the general cancellation template when the clinic cancels a whole session.
+ * Plain characters only, so it fits in as few SMS segments as possible.
+ */
+export const SESSION_CANCELLED_BODY =
+  'HelloDoc: Your appointment (Queue {{queueDisplay}}) on {{sessionDate}} at {{clinicName}} is cancelled. ' +
+  'Reason: {{cancellationReason}}. To reschedule, contact {{clinicContact}}.';
+
+const MAX_SMS_REASON_LENGTH = 160;
+
+/** Cancellation reason as one short line without closing punctuation. */
+export function formatSmsReason(reason: string): string {
+  const text = reason.replace(/\s+/g, ' ').trim().replace(/[.!,;:\s]+$/, '');
+  return text.length > MAX_SMS_REASON_LENGTH
+    ? `${text.slice(0, MAX_SMS_REASON_LENGTH - 3).trimEnd()}...`
+    : text;
+}
 
 export function renderTemplate(body: string, vars: TemplateVars): string {
   return body
@@ -15,6 +35,9 @@ export function renderTemplate(body: string, vars: TemplateVars): string {
     .replaceAll('{{peopleAhead}}', vars.peopleAhead ?? '')
     .replaceAll('{{delayHint}}', vars.delayHint ?? '')
     .replaceAll('{{clinicName}}', vars.clinicName ?? 'Clinic')
+    .replaceAll('{{clinicContact}}', () => vars.clinicContact ?? 'the clinic')
+    // Staff-entered text goes in last so placeholders inside it are never expanded.
+    .replaceAll('{{cancellationReason}}', () => vars.cancellationReason ?? '')
     .replace(/\s{2,}/g, ' ')
     .trim();
 }

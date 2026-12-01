@@ -220,6 +220,7 @@ describe('two-clinic HTTP isolation', () => {
         fullName: `Iso Doctor ${suffix}`,
         specializationId,
         qualificationId,
+        contactNumber: '0771234567',
         confirmDuplicate: true,
       },
     });

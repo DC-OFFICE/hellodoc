@@ -34,7 +34,19 @@ type InvoiceRow = {
   paid: string;
   balance: string;
   settlement: string;
+  /** Every method used to pay the invoice, in the order first used. */
+  paymentMethods: string[];
 };
+
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  CASH: 'Cash',
+  CARD_EXTERNAL: 'Card',
+  BANK_TRANSFER: 'Bank Transfer',
+};
+
+function paymentMethodLabel(methods: string[] | undefined) {
+  return (methods ?? []).map((m) => PAYMENT_METHOD_LABELS[m] ?? m).join(' + ') || '—';
+}
 
 function statusTone(status: string, settlement: string) {
   const value = status === 'ISSUED' ? settlement : status;
@@ -198,13 +210,14 @@ export function InvoicesPage() {
                     <TableHead className="text-right">Total</TableHead>
                     <TableHead className="text-right">Paid</TableHead>
                     <TableHead className="text-right">Balance</TableHead>
+                    <TableHead>Payment Method</TableHead>
                     <TableHead>Status</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {items.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={6} className="py-12 text-center text-muted-foreground">
+                      <TableCell colSpan={7} className="py-12 text-center text-muted-foreground">
                         <FileText className="size-6 opacity-30 mx-auto mb-2" />
                         <p className="font-medium text-sm">No invoices found</p>
                         <p className="text-xs">Create an invoice or switch to POS to record a checkout.</p>
@@ -237,6 +250,9 @@ export function InvoicesPage() {
                           </TableCell>
                           <TableCell className="text-right tabular-nums text-muted-foreground font-mono text-xs">
                             LKR {item.balance}
+                          </TableCell>
+                          <TableCell className="text-sm text-foreground">
+                            {paymentMethodLabel(item.paymentMethods)}
                           </TableCell>
                           <TableCell>
                             <Badge tone={statusTone(item.status, item.settlement)}>{label}</Badge>

@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { TablePagination } from '@/components/ui/table-pagination';
 import { SessionStatusBadge } from '@/features/sessions/components/SessionStatusBadge';
 import {
@@ -40,7 +48,7 @@ export function AppointmentSessionPicker({
   const [error, setError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [offset, setOffset] = useState(0);
-  const [limit, setLimit] = useState(12);
+  const [limit, setLimit] = useState(10);
 
   useEffect(() => {
     setShowAll(false);
@@ -96,10 +104,9 @@ export function AppointmentSessionPicker({
 
   if (loading) {
     return (
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <Skeleton key={i} className="h-20 w-full" />
-        ))}
+      <div className="space-y-2">
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-10 w-full" />
       </div>
     );
   }
@@ -139,48 +146,75 @@ export function AppointmentSessionPicker({
             : 'No sessions this week. Use “View all” to see other sessions.'}
         </p>
       ) : (
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          {visible.map((session) => {
-            const selected = session.id === selectedSessionId;
-            return (
-              <button
-                key={session.id}
-                type="button"
-                onClick={() => onSelect(session)}
-                aria-pressed={selected}
-                className={cn(
-                  'flex flex-col gap-1 rounded-md border bg-card px-3 py-2 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground cursor-pointer',
-                  selected && 'border-primary ring-1 ring-primary/40 bg-primary/5',
-                  session.localDate === today && !selected && 'border-primary/40',
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium text-foreground">{formatSessionDate(session.localDate)}</span>
-                  <SessionStatusBadge status={session.status} />
-                </div>
-                <span className="text-xs text-muted-foreground">
-                  {formatSessionTime(session.startAt, session.endAt, session.timezone)}
-                </span>
-                <span className="text-xs text-muted-foreground">Capacity {session.capacity}</span>
-              </button>
-            );
-          })}
+        <div className="overflow-hidden rounded-lg border border-border/80 bg-card shadow-2xs">
+          {/* Scrolls inside the table so the selected session's appointments stay close by */}
+          <Table containerClassName="max-h-80 overflow-y-auto">
+            <TableHeader className="sticky top-0 z-10 bg-muted">
+              <TableRow className="hover:bg-transparent">
+                <TableHead>Date</TableHead>
+                <TableHead>Session</TableHead>
+                <TableHead>Capacity</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visible.map((session) => {
+                const selected = session.id === selectedSessionId;
+                return (
+                  <TableRow
+                    key={session.id}
+                    onClick={() => onSelect(session)}
+                    data-state={selected ? 'selected' : undefined}
+                    className={cn('cursor-pointer', selected && 'bg-primary/5 data-[state=selected]:bg-primary/5')}
+                  >
+                    <TableCell className={cn('font-medium text-foreground', selected && 'text-primary')}>
+                      {formatSessionDate(session.localDate)}
+                      {session.localDate === today ? (
+                        <span className="ml-2 text-xs font-normal text-muted-foreground">Today</span>
+                      ) : null}
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      {formatSessionTime(session.startAt, session.endAt, session.timezone)}
+                    </TableCell>
+                    <TableCell>{session.capacity}</TableCell>
+                    <TableCell>
+                      <SessionStatusBadge status={session.status} />
+                    </TableCell>
+                    <TableCell>
+                      {/* A click bubbles to the row, which selects the session */}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        aria-pressed={selected}
+                        className={cn(selected && 'text-primary')}
+                      >
+                        {selected ? 'Selected' : 'View appointments'}
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+          {showAll ? (
+            <div className="border-t border-border/70 bg-muted/20 px-4 py-3">
+              <TablePagination
+                total={allOrdered.length}
+                limit={limit}
+                offset={offset}
+                pageSizeOptions={[10, 20, 30, 50]}
+                onPageChange={setOffset}
+                onLimitChange={(next) => {
+                  setLimit(next);
+                  setOffset(0);
+                }}
+              />
+            </div>
+          ) : null}
         </div>
       )}
-
-      {showAll && allOrdered.length > 0 ? (
-        <TablePagination
-          total={allOrdered.length}
-          limit={limit}
-          offset={offset}
-          pageSizeOptions={[12, 24, 48]}
-          onPageChange={setOffset}
-          onLimitChange={(next) => {
-            setLimit(next);
-            setOffset(0);
-          }}
-        />
-      ) : null}
     </div>
   );
 }

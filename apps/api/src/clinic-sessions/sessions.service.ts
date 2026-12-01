@@ -351,6 +351,7 @@ export class SessionsService {
             dedupeKey: `CANCELLATION:${appointment.id}`,
             includeTrackingLink: false,
             suppressPendingApproaching: true,
+            sessionCancellationReason: dto.reason,
           });
         }
 

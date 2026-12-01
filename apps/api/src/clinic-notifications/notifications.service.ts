@@ -23,7 +23,9 @@ import {
 import {
   formatQueueDisplay,
   formatSessionDate,
+  formatSmsReason,
   renderTemplate,
+  SESSION_CANCELLED_BODY,
 } from './notification-render.js';
 import { encryptPayload, hashRecipient } from './payload-crypto.js';
 import { SmsDispatcherService } from './sms-dispatcher.service.js';
@@ -431,6 +433,8 @@ export class NotificationsService {
       suppressPendingApproaching?: boolean;
       delayHint?: string | null;
       peopleAhead?: number | null;
+      /** Set when the clinic cancels the whole session: patients are told why and how to rebook. */
+      sessionCancellationReason?: string;
     },
   ): Promise<'ENQUEUED' | 'SKIPPED'> {
     const settings = await this.ensureSettings(client, ctx.quotedSchema);
@@ -552,7 +556,20 @@ export class NotificationsService {
     );
     if (!template.rows[0]) return 'SKIPPED';
 
-    const message = renderTemplate(template.rows[0].template_body, {
+    const sessionReason = input.sessionCancellationReason
+      ? formatSmsReason(input.sessionCancellationReason)
+      : '';
+    let clinicContact: string | undefined;
+    if (sessionReason) {
+      const contactRow = await client.query<{ contact: string }>(
+        `SELECT contact FROM ${ctx.quotedSchema}.billing_settings LIMIT 1`,
+      );
+      const clinicPhone = contactRow.rows[0]?.contact?.trim();
+      clinicContact = clinicPhone ? `the clinic at ${clinicPhone}` : undefined;
+    }
+
+    const body = sessionReason ? SESSION_CANCELLED_BODY : template.rows[0].template_body;
+    const message = renderTemplate(body, {
       queueDisplay: formatQueueDisplay(row.queue_number),
       sessionDate: formatSessionDate(row.local_date, row.start_at),
       trackingUrl,
@@ -560,6 +577,8 @@ export class NotificationsService {
         input.peopleAhead != null ? String(input.peopleAhead) : undefined,
       delayHint: input.delayHint ? `: ${input.delayHint}` : '',
       clinicName: ctx.clinicName,
+      clinicContact,
+      cancellationReason: sessionReason,
     });
 
     const payload = encryptPayload({

@@ -1,4 +1,8 @@
 import { useState } from 'react';
+import {
+  CancellationReasonField,
+  SESSION_CANCELLATION_REASONS,
+} from '@/components/cancellation-reason-field';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -8,8 +12,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
 
@@ -28,16 +30,19 @@ export function SessionCancelDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const close = () => {
+    onOpenChange(false);
+    setReason('');
+    setError(null);
+  };
+
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
         if (!busy) {
-          onOpenChange(next);
-          if (!next) {
-            setReason('');
-            setError(null);
-          }
+          if (next) onOpenChange(true);
+          else close();
         }
       }}
     >
@@ -46,21 +51,20 @@ export function SessionCancelDialog({
           <DialogTitle>Cancel consultation session</DialogTitle>
           <DialogDescription>
             Cancel the session for {doctorName}. This cannot be undone. All confirmed appointments in
-            this session will be cancelled and the patients will be notified by SMS.
+            this session will be cancelled and the patients will be notified by SMS,
+            including the reason below.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
-          <Label htmlFor="cancel-reason">Cancellation reason</Label>
-          <Input
+          <CancellationReasonField
             id="cancel-reason"
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            placeholder="Required — at least 3 characters"
+            reasons={SESSION_CANCELLATION_REASONS}
+            onChange={setReason}
           />
           {error ? <p className="text-sm text-red-700">{error}</p> : null}
         </div>
         <DialogFooter>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="outline" disabled={busy} onClick={close}>
             Keep session
           </Button>
           <Button
@@ -72,8 +76,7 @@ export function SessionCancelDialog({
               setError(null);
               try {
                 await onConfirm(reason.trim());
-                onOpenChange(false);
-                setReason('');
+                close();
               } catch (err) {
                 const message = err instanceof Error ? err.message : 'Cancellation failed';
                 setError(message);

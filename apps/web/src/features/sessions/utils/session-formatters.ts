@@ -63,3 +63,24 @@ export function formatSessionDuration(startAt: string, endAt: string): string {
 export function weekDates(weekStartIso: string): string[] {
   return Array.from({ length: 7 }, (_, i) => addDaysIso(weekStartIso, i));
 }
+
+export function startOfMonthIso(isoDate: string): string {
+  return `${isoDate.slice(0, 7)}-01`;
+}
+
+/** First day of the month that is `months` away from the given date's month. */
+export function addMonthsIso(isoDate: string, months: number): string {
+  const d = new Date(`${startOfMonthIso(isoDate)}T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Whole Monday-to-Sunday weeks that cover the given date's month. */
+export function monthGridDates(isoDate: string): string[] {
+  const gridStart = startOfWeekIso(startOfMonthIso(isoDate));
+  const monthEnd = addDaysIso(addMonthsIso(isoDate, 1), -1);
+  const gridEnd = addDaysIso(startOfWeekIso(monthEnd), 6);
+  const dates: string[] = [];
+  for (let date = gridStart; date <= gridEnd; date = addDaysIso(date, 1)) dates.push(date);
+  return dates;
+}

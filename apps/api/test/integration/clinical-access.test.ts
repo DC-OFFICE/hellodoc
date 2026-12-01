@@ -138,7 +138,13 @@ describe('clinical doctor access', () => {
       const created = await api('/clinic/doctors', {
         method: 'POST',
         jar,
-        json: { fullName: doctorName, specializationId, qualificationId, confirmDuplicate: true },
+        json: {
+          fullName: doctorName,
+          specializationId,
+          qualificationId,
+          contactNumber: '0771234567',
+          confirmDuplicate: true,
+        },
       });
       assert.ok(created.status < 300, JSON.stringify(created.body));
       const doctorId = (created.body as { id: string }).id;

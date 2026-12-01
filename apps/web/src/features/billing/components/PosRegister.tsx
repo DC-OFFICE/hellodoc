@@ -33,7 +33,16 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { PrintDocumentDialog } from '@/components/print-document-button';
+import { formatSessionDate, formatSessionTime } from '@/features/sessions/utils/session-formatters';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
 
@@ -76,6 +85,8 @@ type BillableAppointment = {
   patientId: string;
   patientName: string;
   patientNumber: string;
+  sessionId: string;
+  doctorId: string;
   doctorName: string;
   localDate: string;
   startAt: string;
@@ -84,15 +95,23 @@ type BillableAppointment = {
   medicines: Array<{ medicine_name: string; dose: string | null; frequency: string | null }>;
 };
 
-function billableLabel(a: BillableAppointment): string {
-  const time = new Date(a.startAt).toLocaleTimeString('en-US', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true,
-    timeZone: 'Asia/Colombo',
-  });
-  return `${a.bookingReference} · ${a.patientName} (${a.patientNumber}) · ${a.doctorName} · ${a.localDate} ${time} · Queue ${a.queueDisplay}`;
+function sessionOptionLabel(a: BillableAppointment): string {
+  return `${formatSessionDate(a.localDate)} · ${formatSessionTime(a.startAt, a.endAt)}`;
 }
+
+function appointmentOptionLabel(a: BillableAppointment): string {
+  return `${a.patientName} (${a.patientNumber}) · ${a.bookingReference}`;
+}
+
+/** First item for each key, in the original order. */
+function uniqueBy<T>(items: T[], key: (item: T) => string): T[] {
+  const seen = new Map<string, T>();
+  for (const item of items) if (!seen.has(key(item))) seen.set(key(item), item);
+  return [...seen.values()];
+}
+
+const CONTEXT_SELECT_CLASS =
+  'h-8 w-full min-w-0 rounded-md border border-input bg-background px-3 text-xs focus:ring-1 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-50';
 
 export type CartItem = {
   clientId: string;
@@ -138,6 +157,39 @@ function getCategory(svc: Service): CategoryKey {
   return 'OTHER';
 }
 
+/** Fees and certificates are charged once per visit, so they have no quantity control. */
+function needsQuantity(svc: { code: string; name: string }): boolean {
+  const code = svc.code.toUpperCase();
+  return (
+    !['DOC_CONSULT', 'CLINIC_FEE', 'MEDICAL_CERTIFICATE'].includes(code) &&
+    !/\b(fees?|consultation|certificate)\b/i.test(svc.name)
+  );
+}
+
+/** Lines every visit starts with: the doctor consultation fee and the clinic / facility fee. */
+function standardVisitServices(services: Service[]): Array<{ svc: Service; fallbackPrice: string }> {
+  const find = (code: string, word: string) =>
+    services.find((s) => s.code === code) ?? services.find((s) => s.name.toLowerCase().includes(word));
+  const doc = find('DOC_CONSULT', 'doctor');
+  const clinic = find('CLINIC_FEE', 'clinic');
+  const lines: Array<{ svc: Service; fallbackPrice: string }> = [];
+  if (doc) lines.push({ svc: doc, fallbackPrice: '1500.00' });
+  if (clinic && clinic.id !== doc?.id) lines.push({ svc: clinic, fallbackPrice: '500.00' });
+  return lines;
+}
+
+function standardVisitCart(services: Service[]): CartItem[] {
+  return standardVisitServices(services).map(({ svc, fallbackPrice }) => ({
+    clientId: crypto.randomUUID(),
+    serviceId: svc.id,
+    name: svc.name,
+    code: svc.code,
+    quantity: 1,
+    unitPrice: svc.price ?? fallbackPrice,
+    discount: '0.00',
+  }));
+}
+
 function getServiceIcon(category: CategoryKey) {
   switch (category) {
     case 'CONSULT':
@@ -151,6 +203,70 @@ function getServiceIcon(category: CategoryKey) {
     default:
       return <Receipt className="size-4 text-muted-foreground" />;
   }
+}
+
+/** One order slip line, kept on a single row. */
+function CartLine({
+  item,
+  onUpdate,
+  onRemove,
+}: {
+  item: CartItem;
+  onUpdate: (clientId: string, patch: Partial<CartItem>) => void;
+  onRemove: (clientId: string) => void;
+}) {
+  const lineTotal = Math.max(0, item.quantity * (Number(item.unitPrice) || 0) - (Number(item.discount) || 0));
+  return (
+    <div className="flex items-center gap-1.5 py-1.5 text-xs sm:gap-2">
+      <p className="min-w-0 flex-1 leading-tight font-medium break-words text-foreground" title={item.code}>
+        {item.name}
+      </p>
+      {needsQuantity(item) ? (
+        <div className="flex w-14 shrink-0 items-center rounded-md sm:w-16 border border-input bg-background">
+          <button
+            type="button"
+            onClick={() =>
+              item.quantity > 1
+                ? onUpdate(item.clientId, { quantity: item.quantity - 1 })
+                : onRemove(item.clientId)
+            }
+            aria-label={`Decrease quantity of ${item.name}`}
+            className="p-1 hover:bg-muted text-muted-foreground cursor-pointer"
+          >
+            <Minus className="size-3" />
+          </button>
+          <span className="flex-1 text-center font-mono font-medium text-xs">{item.quantity}</span>
+          <button
+            type="button"
+            onClick={() => onUpdate(item.clientId, { quantity: item.quantity + 1 })}
+            aria-label={`Increase quantity of ${item.name}`}
+            className="p-1 hover:bg-muted text-muted-foreground cursor-pointer"
+          >
+            <Plus className="size-3" />
+          </button>
+        </div>
+      ) : null}
+      <Input
+        type="text"
+        value={item.unitPrice}
+        onChange={(e) => onUpdate(item.clientId, { unitPrice: e.target.value })}
+        placeholder="Price"
+        aria-label={`Price of ${item.name}`}
+        className="h-7 w-16 shrink-0 px-1.5 text-right font-mono text-xs"
+      />
+      <span className="w-16 shrink-0 text-right sm:w-[4.5rem] font-mono font-semibold text-foreground">
+        {lineTotal.toFixed(2)}
+      </span>
+      <button
+        type="button"
+        onClick={() => onRemove(item.clientId)}
+        aria-label={`Remove ${item.name}`}
+        className="shrink-0 text-muted-foreground hover:text-destructive cursor-pointer p-0.5"
+      >
+        <Trash2 className="size-3.5" />
+      </button>
+    </div>
+  );
 }
 
 export function PosRegister({
@@ -170,7 +286,10 @@ export function PosRegister({
   const [appointmentId, setAppointmentId] = useState('');
   const [rx, setRx] = useState<Prescription | null>(null);
   const [billable, setBillable] = useState<BillableAppointment[]>([]);
-  const [appointmentSearch, setAppointmentSearch] = useState('');
+  // Doctor -> session -> queue number narrow the appointment list step by step.
+  const [visitDoctorId, setVisitDoctorId] = useState('');
+  const [visitSessionId, setVisitSessionId] = useState('');
+  const [visitQueue, setVisitQueue] = useState('');
 
   // Signed-prescription appointments waiting for billing (the cashier bills them here).
   const loadBillable = () => {
@@ -186,11 +305,30 @@ export function PosRegister({
     () => billable.find((a) => a.appointmentId === appointmentId) ?? null,
     [billable, appointmentId],
   );
-  const filteredBillable = useMemo(() => {
-    const q = appointmentSearch.trim().toLowerCase();
-    if (!q) return billable;
-    return billable.filter((a) => billableLabel(a).toLowerCase().includes(q));
-  }, [billable, appointmentSearch]);
+  const doctorOptions = useMemo(
+    () => uniqueBy(billable, (a) => a.doctorId).sort((a, b) => a.doctorName.localeCompare(b.doctorName)),
+    [billable],
+  );
+  const sessionOptions = useMemo(
+    () =>
+      uniqueBy(
+        billable.filter((a) => a.doctorId === visitDoctorId),
+        (a) => a.sessionId,
+      ).sort((a, b) => b.startAt.localeCompare(a.startAt)),
+    [billable, visitDoctorId],
+  );
+  const queueOptions = useMemo(
+    () =>
+      uniqueBy(
+        billable.filter((a) => a.sessionId === visitSessionId),
+        (a) => a.queueDisplay,
+      ).sort((a, b) => Number(a.queueDisplay) - Number(b.queueDisplay)),
+    [billable, visitSessionId],
+  );
+  const appointmentOptions = useMemo(
+    () => billable.filter((a) => a.sessionId === visitSessionId && a.queueDisplay === visitQueue),
+    [billable, visitSessionId, visitQueue],
+  );
 
   const handleSelectAppointment = (id: string) => {
     setError(null);
@@ -203,7 +341,41 @@ export function PosRegister({
         ? prev
         : [{ id: appt.patientId, fullName: appt.patientName, patientNumber: appt.patientNumber }, ...prev],
     );
+    setPatientSearch('');
     setPatientId(appt.patientId);
+  };
+
+  /** Unlinks the appointment, and the patient it filled in, when an earlier choice changes. */
+  const unlinkAppointment = () => {
+    if (selectedAppointment && patientId === selectedAppointment.patientId) setPatientId('');
+    setAppointmentId('');
+  };
+
+  const handleSelectDoctor = (id: string) => {
+    unlinkAppointment();
+    setVisitDoctorId(id);
+    setVisitSessionId('');
+    setVisitQueue('');
+  };
+
+  const handleSelectSession = (id: string) => {
+    unlinkAppointment();
+    setVisitSessionId(id);
+    setVisitQueue('');
+  };
+
+  const handleSelectQueue = (queue: string) => {
+    unlinkAppointment();
+    setVisitQueue(queue);
+    const matches = billable.filter((a) => a.sessionId === visitSessionId && a.queueDisplay === queue);
+    if (matches.length === 1) handleSelectAppointment(matches[0]!.appointmentId);
+  };
+
+  const resetVisit = () => {
+    setAppointmentId('');
+    setVisitDoctorId('');
+    setVisitSessionId('');
+    setVisitQueue('');
   };
 
   // Cart
@@ -234,45 +406,8 @@ export function PosRegister({
         const active = (servicesData.items ?? []).filter((s) => s.active);
         setServices(active);
 
-        // Pre-seed cart with standard clinical visit lines if empty
-        const doc = active.find((s) => s.code === 'DOC_CONSULT' || s.name.toLowerCase().includes('doctor'));
-        const clinic = active.find((s) => s.code === 'CLINIC_FEE' || s.name.toLowerCase().includes('clinic'));
-        const med = active.find((s) => s.code === 'MEDICINES' || s.name.toLowerCase().includes('medicine'));
-
-        const initial: CartItem[] = [];
-        if (doc) {
-          initial.push({
-            clientId: crypto.randomUUID(),
-            serviceId: doc.id,
-            name: doc.name,
-            code: doc.code,
-            quantity: 1,
-            unitPrice: doc.price ?? '1500.00',
-            discount: '0.00',
-          });
-        }
-        if (clinic) {
-          initial.push({
-            clientId: crypto.randomUUID(),
-            serviceId: clinic.id,
-            name: clinic.name,
-            code: clinic.code,
-            quantity: 1,
-            unitPrice: clinic.price ?? '500.00',
-            discount: '0.00',
-          });
-        }
-        if (med) {
-          initial.push({
-            clientId: crypto.randomUUID(),
-            serviceId: med.id,
-            name: med.name,
-            code: med.code,
-            quantity: 1,
-            unitPrice: med.price ?? '0.00',
-            discount: '0.00',
-          });
-        }
+        // Pre-seed cart with the standard visit fees if empty
+        const initial = standardVisitCart(active);
         if (initial.length > 0) {
           setCart(initial);
         }
@@ -330,6 +465,7 @@ export function PosRegister({
     setCart((prev) => {
       const existing = prev.find((item) => item.serviceId === svc.id);
       if (existing) {
+        if (!needsQuantity(svc)) return prev;
         return prev.map((item) =>
           item.serviceId === svc.id
             ? { ...item, quantity: item.quantity + 1 }
@@ -367,16 +503,16 @@ export function PosRegister({
   };
 
   const loadStandardVisit = () => {
-    const doc = services.find((s) => s.code === 'DOC_CONSULT' || s.name.toLowerCase().includes('doctor'));
-    const clinic = services.find((s) => s.code === 'CLINIC_FEE' || s.name.toLowerCase().includes('clinic'));
-    const med = services.find((s) => s.code === 'MEDICINES' || s.name.toLowerCase().includes('medicine'));
-
-    const items: CartItem[] = [];
-    if (doc) items.push({ clientId: crypto.randomUUID(), serviceId: doc.id, name: doc.name, code: doc.code, quantity: 1, unitPrice: doc.price ?? '1500.00', discount: '0.00' });
-    if (clinic) items.push({ clientId: crypto.randomUUID(), serviceId: clinic.id, name: clinic.name, code: clinic.code, quantity: 1, unitPrice: clinic.price ?? '500.00', discount: '0.00' });
-    if (med) items.push({ clientId: crypto.randomUUID(), serviceId: med.id, name: med.name, code: med.code, quantity: 1, unitPrice: med.price ?? '0.00', discount: '0.00' });
-    setCart(items);
+    setCart(standardVisitCart(services));
   };
+
+  // The slip keeps the standard fees on top and lists everything else in a scrollable section.
+  const standardServiceIds = useMemo(
+    () => new Set(standardVisitServices(services).map(({ svc }) => svc.id)),
+    [services],
+  );
+  const standardLines = cart.filter((item) => standardServiceIds.has(item.serviceId));
+  const additionalLines = cart.filter((item) => !standardServiceIds.has(item.serviceId));
 
   // Financial calculations
   const subtotal = useMemo(() => {
@@ -534,19 +670,18 @@ export function PosRegister({
   const handleNextPatient = () => {
     setCompletedSale(null);
     setPatientId('');
-    setAppointmentId('');
-    setAppointmentSearch('');
+    resetVisit();
     setRx(null);
     setTenderedInput('');
     loadStandardVisit();
   };
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
       {/* ======================================================== */}
       {/* LEFT PANEL: Patient Selection & Service Catalog (7 cols) */}
       {/* ======================================================== */}
-      <div className="space-y-4 lg:col-span-7">
+      <div className="min-w-0 space-y-4 xl:col-span-7">
         {/* Patient & Appointment Context Card */}
         <Card className="border-border shadow-xs">
           <CardHeader className="pb-3">
@@ -563,7 +698,7 @@ export function PosRegister({
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
               {/* Patient Selector with Search */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
@@ -591,11 +726,16 @@ export function PosRegister({
                     setPatientId(e.target.value);
                     // An appointment belongs to one patient; picking someone else unlinks it.
                     if (selectedAppointment && selectedAppointment.patientId !== e.target.value) {
-                      setAppointmentId('');
+                      resetVisit();
                     }
                   }}
                 >
                   <option value="">-- Choose Patient ({filteredPatients.length} shown) --</option>
+                  {selectedPatient && !filteredPatients.includes(selectedPatient) ? (
+                    <option value={selectedPatient.id}>
+                      {selectedPatient.fullName} ({selectedPatient.patientNumber})
+                    </option>
+                  ) : null}
                   {filteredPatients.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.fullName} ({p.patientNumber})
@@ -603,44 +743,102 @@ export function PosRegister({
                   ))}
                 </select>
               </div>
+            </div>
 
-              {/* Appointment with a signed prescription, waiting for billing */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <Label className="text-xs text-muted-foreground">Appointment (Optional)</Label>
-                  <button
-                    type="button"
-                    onClick={loadBillable}
-                    className="text-[10px] text-muted-foreground hover:underline"
-                  >
-                    Refresh list
-                  </button>
-                </div>
-                <Input
-                  placeholder="Filter by ref, patient, doctor or date..."
-                  value={appointmentSearch}
-                  onChange={(e) => setAppointmentSearch(e.target.value)}
-                  className="h-7 text-xs mb-1"
-                />
-                <select
-                  className="h-8 w-full rounded-md border border-input bg-background px-3 text-xs focus:ring-1 focus:ring-primary"
-                  value={appointmentId}
-                  onChange={(e) => handleSelectAppointment(e.target.value)}
+            {/* Appointment with a signed prescription, waiting for billing */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs text-muted-foreground">
+                  Appointment (Optional) ·{' '}
+                  {billable.length ? `${billable.length} ready for billing` : 'no signed prescriptions waiting'}
+                </Label>
+                <button
+                  type="button"
+                  onClick={loadBillable}
+                  className="text-[10px] text-muted-foreground hover:underline"
                 >
-                  <option value="">
-                    {billable.length
-                      ? `-- No appointment (${filteredBillable.length} ready for billing) --`
-                      : '-- No signed prescriptions waiting for billing --'}
-                  </option>
-                  {selectedAppointment && !filteredBillable.includes(selectedAppointment) ? (
-                    <option value={selectedAppointment.appointmentId}>{billableLabel(selectedAppointment)}</option>
-                  ) : null}
-                  {filteredBillable.map((a) => (
-                    <option key={a.appointmentId} value={a.appointmentId}>
-                      {billableLabel(a)}
-                    </option>
-                  ))}
-                </select>
+                  Refresh list
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label htmlFor="pos-visit-doctor" className="text-xs text-muted-foreground">
+                    Doctor
+                  </Label>
+                  <select
+                    id="pos-visit-doctor"
+                    className={CONTEXT_SELECT_CLASS}
+                    value={visitDoctorId}
+                    disabled={doctorOptions.length === 0}
+                    onChange={(e) => handleSelectDoctor(e.target.value)}
+                  >
+                    <option value="">-- Select Doctor --</option>
+                    {doctorOptions.map((a) => (
+                      <option key={a.doctorId} value={a.doctorId}>
+                        {a.doctorName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="pos-visit-session" className="text-xs text-muted-foreground">
+                    Consultation Session
+                  </Label>
+                  <select
+                    id="pos-visit-session"
+                    className={CONTEXT_SELECT_CLASS}
+                    value={visitSessionId}
+                    disabled={!visitDoctorId}
+                    onChange={(e) => handleSelectSession(e.target.value)}
+                  >
+                    <option value="">-- Select Consultation Session --</option>
+                    {sessionOptions.map((a) => (
+                      <option key={a.sessionId} value={a.sessionId}>
+                        {sessionOptionLabel(a)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="pos-visit-queue" className="text-xs text-muted-foreground">
+                    Queue Number
+                  </Label>
+                  <select
+                    id="pos-visit-queue"
+                    className={CONTEXT_SELECT_CLASS}
+                    value={visitQueue}
+                    disabled={!visitSessionId}
+                    onChange={(e) => handleSelectQueue(e.target.value)}
+                  >
+                    <option value="">-- Select Queue Number --</option>
+                    {queueOptions.map((a) => (
+                      <option key={a.queueDisplay} value={a.queueDisplay}>
+                        {a.queueDisplay}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="pos-visit-appointment" className="text-xs text-muted-foreground">
+                    Patient Appointment
+                  </Label>
+                  <select
+                    id="pos-visit-appointment"
+                    className={CONTEXT_SELECT_CLASS}
+                    value={appointmentId}
+                    disabled={!visitQueue}
+                    onChange={(e) =>
+                      e.target.value ? handleSelectAppointment(e.target.value) : unlinkAppointment()
+                    }
+                  >
+                    <option value="">-- Select Patient Appointment --</option>
+                    {appointmentOptions.map((a) => (
+                      <option key={a.appointmentId} value={a.appointmentId}>
+                        {appointmentOptionLabel(a)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
 
@@ -737,51 +935,68 @@ export function PosRegister({
                 <span>Loading catalog services...</span>
               </div>
             ) : (
-              /* Catalog Grid */
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3">
-                {filteredServices.map((svc) => {
-                  const cat = getCategory(svc);
-                  const isInCart = cart.some((c) => c.serviceId === svc.id);
-                  return (
-                    <button
-                      key={svc.id}
-                      type="button"
-                      onClick={() => addToCart(svc)}
-                      className={`flex flex-col justify-between rounded-lg border p-3 text-left transition-all hover:border-primary/50 hover:bg-muted/50 focus:outline-hidden cursor-pointer ${
-                        isInCart
-                          ? 'border-primary/40 bg-primary/5 dark:bg-primary/10'
-                          : 'border-border bg-card'
-                      }`}
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between">
-                          <div className="flex size-7 items-center justify-center rounded-md bg-muted">
-                            {getServiceIcon(cat)}
-                          </div>
-                          <Badge tone="default" className="text-[10px] font-mono px-1 py-0">
+              /* Catalog table */
+              <Table containerClassName="max-h-[420px] overflow-y-auto rounded-lg border border-border">
+                <TableHeader className="sticky top-0 z-10 bg-muted">
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="h-8 px-3">Service / Item</TableHead>
+                    <TableHead className="hidden h-8 px-3 sm:table-cell">Code</TableHead>
+                    <TableHead className="h-8 px-3 text-right">Price (LKR)</TableHead>
+                    <TableHead className="h-8 w-20 px-3 text-right">
+                      <span className="sr-only">Add to bill</span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredServices.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={4} className="py-8 text-center text-xs text-muted-foreground">
+                        No services found
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredServices.map((svc) => {
+                      const isInCart = cart.some((c) => c.serviceId === svc.id);
+                      const alreadyAdded = isInCart && !needsQuantity(svc);
+                      return (
+                        <TableRow key={svc.id} className={isInCart ? 'bg-primary/5 dark:bg-primary/10' : undefined}>
+                          <TableCell className="px-3 py-1.5 whitespace-normal" title={svc.description ?? undefined}>
+                            <div className="flex items-center gap-2">
+                              <span className="shrink-0">{getServiceIcon(getCategory(svc))}</span>
+                              <span className="text-xs font-medium text-foreground">{svc.name}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell className="hidden px-3 py-1.5 font-mono text-[10px] text-muted-foreground sm:table-cell">
                             {svc.code}
-                          </Badge>
-                        </div>
-                        <p className="font-medium text-xs text-foreground line-clamp-1">{svc.name}</p>
-                        {svc.description ? (
-                          <p className="text-[11px] text-muted-foreground line-clamp-1">
-                            {svc.description}
-                          </p>
-                        ) : null}
-                      </div>
-
-                      <div className="mt-2.5 flex items-center justify-between pt-2 border-t border-border/60">
-                        <span className="font-semibold text-xs text-foreground">
-                          LKR {Number(svc.price).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                        </span>
-                        <span className="text-[11px] font-medium text-primary flex items-center gap-0.5">
-                          <Plus className="size-3" /> Add
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                          </TableCell>
+                          <TableCell className="px-3 py-1.5 text-right text-xs font-semibold tabular-nums">
+                            {Number(svc.price).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                          </TableCell>
+                          <TableCell className="px-3 py-1.5 text-right">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              disabled={alreadyAdded}
+                              onClick={() => addToCart(svc)}
+                              aria-label={alreadyAdded ? `${svc.name} added` : `Add ${svc.name}`}
+                              className="cursor-pointer text-primary"
+                            >
+                              {alreadyAdded ? (
+                                'Added'
+                              ) : (
+                                <>
+                                  <Plus className="size-3" /> Add
+                                </>
+                              )}
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
             )}
           </CardContent>
         </Card>
@@ -790,7 +1005,7 @@ export function PosRegister({
       {/* ======================================================== */}
       {/* RIGHT PANEL: Live POS Order Slip & Checkout (5 cols)     */}
       {/* ======================================================== */}
-      <div className="space-y-4 lg:col-span-5">
+      <div className="min-w-0 space-y-4 xl:col-span-5">
         <Card className="border-border shadow-md sticky top-6">
           <CardHeader className="flex flex-row items-center justify-between border-b pb-3">
             <div>
@@ -823,91 +1038,51 @@ export function PosRegister({
               </div>
             ) : null}
 
-            {/* Cart Items List */}
-            <div className="space-y-2 max-h-[280px] overflow-y-auto pr-1">
-              {cart.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-8 text-center text-muted-foreground">
-                  <Receipt className="size-8 opacity-40 mb-1" />
-                  <p className="text-xs font-medium">Cart is empty</p>
-                  <p className="text-[11px]">Click items from the catalog to add them.</p>
-                </div>
-              ) : (
-                cart.map((item) => {
-                  const lineTotal = Math.max(
-                    0,
-                    item.quantity * (Number(item.unitPrice) || 0) - (Number(item.discount) || 0),
-                  );
-                  return (
-                    <div
-                      key={item.clientId}
-                      className="rounded-lg border border-border bg-card p-2.5 text-xs space-y-2"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="font-semibold text-foreground">{item.name}</p>
-                          <p className="text-[10px] font-mono text-muted-foreground">{item.code}</p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => removeCartItem(item.clientId)}
-                          className="text-muted-foreground hover:text-destructive cursor-pointer p-0.5"
-                        >
-                          <Trash2 className="size-3.5" />
-                        </button>
-                      </div>
-
-                      {/* Line Item Controls: Qty, Unit Price, Discount */}
-                      <div className="grid grid-cols-12 gap-2 items-center">
-                        {/* Qty Stepper */}
-                        <div className="col-span-4 flex items-center rounded-md border border-input bg-background">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              item.quantity > 1
-                                ? updateCartItem(item.clientId, { quantity: item.quantity - 1 })
-                                : removeCartItem(item.clientId)
-                            }
-                            className="p-1 hover:bg-muted text-muted-foreground cursor-pointer"
-                          >
-                            <Minus className="size-3" />
-                          </button>
-                          <span className="flex-1 text-center font-mono font-medium text-xs">
-                            {item.quantity}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateCartItem(item.clientId, { quantity: item.quantity + 1 })
-                            }
-                            className="p-1 hover:bg-muted text-muted-foreground cursor-pointer"
-                          >
-                            <Plus className="size-3" />
-                          </button>
-                        </div>
-
-                        {/* Price Input */}
-                        <div className="col-span-4">
-                          <Input
-                            type="text"
-                            value={item.unitPrice}
-                            onChange={(e) =>
-                              updateCartItem(item.clientId, { unitPrice: e.target.value })
-                            }
-                            placeholder="Price"
-                            className="h-7 text-xs font-mono text-right"
-                          />
-                        </div>
-
-                        {/* Line Total */}
-                        <div className="col-span-4 text-right font-semibold text-foreground font-mono">
-                          LKR {lineTotal.toFixed(2)}
-                        </div>
-                      </div>
+            {/* Cart lines: standard visit fees first, then a scrollable list of everything else */}
+            {cart.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-8 text-center text-muted-foreground">
+                <Receipt className="size-8 opacity-40 mb-1" />
+                <p className="text-xs font-medium">Cart is empty</p>
+                <p className="text-[11px]">Click items from the catalog to add them.</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {standardLines.length > 0 ? (
+                  <div className="divide-y divide-border/60">
+                    {standardLines.map((item) => (
+                      <CartLine
+                        key={item.clientId}
+                        item={item}
+                        onUpdate={updateCartItem}
+                        onRemove={removeCartItem}
+                      />
+                    ))}
+                  </div>
+                ) : null}
+                <div className="space-y-1 border-t border-border pt-3">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Additional services &amp; items
+                    {additionalLines.length > 0 ? ` (${additionalLines.length})` : ''}
+                  </p>
+                  {additionalLines.length === 0 ? (
+                    <p className="py-2 text-[11px] text-muted-foreground">
+                      Add services or items from the catalog.
+                    </p>
+                  ) : (
+                    <div className="max-h-[200px] divide-y divide-border/60 overflow-y-auto pr-1">
+                      {additionalLines.map((item) => (
+                        <CartLine
+                          key={item.clientId}
+                          item={item}
+                          onUpdate={updateCartItem}
+                          onRemove={removeCartItem}
+                        />
+                      ))}
                     </div>
-                  );
-                })
-              )}
-            </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Financial Summary */}
             <div className="border-t border-border pt-3 space-y-1.5 text-xs">

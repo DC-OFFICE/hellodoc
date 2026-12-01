@@ -6,7 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { formatSessionTime } from '@/features/sessions/utils/session-formatters';
 import { cn } from '@/lib/utils';
-import type { DashboardFilters, DashboardPreset } from '../types';
+import type { DashboardFilters } from '../types';
 
 type DoctorOption = {
   id: string;
@@ -15,6 +15,7 @@ type DoctorOption = {
 
 type SessionOption = {
   id: string;
+  doctorId: string;
   doctorDisplayName: string | null;
   localDate: string;
   startAt?: string;
@@ -30,20 +31,26 @@ interface DashboardFilterBarProps {
   loading?: boolean;
 }
 
-/** Date · doctor · start–end, so sessions of the same doctor on the same day can be told apart. */
-function sessionLabel(s: SessionOption): string {
+/**
+ * Date · doctor · start–end, so sessions of the same doctor on the same day can be told apart.
+ * The doctor name is left out once a doctor is selected in the previous filter.
+ */
+function sessionLabel(s: SessionOption, showDoctor: boolean): string {
+  const doctor = showDoctor ? ` · ${s.doctorDisplayName || 'Clinic'}` : '';
   const time = s.startAt && s.endAt ? ` · ${formatSessionTime(s.startAt, s.endAt)}` : '';
-  return `${s.localDate} · ${s.doctorDisplayName || 'Clinic'}${time}`;
+  return `${s.localDate}${doctor}${time}`;
 }
 
 /** Searchable session picker: matches doctor name, date or time (e.g. "Perera", "2026-11-23", "5:00 pm"). */
 function SessionFilterCombobox({
   sessions,
   value,
+  showDoctor,
   onChange,
 }: {
   sessions: SessionOption[];
   value: string;
+  showDoctor: boolean;
   onChange: (sessionId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -52,12 +59,12 @@ function SessionFilterCombobox({
   const options = useMemo(
     () =>
       sessions.map((s) => {
-        const label = sessionLabel(s);
+        const label = sessionLabel(s, showDoctor);
         // Also match times typed without a leading zero ("5:00 pm" as well as "05:00 pm").
         const haystack = `${label} ${label.replace(/\b0(\d:)/g, '$1')}`.toLowerCase();
         return { id: s.id, label, haystack };
       }),
-    [sessions],
+    [sessions, showDoctor],
   );
 
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -107,7 +114,7 @@ function SessionFilterCombobox({
                 select(filtered[0].id);
               }
             }}
-            placeholder="Search doctor, date or time…"
+            placeholder={showDoctor ? 'Search doctor, date or time…' : 'Search date or time…'}
             className="h-9 w-full bg-transparent text-xs outline-hidden placeholder:text-muted-foreground"
           />
         </div>
@@ -153,13 +160,6 @@ function SessionOptionRow({
   );
 }
 
-const PRESET_OPTIONS: { id: DashboardPreset; label: string }[] = [
-  { id: 'today', label: 'Today' },
-  { id: 'week', label: 'This Week' },
-  { id: 'month', label: 'This Month' },
-  { id: 'custom', label: 'Custom' },
-];
-
 export function DashboardFilterBar({
   filters,
   onChange,
@@ -168,109 +168,89 @@ export function DashboardFilterBar({
   sessions,
   loading = false,
 }: DashboardFilterBarProps) {
+  const doctorSelected = filters.doctorId !== 'all';
+  const sessionOptions = doctorSelected
+    ? sessions.filter((s) => s.doctorId === filters.doctorId)
+    : sessions;
+
   return (
     <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        {/* Preset Buttons */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-xs font-medium text-muted-foreground">Range:</span>
-          {PRESET_OPTIONS.map((opt) => (
-            <Button
-              key={opt.id}
-              type="button"
-              size="sm"
-              variant={filters.preset === opt.id ? 'default' : 'outline'}
-              className={cn(
-                'h-8 text-xs font-medium cursor-pointer',
-                filters.preset === opt.id ? 'shadow-xs' : 'text-muted-foreground hover:text-foreground',
-              )}
-              onClick={() => onChange({ preset: opt.id })}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        {/* Left: Doctor and Consultation Session */}
+        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:flex-1 lg:grid-cols-[minmax(0,18rem)_minmax(0,18rem)]">
+          <div className="min-w-0">
+            <Label className="mb-1.5 flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
+              <User className="size-3.5" />
+              Doctor
+            </Label>
+            <select
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs text-foreground shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
+              value={filters.doctorId}
+              onChange={(e) => onChange({ doctorId: e.target.value, sessionId: 'all' })}
             >
-              {opt.label}
-            </Button>
-          ))}
+              <option value="all">All doctors</option>
+              {doctors.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.displayName}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="min-w-0">
+            <Label className="mb-1.5 flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
+              <Clock className="size-3.5" />
+              Consultation Session
+            </Label>
+            <SessionFilterCombobox
+              sessions={sessionOptions}
+              value={filters.sessionId}
+              showDoctor={!doctorSelected}
+              onChange={(sessionId) => onChange({ sessionId })}
+            />
+          </div>
         </div>
 
-        {/* Action Controls */}
-        <div className="flex items-center gap-2">
+        {/* Right: date range and reset */}
+        <div className="flex items-end gap-2 sm:gap-3">
+          <div className="min-w-0 flex-1 lg:w-36 lg:flex-none">
+            <Label className="mb-1.5 flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
+              <Calendar className="size-3.5" />
+              From Date
+            </Label>
+            <Input
+              type="date"
+              className="h-9 text-xs"
+              value={filters.from}
+              onChange={(e) => onChange({ from: e.target.value })}
+            />
+          </div>
+
+          <div className="min-w-0 flex-1 lg:w-36 lg:flex-none">
+            <Label className="mb-1.5 flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
+              <Calendar className="size-3.5" />
+              To Date
+            </Label>
+            <Input
+              type="date"
+              className="h-9 text-xs"
+              value={filters.to}
+              onChange={(e) => onChange({ to: e.target.value })}
+            />
+          </div>
+
           <Button
             type="button"
-            variant="ghost"
-            size="sm"
-            className="h-8 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+            variant="outline"
+            size="icon"
+            className="text-muted-foreground hover:text-foreground cursor-pointer"
             onClick={onReset}
             disabled={loading}
+            title="Reset filters"
+            aria-label="Reset filters"
           >
-            <RotateCcw className="mr-1.5 size-3.5" />
-            Reset filters
+            <RotateCcw className="size-4" />
           </Button>
-        </div>
-      </div>
-
-      {/* Secondary filter controls (Date pickers, Doctor, Session) */}
-      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {/* From / To dates are only shown for the Custom range */}
-        {filters.preset === 'custom' ? (
-          <>
-            <div>
-              <Label className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Calendar className="size-3.5" />
-                From Date
-              </Label>
-              <Input
-                type="date"
-                className="h-9 text-xs"
-                value={filters.from}
-                onChange={(e) => onChange({ from: e.target.value, preset: 'custom' })}
-              />
-            </div>
-
-            <div>
-              <Label className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Calendar className="size-3.5" />
-                To Date
-              </Label>
-              <Input
-                type="date"
-                className="h-9 text-xs"
-                value={filters.to}
-                onChange={(e) => onChange({ to: e.target.value, preset: 'custom' })}
-              />
-            </div>
-          </>
-        ) : null}
-
-        {/* Doctor Filter */}
-        <div>
-          <Label className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-            <User className="size-3.5" />
-            Doctor
-          </Label>
-          <select
-            className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs text-foreground shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
-            value={filters.doctorId}
-            onChange={(e) => onChange({ doctorId: e.target.value, sessionId: 'all' })}
-          >
-            <option value="all">All doctors</option>
-            {doctors.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.displayName}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Session Filter */}
-        <div>
-          <Label className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Clock className="size-3.5" />
-            Consultation Session
-          </Label>
-          <SessionFilterCombobox
-            sessions={sessions}
-            value={filters.sessionId}
-            onChange={(sessionId) => onChange({ sessionId })}
-          />
         </div>
       </div>
     </div>

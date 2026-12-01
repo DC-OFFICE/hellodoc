@@ -49,13 +49,18 @@ export function DoctorCalendarPage() {
       <div>
         <h1 className="text-2xl font-semibold text-foreground">My calendar</h1>
         <p className="text-sm text-muted-foreground">
-          Your consultation sessions by date. Use the arrows to move between weeks.
+          Your consultation session dates, times and status. Use the arrows to move between weeks.
         </p>
       </div>
       <Card className="shadow-none">
         <CardContent className="space-y-3 pt-5">
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
-          <SessionsCalendarView sessions={sessions} weekStart={weekStart} onWeekChange={setWeekStart} />
+          <SessionsCalendarView
+            sessions={sessions}
+            weekStart={weekStart}
+            onWeekChange={setWeekStart}
+            ownSessions
+          />
           {loading ? (
             <Skeleton className="h-4 w-48" />
           ) : !error ? (

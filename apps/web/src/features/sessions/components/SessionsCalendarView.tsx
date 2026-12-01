@@ -5,11 +5,17 @@ import type { ConsultationSession } from '@/lib/clinic-types';
 import {
   addDaysIso,
   clinicTodayIso,
+  formatSessionDate,
   formatSessionTime,
   startOfWeekIso,
   weekDates,
 } from '../utils/session-formatters';
 import { SessionStatusBadge } from './SessionStatusBadge';
+
+/** Paused sessions are still in progress, so a doctor's own calendar shows them as Open (as the status filter does). */
+function ownSessionStatus(status: string) {
+  return status === 'PAUSED' ? 'OPEN' : status;
+}
 
 export function SessionsCalendarView({
   sessions,
@@ -17,12 +23,15 @@ export function SessionsCalendarView({
   onWeekChange,
   onCreateDate,
   onSelectSession,
+  ownSessions = false,
 }: {
   sessions: ConsultationSession[];
   weekStart: string;
   onWeekChange: (weekStart: string) => void;
   onCreateDate?: (date: string) => void;
   onSelectSession?: (sessionId: string) => void;
+  /** Signed-in doctor's calendar: show only the session date, time and status. */
+  ownSessions?: boolean;
 }) {
   const today = clinicTodayIso();
   const days = weekDates(weekStart);
@@ -121,15 +130,19 @@ export function SessionsCalendarView({
                     >
                       <p
                         className="truncate font-medium text-foreground"
-                        title={session.doctorDisplayName ?? undefined}
+                        title={ownSessions ? undefined : (session.doctorDisplayName ?? undefined)}
                       >
-                        {session.doctorDisplayName}
+                        {ownSessions
+                          ? formatSessionDate(session.localDate, session.timezone)
+                          : session.doctorDisplayName}
                       </p>
                       <p className="text-[11px] text-muted-foreground">
                         {formatSessionTime(session.startAt, session.endAt, session.timezone)}
                       </p>
                       <div className="mt-1">
-                        <SessionStatusBadge status={session.status} />
+                        <SessionStatusBadge
+                          status={ownSessions ? ownSessionStatus(session.status) : session.status}
+                        />
                       </div>
                     </button>
                   ))
@@ -180,12 +193,18 @@ export function SessionsCalendarView({
                       )}
                     >
                       <div className="min-w-0">
-                        <p className="text-sm font-medium break-words">{session.doctorDisplayName}</p>
+                        <p className="text-sm font-medium break-words">
+                          {ownSessions
+                            ? formatSessionDate(session.localDate, session.timezone)
+                            : session.doctorDisplayName}
+                        </p>
                         <p className="text-xs text-muted-foreground">
                           {formatSessionTime(session.startAt, session.endAt, session.timezone)}
                         </p>
                       </div>
-                      <SessionStatusBadge status={session.status} />
+                      <SessionStatusBadge
+                        status={ownSessions ? ownSessionStatus(session.status) : session.status}
+                      />
                     </button>
                   ))}
                 </div>
