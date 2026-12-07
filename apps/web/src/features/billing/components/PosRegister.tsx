@@ -6,7 +6,6 @@ import {
   CreditCard,
   Building2,
   FileText,
-  Minus,
   Pill,
   Plus,
   Printer,
@@ -157,15 +156,6 @@ function getCategory(svc: Service): CategoryKey {
   return 'OTHER';
 }
 
-/** Fees and certificates are charged once per visit, so they have no quantity control. */
-function needsQuantity(svc: { code: string; name: string }): boolean {
-  const code = svc.code.toUpperCase();
-  return (
-    !['DOC_CONSULT', 'CLINIC_FEE', 'MEDICAL_CERTIFICATE'].includes(code) &&
-    !/\b(fees?|consultation|certificate)\b/i.test(svc.name)
-  );
-}
-
 /** Lines every visit starts with: the doctor consultation fee and the clinic / facility fee. */
 function standardVisitServices(services: Service[]): Array<{ svc: Service; fallbackPrice: string }> {
   const find = (code: string, word: string) =>
@@ -205,7 +195,7 @@ function getServiceIcon(category: CategoryKey) {
   }
 }
 
-/** One order slip line, kept on a single row. */
+/** One order slip line, kept on a clean, compact row with service name, price, and delete icon. */
 function CartLine({
   item,
   onUpdate,
@@ -215,53 +205,27 @@ function CartLine({
   onUpdate: (clientId: string, patch: Partial<CartItem>) => void;
   onRemove: (clientId: string) => void;
 }) {
-  const lineTotal = Math.max(0, item.quantity * (Number(item.unitPrice) || 0) - (Number(item.discount) || 0));
   return (
-    <div className="flex items-center gap-1.5 py-1.5 text-xs sm:gap-2">
+    <div className="flex items-center gap-2 py-1.5 text-xs">
       <p className="min-w-0 flex-1 leading-tight font-medium break-words text-foreground" title={item.code}>
         {item.name}
       </p>
-      {needsQuantity(item) ? (
-        <div className="flex w-14 shrink-0 items-center rounded-md sm:w-16 border border-input bg-background">
-          <button
-            type="button"
-            onClick={() =>
-              item.quantity > 1
-                ? onUpdate(item.clientId, { quantity: item.quantity - 1 })
-                : onRemove(item.clientId)
-            }
-            aria-label={`Decrease quantity of ${item.name}`}
-            className="p-1 hover:bg-muted text-muted-foreground cursor-pointer"
-          >
-            <Minus className="size-3" />
-          </button>
-          <span className="flex-1 text-center font-mono font-medium text-xs">{item.quantity}</span>
-          <button
-            type="button"
-            onClick={() => onUpdate(item.clientId, { quantity: item.quantity + 1 })}
-            aria-label={`Increase quantity of ${item.name}`}
-            className="p-1 hover:bg-muted text-muted-foreground cursor-pointer"
-          >
-            <Plus className="size-3" />
-          </button>
-        </div>
-      ) : null}
-      <Input
-        type="text"
-        value={item.unitPrice}
-        onChange={(e) => onUpdate(item.clientId, { unitPrice: e.target.value })}
-        placeholder="Price"
-        aria-label={`Price of ${item.name}`}
-        className="h-7 w-16 shrink-0 px-1.5 text-right font-mono text-xs"
-      />
-      <span className="w-16 shrink-0 text-right sm:w-[4.5rem] font-mono font-semibold text-foreground">
-        {lineTotal.toFixed(2)}
-      </span>
+      <div className="flex shrink-0 items-center gap-1">
+        <span className="text-[11px] text-muted-foreground">LKR</span>
+        <Input
+          type="text"
+          value={item.unitPrice}
+          onChange={(e) => onUpdate(item.clientId, { unitPrice: e.target.value })}
+          placeholder="Price"
+          aria-label={`Price of ${item.name}`}
+          className="h-7 w-24 shrink-0 px-2 text-right font-mono text-xs"
+        />
+      </div>
       <button
         type="button"
         onClick={() => onRemove(item.clientId)}
         aria-label={`Remove ${item.name}`}
-        className="shrink-0 text-muted-foreground hover:text-destructive cursor-pointer p-0.5"
+        className="shrink-0 text-muted-foreground hover:text-destructive cursor-pointer p-1"
       >
         <Trash2 className="size-3.5" />
       </button>
@@ -464,14 +428,7 @@ export function PosRegister({
     setError(null);
     setCart((prev) => {
       const existing = prev.find((item) => item.serviceId === svc.id);
-      if (existing) {
-        if (!needsQuantity(svc)) return prev;
-        return prev.map((item) =>
-          item.serviceId === svc.id
-            ? { ...item, quantity: item.quantity + 1 }
-            : item,
-        );
-      }
+      if (existing) return prev;
       return [
         ...prev,
         {
@@ -677,11 +634,11 @@ export function PosRegister({
   };
 
   return (
-    <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
       {/* ======================================================== */}
-      {/* LEFT PANEL: Patient Selection & Service Catalog (7 cols) */}
+      {/* LEFT PANEL: Patient Selection & Service Catalog          */}
       {/* ======================================================== */}
-      <div className="min-w-0 space-y-4 xl:col-span-7">
+      <div className="min-w-0 space-y-4 lg:col-span-6 xl:col-span-5">
         {/* Patient & Appointment Context Card */}
         <Card className="border-border shadow-xs">
           <CardHeader className="pb-3">
@@ -750,7 +707,7 @@ export function PosRegister({
               <div className="flex items-center justify-between">
                 <Label className="text-xs text-muted-foreground">
                   Appointment (Optional) ·{' '}
-                  {billable.length ? `${billable.length} ready for billing` : 'no signed prescriptions waiting'}
+                  {billable.length ? `${billable.length} ready for billing` : 'no completed appointments waiting'}
                 </Label>
                 <button
                   type="button"
@@ -957,7 +914,7 @@ export function PosRegister({
                   ) : (
                     filteredServices.map((svc) => {
                       const isInCart = cart.some((c) => c.serviceId === svc.id);
-                      const alreadyAdded = isInCart && !needsQuantity(svc);
+                      const alreadyAdded = isInCart;
                       return (
                         <TableRow key={svc.id} className={isInCart ? 'bg-primary/5 dark:bg-primary/10' : undefined}>
                           <TableCell className="px-3 py-1.5 whitespace-normal" title={svc.description ?? undefined}>
@@ -1003,11 +960,11 @@ export function PosRegister({
       </div>
 
       {/* ======================================================== */}
-      {/* RIGHT PANEL: Live POS Order Slip & Checkout (5 cols)     */}
+      {/* RIGHT PANEL: Live POS Order Slip & Checkout              */}
       {/* ======================================================== */}
-      <div className="min-w-0 space-y-4 xl:col-span-5">
-        <Card className="border-border shadow-md sticky top-6">
-          <CardHeader className="flex flex-row items-center justify-between border-b pb-3">
+      <div className="min-w-0 space-y-4 lg:col-span-6 xl:col-span-7">
+        <Card className="border-border shadow-md lg:sticky lg:top-4 flex flex-col lg:max-h-[calc(100vh-2rem)] overflow-hidden">
+          <CardHeader className="shrink-0 flex flex-row items-center justify-between border-b pb-3">
             <div>
               <CardTitle className="text-sm font-semibold flex items-center gap-1.5">
                 <Receipt className="size-4 text-primary" />
@@ -1030,47 +987,27 @@ export function PosRegister({
             ) : null}
           </CardHeader>
 
-          <CardContent className="space-y-4 pt-4">
+          <CardContent className="flex min-h-0 flex-1 flex-col gap-3 pt-3">
             {error ? (
-              <div className="rounded-md border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive flex items-center gap-2">
+              <div className="shrink-0 rounded-md border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive flex items-center gap-2">
                 <AlertCircle className="size-4 shrink-0" />
                 <span>{error}</span>
               </div>
             ) : null}
 
-            {/* Cart lines: standard visit fees first, then a scrollable list of everything else */}
-            {cart.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-8 text-center text-muted-foreground">
-                <Receipt className="size-8 opacity-40 mb-1" />
-                <p className="text-xs font-medium">Cart is empty</p>
-                <p className="text-[11px]">Click items from the catalog to add them.</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {standardLines.length > 0 ? (
-                  <div className="divide-y divide-border/60">
-                    {standardLines.map((item) => (
-                      <CartLine
-                        key={item.clientId}
-                        item={item}
-                        onUpdate={updateCartItem}
-                        onRemove={removeCartItem}
-                      />
-                    ))}
-                  </div>
-                ) : null}
-                <div className="space-y-1 border-t border-border pt-3">
-                  <p className="text-xs font-medium text-muted-foreground">
-                    Additional services &amp; items
-                    {additionalLines.length > 0 ? ` (${additionalLines.length})` : ''}
-                  </p>
-                  {additionalLines.length === 0 ? (
-                    <p className="py-2 text-[11px] text-muted-foreground">
-                      Add services or items from the catalog.
-                    </p>
-                  ) : (
-                    <div className="max-h-[200px] divide-y divide-border/60 overflow-y-auto pr-1">
-                      {additionalLines.map((item) => (
+            {/* Independently scrollable order slip items */}
+            <div className="min-h-0 flex-1 overflow-y-auto pr-1 max-h-72 lg:max-h-none">
+              {cart.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-8 text-center text-muted-foreground">
+                  <Receipt className="size-8 opacity-40 mb-1" />
+                  <p className="text-xs font-medium">Cart is empty</p>
+                  <p className="text-[11px]">Click items from the catalog to add them.</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {standardLines.length > 0 ? (
+                    <div className="divide-y divide-border/60">
+                      {standardLines.map((item) => (
                         <CartLine
                           key={item.clientId}
                           item={item}
@@ -1079,13 +1016,35 @@ export function PosRegister({
                         />
                       ))}
                     </div>
-                  )}
+                  ) : null}
+                  <div className="space-y-1 border-t border-border pt-2.5">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      Additional services &amp; items
+                      {additionalLines.length > 0 ? ` (${additionalLines.length})` : ''}
+                    </p>
+                    {additionalLines.length === 0 ? (
+                      <p className="py-2 text-[11px] text-muted-foreground">
+                        Add services or items from the catalog.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-border/60">
+                        {additionalLines.map((item) => (
+                          <CartLine
+                            key={item.clientId}
+                            item={item}
+                            onUpdate={updateCartItem}
+                            onRemove={removeCartItem}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
             {/* Financial Summary */}
-            <div className="border-t border-border pt-3 space-y-1.5 text-xs">
+            <div className="shrink-0 border-t border-border pt-3 space-y-1.5 text-xs">
               <div className="flex justify-between text-muted-foreground">
                 <span>Subtotal</span>
                 <span className="font-mono">LKR {subtotal.toFixed(2)}</span>
@@ -1105,7 +1064,7 @@ export function PosRegister({
             </div>
 
             {/* Payment Method Selector */}
-            <div className="space-y-2 pt-2 border-t border-border">
+            <div className="shrink-0 space-y-2 pt-2 border-t border-border">
               <Label className="text-xs text-muted-foreground">Payment Method</Label>
               <div className="grid grid-cols-3 gap-1.5">
                 {(
@@ -1186,7 +1145,7 @@ export function PosRegister({
             </div>
 
             {/* Action Buttons */}
-            <div className="space-y-2 pt-2">
+            <div className="shrink-0 space-y-2 pt-1">
               <Button
                 type="button"
                 size="lg"

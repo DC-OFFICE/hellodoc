@@ -4,6 +4,7 @@ import {
   Calendar,
   Clock,
   MapPin,
+  PauseCircle,
   Pencil,
   Stethoscope,
   Users,
@@ -343,6 +344,30 @@ export function SessionDetailDialog({
                     <div className="rounded-md border border-destructive/20 bg-destructive/5 p-3 text-xs">
                       <span className="font-semibold text-destructive">Cancellation reason:</span>{' '}
                       {session.cancellationReason}
+                    </div>
+                  ) : null}
+
+                  {session.pauseHistory && session.pauseHistory.length > 0 ? (
+                    <div className="rounded-lg border border-border bg-muted/20 p-3.5 space-y-2">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                        <PauseCircle className="size-3.5 text-amber-600 dark:text-amber-400" />
+                        Pause History ({session.pauseHistory.length})
+                      </div>
+                      <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
+                        {session.pauseHistory.map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-background px-2.5 py-1.5 text-xs"
+                          >
+                            <span className="font-medium text-foreground">
+                              {item.reason || 'No reason recorded'}
+                            </span>
+                            <span className="text-muted-foreground tabular-nums">
+                              {formatClinicDateTime(item.pausedAt, session.timezone)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   ) : null}
 

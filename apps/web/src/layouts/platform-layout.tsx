@@ -99,17 +99,17 @@ export function PlatformLayout() {
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-background">
+      <div className="flex min-h-screen flex-col bg-background">
         <BrandHeader subtitle="Platform administration" />
-        <main className="mx-auto max-w-md px-6 py-10 animate-rise">
-          <Card>
+        <main className="flex flex-1 items-center justify-center px-4 py-8 sm:px-6 animate-rise">
+          <Card className="w-full max-w-md">
             <CardHeader>
               <h1 className="text-2xl font-semibold">Platform administrator login</h1>
               <p className="mt-2 text-sm text-muted-foreground">DartCodes internal access only.</p>
             </CardHeader>
             <CardContent>
               <form className="space-y-4" onSubmit={onLogin} noValidate>
-                <div>
+                <div className="space-y-1.5">
                   <Label htmlFor="email">Email</Label>
                   <Input id="email" type="email" autoComplete="username" {...form.register('email')} />
                 </div>

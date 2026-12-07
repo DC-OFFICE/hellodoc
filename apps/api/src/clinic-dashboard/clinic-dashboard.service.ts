@@ -18,6 +18,9 @@ export type DashboardKpis = {
   bankCollected: string;
   totalRefunded: string;
   outstandingBalance: string;
+  doctorConsultationFee: string;
+  clinicFacilityFee: string;
+  additionalServicesFee: string;
   newPatientsCount: number;
   returningPatientsCount: number;
   capacityUtilizationPct: number;
@@ -189,6 +192,39 @@ export class ClinicDashboardService {
         [tz, from, to],
       );
 
+      const serviceFeesRes = await client.query<{
+        doctor_consultation_fee: string;
+        clinic_facility_fee: string;
+        additional_services_fee: string;
+      }>(
+        `SELECT
+           COALESCE(SUM(CASE
+             WHEN UPPER(COALESCE(bs.code, '')) = 'DOC_CONSULT'
+               OR (bs.id IS NULL AND ii.description ILIKE '%doctor%' AND ii.description ILIKE '%consult%')
+             THEN ii.line_total ELSE 0 END), 0)::text AS doctor_consultation_fee,
+           COALESCE(SUM(CASE
+             WHEN UPPER(COALESCE(bs.code, '')) = 'CLINIC_FEE'
+               OR (bs.id IS NULL AND ii.description ILIKE '%clinic%' AND ii.description ILIKE '%fee%')
+             THEN ii.line_total ELSE 0 END), 0)::text AS clinic_facility_fee,
+           COALESCE(SUM(CASE
+             WHEN NOT (
+               UPPER(COALESCE(bs.code, '')) IN ('DOC_CONSULT', 'CLINIC_FEE')
+               OR (bs.id IS NULL AND ii.description ILIKE '%doctor%' AND ii.description ILIKE '%consult%')
+               OR (bs.id IS NULL AND ii.description ILIKE '%clinic%' AND ii.description ILIKE '%fee%')
+             )
+             THEN ii.line_total ELSE 0 END), 0)::text AS additional_services_fee
+         FROM ${ctx.quotedSchema}.invoices i
+         JOIN ${ctx.quotedSchema}.invoice_items ii ON ii.invoice_id = i.id
+         LEFT JOIN ${ctx.quotedSchema}.billing_services bs ON bs.id = ii.service_id
+         LEFT JOIN ${ctx.quotedSchema}.appointments a ON a.id = i.appointment_id
+         LEFT JOIN ${ctx.quotedSchema}.consultation_sessions s ON s.id = a.session_id
+         WHERE i.status = 'ISSUED'
+           AND (i.issued_at AT TIME ZONE $1)::date BETWEEN $2::date AND $3::date
+           AND ($4::uuid IS NULL OR s.doctor_id = $4::uuid)
+           AND ($5::uuid IS NULL OR a.session_id = $5::uuid)`,
+        [tz, from, to, doctorId, sessionId],
+      );
+
       const refundRes = await client.query(
         `SELECT
            COALESCE(SUM(r.amount), 0)::text AS refunded
@@ -358,6 +394,7 @@ export class ClinicDashboardService {
       const apptData = apptRes.rows[0];
       const finData = finRes.rows[0];
       const issuedData = issuedRes.rows[0];
+      const serviceFeesData = serviceFeesRes.rows[0];
       const refundData = refundRes.rows[0];
       const outstandingData = outstandingRes.rows[0];
       const patData = patRes.rows[0];
@@ -458,6 +495,9 @@ export class ClinicDashboardService {
           bankCollected: money(finData.bank),
           totalRefunded: money(refundData.refunded),
           outstandingBalance: money(outstandingData.outstanding),
+          doctorConsultationFee: money(serviceFeesData?.doctor_consultation_fee),
+          clinicFacilityFee: money(serviceFeesData?.clinic_facility_fee),
+          additionalServicesFee: money(serviceFeesData?.additional_services_fee),
           newPatientsCount: newPatients,
           returningPatientsCount: returningPatients,
           capacityUtilizationPct: utilization,

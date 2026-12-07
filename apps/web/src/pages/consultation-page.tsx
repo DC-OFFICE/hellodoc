@@ -154,14 +154,27 @@ export function ConsultationPage() {
     setBusy(true);
     setError(null);
     try {
+      const saved = await api<Encounter>(`/clinic/encounters/${encounter.id}/draft`, {
+        method: 'POST',
+        json: {
+          version: encounter.version,
+          chiefComplaint: encounter.chief_complaint,
+          historyPresentIllness: encounter.history_present_illness,
+          examinationFindings: encounter.examination_findings,
+          assessment: encounter.assessment,
+          treatmentPlan: encounter.treatment_plan,
+          followUpInstructions: encounter.follow_up_instructions,
+        },
+      });
       const signed = await api<Encounter>(`/clinic/encounters/${encounter.id}/sign`, {
         method: 'POST',
-        json: { version: encounter.version },
+        json: { version: saved.version },
       });
       setEncounter(signed);
       setMessage('Consultation signed');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Sign failed');
+      await load();
     } finally {
       setBusy(false);
     }

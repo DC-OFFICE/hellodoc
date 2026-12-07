@@ -3,7 +3,9 @@ import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useNavigate } from 'react-router-dom';
+import { KeyRound } from 'lucide-react';
 import { CatalogCombobox } from '@/components/catalog-combobox';
+import { PasswordField } from '@/components/password-field';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -15,6 +17,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import {
   Sheet,
   SheetContent,
@@ -79,6 +82,12 @@ export function DoctorFormDialog({
   const [specName, setSpecName] = useState('');
   const [qualName, setQualName] = useState('');
   const [loadingDoctor, setLoadingDoctor] = useState(false);
+  const [hasInitialEmail, setHasInitialEmail] = useState(false);
+  const [hasLogin, setHasLogin] = useState(false);
+  const [duplicateEmail, setDuplicateEmail] = useState(false);
+  const [createLogin, setCreateLogin] = useState(false);
+  const [loginPassword, setLoginPassword] = useState('DoctorPass123!');
+  const [loginPasswordError, setLoginPasswordError] = useState<string | null>(null);
 
   const form = useForm<FormValues>({
     resolver: zodResolver(isEdit ? schema : createSchema),
@@ -97,6 +106,12 @@ export function DoctorFormDialog({
     if (!open) return;
     setServerError(null);
     setDuplicatePrompt(false);
+    setHasInitialEmail(false);
+    setHasLogin(false);
+    setDuplicateEmail(false);
+    setCreateLogin(false);
+    setLoginPassword('DoctorPass123!');
+    setLoginPasswordError(null);
 
     if (!doctorId) {
       setVersion(null);
@@ -122,6 +137,8 @@ export function DoctorFormDialog({
         setRegistrationNumber(doctor.registrationNumber);
         setSpecName(doctor.specialization ?? '');
         setQualName(doctor.qualifications ?? '');
+        setHasInitialEmail(Boolean(doctor.email?.trim()));
+        setHasLogin(Boolean(doctor.hasLogin));
         form.reset({
           fullName: doctor.fullName,
           displayName: doctor.displayName,
@@ -138,7 +155,63 @@ export function DoctorFormDialog({
       .finally(() => setLoadingDoctor(false));
   }, [open, doctorId, form]);
 
+  const emailLocked = isEdit && hasInitialEmail;
+  const watchedEmail = form.watch('email');
+
+  useEffect(() => {
+    if (!open || loadingDoctor || emailLocked) return;
+    const trimmed = (watchedEmail ?? '').trim();
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setDuplicateEmail(false);
+      if (form.formState.errors.email?.type === 'manual') {
+        form.clearErrors('email');
+      }
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams({ email: trimmed });
+      if (doctorId) params.set('excludeId', doctorId);
+      api<{ available: boolean }>(`/clinic/doctors/check-email?${params}`, { toast: false })
+        .then((res) => {
+          if (cancelled) return;
+          if (!res.available) {
+            setDuplicateEmail(true);
+            form.setError('email', { type: 'manual', message: 'Email already registered' });
+          } else {
+            setDuplicateEmail(false);
+            if (form.formState.errors.email?.type === 'manual') {
+              form.clearErrors('email');
+            }
+          }
+        })
+        .catch(() => {});
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, loadingDoctor, watchedEmail, doctorId, form]);
+
   const onSubmit = form.handleSubmit(async (values) => {
+    if (duplicateEmail) {
+      form.setError('email', { type: 'manual', message: 'Email already registered' });
+      return;
+    }
+    if (createLogin && (!isEdit || !hasLogin)) {
+      const trimmedEmail = (values.email ?? '').trim();
+      if (!trimmedEmail) {
+        form.setError('email', { type: 'manual', message: 'Email is required for login access' });
+        return;
+      }
+      if (loginPassword.length < 10) {
+        setLoginPasswordError('Password must be at least 10 characters long');
+        return;
+      }
+    }
+    setLoginPasswordError(null);
     setServerError(null);
     const payload = {
       ...values,
@@ -157,14 +230,51 @@ export function DoctorFormDialog({
           notify.validation(message);
           return;
         }
-        // confirmDuplicate is create-only; the update API rejects it.
+        // confirmDuplicate is create-only; existing email cannot be changed once set.
         const { confirmDuplicate: _confirmDuplicate, ...editable } = payload;
+        if (emailLocked) {
+          delete editable.email;
+        }
         saved = await api<Doctor>(`/clinic/doctors/${doctorId}`, {
           method: 'PATCH',
           json: { ...editable, version },
         });
+        if (createLogin && !hasLogin && values.email) {
+          const inv = await api<{ acceptUrl: string }>(`/clinic/doctors/${saved.id}/invitations`, {
+            method: 'POST',
+            json: { email: values.email.trim() },
+          });
+          const token = new URL(inv.acceptUrl).searchParams.get('token');
+          if (!token) throw new Error('Failed to retrieve invite token');
+          await api('/doctor/invitations/accept', {
+            method: 'POST',
+            json: {
+              token,
+              name: saved.displayName || saved.fullName,
+              password: loginPassword,
+            },
+          });
+          notify.success('Doctor profile updated and portal login created.');
+        }
       } else {
         saved = await api<Doctor>('/clinic/doctors', { method: 'POST', json: payload });
+        if (createLogin && values.email) {
+          const inv = await api<{ acceptUrl: string }>(`/clinic/doctors/${saved.id}/invitations`, {
+            method: 'POST',
+            json: { email: values.email.trim() },
+          });
+          const token = new URL(inv.acceptUrl).searchParams.get('token');
+          if (!token) throw new Error('Failed to retrieve invite token');
+          await api('/doctor/invitations/accept', {
+            method: 'POST',
+            json: {
+              token,
+              name: saved.displayName || saved.fullName,
+              password: loginPassword,
+            },
+          });
+          notify.success('Doctor registered with portal login credentials.');
+        }
       }
       onOpenChange(false);
       onSaved?.(saved);
@@ -173,6 +283,11 @@ export function DoctorFormDialog({
       if (err instanceof ApiError && err.message.toLowerCase().includes('similar doctor')) {
         setDuplicatePrompt(true);
         form.setValue('confirmDuplicate', true);
+      }
+      if (err instanceof ApiError && err.message.toLowerCase().includes('email')) {
+        setDuplicateEmail(true);
+        form.setError('email', { type: 'manual', message: 'Email already registered' });
+        return;
       }
       setServerError(err instanceof ApiError ? err.message : 'Save failed');
     }
@@ -244,13 +359,79 @@ export function DoctorFormDialog({
               ) : null}
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="doctor-email">Email</Label>
-              <Input id="doctor-email" type="email" {...form.register('email')} />
+              <Label htmlFor="doctor-email">
+                Email{createLogin && (!isEdit || !hasLogin) ? <span className="text-destructive"> *</span> : null}
+              </Label>
+              <Input
+                id="doctor-email"
+                type="email"
+                readOnly={emailLocked}
+                disabled={emailLocked}
+                className={emailLocked ? 'bg-muted/50 cursor-not-allowed' : undefined}
+                {...form.register('email')}
+              />
               {form.formState.errors.email ? (
                 <p className="text-xs text-destructive">{form.formState.errors.email.message}</p>
               ) : null}
             </div>
           </div>
+          {!isEdit || !hasLogin ? (
+            <div className="rounded-lg border border-border bg-muted/30 p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                    <KeyRound className="size-4" />
+                  </div>
+                  <div>
+                    <Label htmlFor="doctor-create-login" className="text-sm font-semibold cursor-pointer">
+                      Doctor Portal Login Credentials
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      Optional — create sign-in access together with this doctor profile.
+                    </p>
+                  </div>
+                </div>
+                <Switch
+                  id="doctor-create-login"
+                  checked={createLogin}
+                  onCheckedChange={(checked) => {
+                    setCreateLogin(checked);
+                    setLoginPasswordError(null);
+                    if (!checked && form.formState.errors.email?.type === 'manual' && !duplicateEmail) {
+                      form.clearErrors('email');
+                    }
+                  }}
+                />
+              </div>
+
+              {createLogin ? (
+                <div className="space-y-2 border-t border-border/60 pt-3">
+                  <PasswordField
+                    id="doctor-login-password"
+                    label="Initial Password"
+                    value={loginPassword}
+                    onChange={(e) => {
+                      setLoginPassword(e.target.value);
+                      if (loginPasswordError) setLoginPasswordError(null);
+                    }}
+                    placeholder="At least 10 characters, uppercase, number & symbol"
+                  />
+                  {loginPasswordError ? (
+                    <p className="text-xs text-destructive">{loginPasswordError}</p>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">
+                      Minimum 10 characters (e.g. <code>DoctorPass123!</code>). The doctor can sign in using their email and this password.
+                    </p>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+              <KeyRound className="size-3.5 shrink-0" />
+              <span>Doctor portal login is already active for this account.</span>
+            </div>
+          )}
           {duplicatePrompt ? (
             <p className="rounded-lg border border-amber-200/80 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
               A similar doctor may already exist. Click Save again to confirm creating another

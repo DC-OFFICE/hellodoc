@@ -46,7 +46,7 @@ export function OpenSessionsPanel({
               </p>
             </div>
             <div className="mt-auto flex flex-wrap gap-2">
-              <Button asChild type="button" size="sm">
+              <Button asChild type="button" size="sm" className="text-white! hover:text-white!">
                 <Link to={`/sessions/${session.id}/queue`}>
                   <ListOrdered className="size-4" />
                   Manage queue

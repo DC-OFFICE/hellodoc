@@ -71,7 +71,7 @@ export function LoginPage() {
   );
 
   return (
-    <div className="min-h-screen">
+    <div className="flex min-h-screen flex-col">
       <BrandHeader
         right={
           <Link to="/register">
@@ -79,8 +79,8 @@ export function LoginPage() {
           </Link>
         }
       />
-      <main className="mx-auto max-w-md px-6 py-10 animate-rise">
-        <Card>
+      <main className="flex flex-1 items-center justify-center px-4 py-8 sm:px-6 animate-rise">
+        <Card className="w-full max-w-md">
           <CardHeader>
             <h1 className="text-2xl font-semibold text-foreground">Clinic login</h1>
             <p className="mt-2 text-sm text-muted-foreground">
@@ -89,7 +89,7 @@ export function LoginPage() {
           </CardHeader>
           <CardContent>
             <form className="space-y-4" onSubmit={onSubmit} noValidate>
-              <div>
+              <div className="space-y-1.5">
                 <Label htmlFor="email">Email</Label>
                 <Input id="email" type="email" autoComplete="username" {...form.register('email')} />
               </div>

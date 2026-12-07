@@ -493,7 +493,23 @@ export class ClinicalService {
               WHERE p.encounter_id = e.id
               ORDER BY CASE p.status WHEN 'SIGNED' THEN 0 WHEN 'DRAFT' THEN 1 ELSE 2 END, p.created_at DESC
               LIMIT 1
-            ) AS prescription
+            ) AS prescription,
+            (
+              SELECT COALESCE(
+                json_agg(
+                  json_build_object(
+                    'id', ad.id,
+                    'body', ad.body,
+                    'reason', ad.reason,
+                    'created_at', ad.created_at
+                  )
+                  ORDER BY ad.created_at ASC
+                ),
+                '[]'::json
+              )
+              FROM ${ctx.quotedSchema}.clinical_addenda ad
+              WHERE ad.encounter_id = e.id
+            ) AS addenda
          FROM ${ctx.quotedSchema}.clinical_encounters e
          JOIN ${ctx.quotedSchema}.doctors d ON d.id = e.doctor_id
          JOIN ${ctx.quotedSchema}.consultation_sessions s ON s.id = e.session_id

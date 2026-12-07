@@ -24,6 +24,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { TablePagination } from '@/components/ui/table-pagination';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   DeleteServiceDialog,
@@ -41,6 +42,8 @@ export function ServicesPage() {
   // Filter & Search state
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+  const [limit, setLimit] = useState(10);
+  const [offset, setOffset] = useState(0);
 
   // Dialog states
   const [formOpen, setFormOpen] = useState(false);
@@ -96,6 +99,21 @@ export function ServicesPage() {
       );
     });
   }, [services, tab, search]);
+
+  useEffect(() => {
+    setOffset(0);
+  }, [tab, search]);
+
+  useEffect(() => {
+    if (offset > 0 && offset >= filtered.length) {
+      setOffset(Math.max(0, Math.floor((filtered.length - 1) / limit) * limit));
+    }
+  }, [filtered.length, limit, offset]);
+
+  const paginated = useMemo(
+    () => filtered.slice(offset, offset + limit),
+    [filtered, offset, limit],
+  );
 
   async function handleToggleActive(service: ServiceRecord, e: React.MouseEvent) {
     e.stopPropagation();
@@ -280,7 +298,7 @@ export function ServicesPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                filtered.map((service) => (
+                paginated.map((service) => (
                   <TableRow key={service.id} className="hover:bg-muted/50 transition-colors">
                     <TableCell>
                       <Badge tone="suspended" className="font-mono text-xs">
@@ -339,6 +357,19 @@ export function ServicesPage() {
               )}
             </TableBody>
           </Table>
+          {!loading && filtered.length > 0 ? (
+            <TablePagination
+              total={filtered.length}
+              limit={limit}
+              offset={offset}
+              onPageChange={setOffset}
+              onLimitChange={(nextLimit) => {
+                setLimit(nextLimit);
+                setOffset(0);
+              }}
+              className="border-t px-4 py-3"
+            />
+          ) : null}
         </CardContent>
       </Card>
 
@@ -347,6 +378,7 @@ export function ServicesPage() {
         open={formOpen}
         onOpenChange={setFormOpen}
         service={selectedService}
+        existingCodes={services.map((s) => s.code)}
         onSuccess={() => {
           setNotice(
             selectedService

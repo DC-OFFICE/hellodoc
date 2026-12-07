@@ -1,47 +1,100 @@
 import { Link } from 'react-router-dom';
+import { ArrowRight, Building2, LayoutDashboard, LogIn, ShieldCheck, Sparkles } from 'lucide-react';
 import { BrandHeader } from '@/components/brand-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 
+const STEPS = [
+  {
+    step: '01',
+    title: 'Register Your Dispensary',
+    body: 'Submit your clinic details in minutes. Access remains protected until your registration is verified.',
+    icon: Building2,
+  },
+  {
+    step: '02',
+    title: 'Secure Tenant Provisioning',
+    body: 'Once approved by DartCodes, your clinic receives an isolated workspace and dedicated database schema.',
+    icon: ShieldCheck,
+  },
+  {
+    step: '03',
+    title: 'Manage Daily Operations',
+    body: 'Sign in to run appointments, live consultation queues, prescriptions, and billing from one dashboard.',
+    icon: LayoutDashboard,
+  },
+];
+
 export function HomePage() {
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen bg-gradient-to-b from-primary/5 via-background to-background">
       <BrandHeader
         right={
-          <div className="flex flex-wrap gap-2">
-            <Link to="/login">
-              <Button variant="outline" type="button">Clinic login</Button>
-            </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline" size="sm" className="gap-1.5">
+              <Link to="/platform-admin">
+                <ShieldCheck className="size-3.5" />
+                Platform Admin
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="sm" className="gap-1.5">
+              <Link to="/login">
+                <LogIn className="size-3.5" />
+                Clinic Login
+              </Link>
+            </Button>
           </div>
         }
       />
-      <main className="mx-auto max-w-6xl px-6 py-14 animate-rise">
-        <p className="mb-3 text-sm font-semibold tracking-wide text-primary uppercase">HelloDoc SaaS</p>
-        <h1 className="max-w-3xl text-4xl font-semibold tracking-tight text-foreground sm:text-5xl">
-          Clinic registration and secure tenant foundation
-        </h1>
-        <p className="mt-5 max-w-2xl text-lg text-muted-foreground">
-          Register your dispensary, wait for DartCodes approval, then access your isolated clinic workspace.
-        </p>
-        <div className="mt-8 flex flex-wrap gap-3">
-          <Link to="/register"><Button size="lg" type="button">Register a dispensary</Button></Link>
-          <Link to="/login"><Button size="lg" variant="secondary" type="button">Clinic login</Button></Link>
-          <Link to="/platform-admin"><Button size="lg" variant="outline" type="button">Platform admin</Button></Link>
-        </div>
-        <div className="mt-10 grid gap-4 md:grid-cols-3">
-          {[
-            ['1. Register', 'Submit clinic details. Access is not granted until approval.'],
-            ['2. Approval', 'A DartCodes administrator provisions a dedicated PostgreSQL schema.'],
-            ['3. Dashboard', 'Approved managers sign in and see their clinic name only.'],
-          ].map(([title, body]) => (
-            <Card key={title}>
-              <CardContent>
-                <h2 className="text-lg font-semibold text-foreground">{title}</h2>
+
+      <main className="mx-auto max-w-6xl px-6 py-16 sm:py-20 animate-rise">
+        <section className="mx-auto max-w-3xl text-center">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold tracking-wide text-primary uppercase">
+            <Sparkles className="size-3.5" />
+            HelloDoc Clinic Platform
+          </div>
+
+          <h1 className="mt-5 text-4xl font-bold tracking-tight text-foreground sm:text-5xl">
+            Streamlined clinic management for modern dispensaries
+          </h1>
+
+          <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
+            Register your dispensary to launch an isolated clinic workspace for patient bookings,
+            live consultation queues, digital prescriptions, and billing.
+          </p>
+
+          <div className="mt-8 flex justify-center">
+            <Button
+              asChild
+              size="lg"
+              className="h-11 gap-2 px-6 text-sm font-semibold text-white! hover:text-white! shadow-sm"
+            >
+              <Link to="/register">
+                Register a Dispensary
+                <ArrowRight className="size-4" />
+              </Link>
+            </Button>
+          </div>
+        </section>
+
+        <section className="mt-16 grid gap-5 md:grid-cols-3">
+          {STEPS.map(({ step, title, body, icon: Icon }) => (
+            <Card key={step} className="border-border/80 shadow-xs transition-shadow hover:shadow-md">
+              <CardContent className="p-6">
+                <div className="flex items-center justify-between">
+                  <div className="flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <Icon className="size-5" />
+                  </div>
+                  <span className="font-mono text-xs font-semibold text-muted-foreground">
+                    STEP {step}
+                  </span>
+                </div>
+                <h2 className="mt-4 text-lg font-semibold text-foreground">{title}</h2>
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{body}</p>
               </CardContent>
             </Card>
           ))}
-        </div>
+        </section>
       </main>
     </div>
   );

@@ -158,10 +158,29 @@ export class SessionsService {
       );
       const row = result.rows[0];
       if (!row) throw new NotFoundException('Session not found');
+      const pauseRows = await client.query<{
+        id: string;
+        payload: Record<string, unknown> | null;
+        created_at: Date;
+      }>(
+        `SELECT id::text, payload, created_at
+         FROM ${ctx.quotedSchema}.queue_events
+         WHERE session_id = $1 AND event_type = 'SESSION_PAUSED'
+         ORDER BY created_at DESC`,
+        [id],
+      );
       return {
         ...mapSession(row),
         openedAt: row.opened_at?.toISOString() ?? null,
         closedAt: row.closed_at?.toISOString() ?? null,
+        pauseHistory: pauseRows.rows.map((r) => ({
+          id: r.id,
+          reason:
+            typeof r.payload?.reason === 'string' && r.payload.reason.trim()
+              ? r.payload.reason.trim()
+              : null,
+          pausedAt: r.created_at.toISOString(),
+        })),
       };
     });
   }
