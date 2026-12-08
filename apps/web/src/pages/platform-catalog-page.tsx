@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { GraduationCap, Stethoscope, Users } from 'lucide-react';
+import { GraduationCap, PauseCircle, Stethoscope, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -48,7 +48,7 @@ export function PlatformCatalogPage({
   title,
   singular,
 }: {
-  kind: 'specializations' | 'qualifications' | 'relationships';
+  kind: 'specializations' | 'qualifications' | 'relationships' | 'pause-reasons';
   title: string;
   singular: string;
 }) {
@@ -155,7 +155,13 @@ export function PlatformCatalogPage({
   };
 
   const ItemIcon =
-    kind === 'specializations' ? Stethoscope : kind === 'qualifications' ? GraduationCap : Users;
+    kind === 'specializations'
+      ? Stethoscope
+      : kind === 'qualifications'
+        ? GraduationCap
+        : kind === 'pause-reasons'
+          ? PauseCircle
+          : Users;
 
   const hasFilters = Boolean(query.q) || query.status !== 'ALL';
 
@@ -393,6 +399,16 @@ export function PlatformRelationshipsPage() {
       kind="relationships"
       title="Relationships"
       singular="Relationship"
+    />
+  );
+}
+
+export function PlatformPauseReasonsPage() {
+  return (
+    <PlatformCatalogPage
+      kind="pause-reasons"
+      title="Pause Reasons"
+      singular="Pause Reason"
     />
   );
 }
