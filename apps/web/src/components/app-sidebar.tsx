@@ -74,7 +74,6 @@ const receptionistNav = [
 const cashierNav = [
   { title: 'Invoices', to: '/billing/invoices', icon: Receipt, enabled: true },
   { title: 'Services', to: '/billing/services', icon: Tag, enabled: true },
-  { title: 'Payments', to: '/billing/payments', icon: Receipt, enabled: true },
   { title: 'Billing reports', to: '/billing/reports', icon: Receipt, enabled: true },
 ] as const;
 

@@ -246,7 +246,7 @@ export class ClinicDashboardService {
              )
            ) AS bal
            FROM ${ctx.quotedSchema}.invoices i
-           WHERE i.status = 'ISSUED'
+           WHERE i.status IN ('ISSUED', 'DRAFT')
          ) s WHERE bal > 0`,
       );
 

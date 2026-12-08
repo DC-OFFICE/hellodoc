@@ -40,6 +40,7 @@
     "dotenv": "^17.2.0",
     "helmet": "^8.1.0",
     "libphonenumber-js": "^1.13.16",
+    "nodemailer": "^10.6.4",
     "pg": "^8.16.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1"
@@ -50,6 +51,7 @@
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^5.0.0",
     "@types/node": "^22.15.0",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.15.0",
     "prisma": "^7.0.0",
     "ts-node": "^10.9.2",

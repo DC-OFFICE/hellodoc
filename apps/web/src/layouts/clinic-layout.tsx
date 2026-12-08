@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Navigate, Outlet } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { AppSidebar } from '@/components/app-sidebar';
 import { ModeToggle } from '@/components/mode-toggle';
 import {
@@ -32,6 +32,7 @@ function crumbParts(title?: string) {
 
 export function ClinicLayout({ title }: { title?: string }) {
   const { user, loading } = useClinicAuth();
+  const location = useLocation();
   const [clinicName, setClinicName] = useState<string | null>(null);
   const crumbs = crumbParts(title);
 
@@ -58,6 +59,9 @@ export function ClinicLayout({ title }: { title?: string }) {
     );
   }
   if (!user) return <Navigate to="/login" replace />;
+  if (user.mustChangePassword && location.pathname !== '/change-password') {
+    return <Navigate to="/change-password" replace />;
+  }
 
   return (
     <SidebarProvider>

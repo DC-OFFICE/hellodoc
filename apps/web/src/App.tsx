@@ -23,6 +23,7 @@ import { RegisterPage } from '@/pages/register-page';
 import { BillingReportsPage } from '@/pages/billing-reports-page';
 import { BillingSettingsPage } from '@/pages/billing-settings-page';
 import { CashierAcceptPage } from '@/pages/cashier-accept-page';
+import { ChangePasswordPage } from '@/pages/change-password-page';
 import { InvoiceDetailPage } from '@/pages/invoice-detail-page';
 import { InvoiceFormPage } from '@/pages/invoice-form-page';
 import { InvoicesPage } from '@/pages/invoices-page';
@@ -99,6 +100,9 @@ export default function App() {
 
                 <Route element={<ClinicLayout title="Clinic dashboard" />}>
                   <Route path="/dashboard" element={<DashboardPage />} />
+                </Route>
+                <Route element={<ClinicLayout title="Change password" />}>
+                  <Route path="/change-password" element={<ChangePasswordPage />} />
                 </Route>
                 <Route element={<ClinicLayout title="Doctors" />}>
                   <Route path="/doctors" element={<DoctorsPage />} />

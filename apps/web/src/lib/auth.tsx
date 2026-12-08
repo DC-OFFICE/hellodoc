@@ -16,6 +16,7 @@ export type ClinicUser = {
   role: 'clinic_manager' | 'clinic_doctor' | 'clinic_cashier' | 'clinic_receptionist';
   tenantId: string;
   clinicName: string;
+  mustChangePassword?: boolean;
 };
 
 export type PlatformUser = {

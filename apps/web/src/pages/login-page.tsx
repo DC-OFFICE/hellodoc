@@ -30,6 +30,9 @@ export function LoginPage() {
   });
 
   if (!loading && user) {
+    if (user.mustChangePassword) {
+      return <Navigate to="/change-password" replace />;
+    }
     const home =
       user.role === 'clinic_doctor'
         ? '/doctor/worklist'
@@ -51,6 +54,10 @@ export function LoginPage() {
         });
         if (!result.user) throw new Error('Login failed');
         setUser(result.user);
+        if (result.user.mustChangePassword) {
+          navigate('/change-password', { replace: true });
+          return;
+        }
         navigate(
           result.user.role === 'clinic_doctor'
             ? '/doctor/worklist'

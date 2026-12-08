@@ -25,6 +25,7 @@ export function BillingSettingsPage() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [services, setServices] = useState<Service[]>([]);
   const [email, setEmail] = useState('');
+  const [inviting, setInviting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -124,20 +125,26 @@ export function BillingSettingsPage() {
             <Button
               type="button"
               variant="outline"
+              disabled={inviting || !email.trim()}
               onClick={async () => {
                 setError(null);
+                setMessage(null);
+                setInviting(true);
                 try {
-                  const result = await api<{ acceptUrl: string }>('/clinic/staff/cashier-invitations', {
+                  const result = await api<{ sent: boolean; email: string }>('/clinic/staff/cashier-invitations', {
                     method: 'POST',
                     json: { email },
                   });
-                  setMessage(result.acceptUrl);
+                  setEmail('');
+                  setMessage(`Invitation email sent to ${result.email}`);
                 } catch (err) {
-                  setError(err instanceof ApiError ? err.message : 'Invitation was not created');
+                  setError(err instanceof ApiError ? err.message : 'Invitation was not sent');
+                } finally {
+                  setInviting(false);
                 }
               }}
             >
-              Send invitation
+              {inviting ? 'Sending…' : 'Send invitation'}
             </Button>
           </CardContent>
         </Card>
