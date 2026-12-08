@@ -4,7 +4,7 @@ import { CatalogsService } from './catalogs.service.js';
 
 @Controller('clinic/catalog')
 export class ClinicCatalogController {
-  constructor(private readonly catalogs: CatalogsService) {}
+  constructor(private readonly catalogs: CatalogsService) { }
 
   @Roles('clinic_manager')
   @Get('specializations')
@@ -22,5 +22,11 @@ export class ClinicCatalogController {
   @Get('relationships')
   searchRelationships(@Query('q') q?: string) {
     return this.catalogs.searchActive('relationship', q);
+  }
+
+  @Roles('clinic_manager', 'clinic_receptionist')
+  @Get('pause-reasons')
+  searchPauseReasons(@Query('q') q?: string) {
+    return this.catalogs.searchActive('pause-reason', q);
   }
 }

@@ -6,7 +6,7 @@ import { CreateCatalogItemDto, ListCatalogQueryDto, UpdateCatalogItemDto } from 
 
 @Controller('platform')
 export class PlatformCatalogsController {
-  constructor(private readonly catalogs: CatalogsService) {}
+  constructor(private readonly catalogs: CatalogsService) { }
 
   @Roles('platform_admin')
   @Get('specializations')
@@ -81,5 +81,30 @@ export class PlatformCatalogsController {
     @Body() dto: UpdateCatalogItemDto,
   ) {
     return this.catalogs.update('relationship', id, dto, session.userId);
+  }
+
+  @Roles('platform_admin')
+  @Get('pause-reasons')
+  listPauseReasons(@Query() query: ListCatalogQueryDto) {
+    return this.catalogs.listAdmin('pause-reason', query);
+  }
+
+  @Roles('platform_admin')
+  @Post('pause-reasons')
+  createPauseReason(
+    @CurrentSession() session: AuthenticatedSession,
+    @Body() dto: CreateCatalogItemDto,
+  ) {
+    return this.catalogs.create('pause-reason', dto, session.userId);
+  }
+
+  @Roles('platform_admin')
+  @Patch('pause-reasons/:id')
+  updatePauseReason(
+    @CurrentSession() session: AuthenticatedSession,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCatalogItemDto,
+  ) {
+    return this.catalogs.update('pause-reason', id, dto, session.userId);
   }
 }

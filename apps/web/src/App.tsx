@@ -14,6 +14,7 @@ import { PlatformAdminPage } from '@/pages/platform-admin-page';
 import { PlatformClinicDetailPage } from '@/pages/platform-clinic-detail-page';
 import { PlatformSmsGatewayPage } from '@/pages/platform-sms-gateway-page';
 import {
+  PlatformPauseReasonsPage,
   PlatformQualificationsPage,
   PlatformRelationshipsPage,
   PlatformSpecializationsPage,
@@ -89,6 +90,10 @@ export default function App() {
                   <Route
                     path="/platform-admin/relationships"
                     element={<PlatformRelationshipsPage />}
+                  />
+                  <Route
+                    path="/platform-admin/pause-reasons"
+                    element={<PlatformPauseReasonsPage />}
                   />
                 </Route>
 

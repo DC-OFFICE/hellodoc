@@ -9,14 +9,14 @@ import { PrismaPlatformService } from '../platform/prisma-platform.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { CreateCatalogItemDto, ListCatalogQueryDto, UpdateCatalogItemDto } from './dto/catalog.dto.js';
 
-type CatalogKind = 'specialization' | 'qualification' | 'relationship';
+type CatalogKind = 'specialization' | 'qualification' | 'relationship' | 'pause-reason';
 
 @Injectable()
 export class CatalogsService {
   constructor(
     private readonly prisma: PrismaPlatformService,
     private readonly audit: AuditService,
-  ) {}
+  ) { }
 
   async listAdmin(kind: CatalogKind, query: ListCatalogQueryDto = {}) {
     const limit = Math.min(Math.max(query.limit ?? 10, 1), 100);
@@ -47,11 +47,20 @@ export class CatalogsService {
       ]);
       return { items, total, limit, offset, activeCount, inactiveCount, totalAll: activeCount + inactiveCount };
     }
+    if (kind === 'relationship') {
+      const [total, items, activeCount, inactiveCount] = await this.prisma.$transaction([
+        this.prisma.relationship.count({ where }),
+        this.prisma.relationship.findMany({ where, orderBy, skip: offset, take: limit }),
+        this.prisma.relationship.count({ where: { active: true } }),
+        this.prisma.relationship.count({ where: { active: false } }),
+      ]);
+      return { items, total, limit, offset, activeCount, inactiveCount, totalAll: activeCount + inactiveCount };
+    }
     const [total, items, activeCount, inactiveCount] = await this.prisma.$transaction([
-      this.prisma.relationship.count({ where }),
-      this.prisma.relationship.findMany({ where, orderBy, skip: offset, take: limit }),
-      this.prisma.relationship.count({ where: { active: true } }),
-      this.prisma.relationship.count({ where: { active: false } }),
+      this.prisma.pauseReason.count({ where }),
+      this.prisma.pauseReason.findMany({ where, orderBy, skip: offset, take: limit }),
+      this.prisma.pauseReason.count({ where: { active: true } }),
+      this.prisma.pauseReason.count({ where: { active: false } }),
     ]);
     return { items, total, limit, offset, activeCount, inactiveCount, totalAll: activeCount + inactiveCount };
   }
@@ -80,7 +89,15 @@ export class CatalogsService {
         select: { id: true, name: true },
       });
     }
-    return this.prisma.relationship.findMany({
+    if (kind === 'relationship') {
+      return this.prisma.relationship.findMany({
+        where,
+        orderBy: { name: 'asc' },
+        take,
+        select: { id: true, name: true },
+      });
+    }
+    return this.prisma.pauseReason.findMany({
       where,
       orderBy: { name: 'asc' },
       take,
@@ -102,8 +119,12 @@ export class CatalogsService {
         item = await this.prisma.qualification.create({
           data: { name, nameNormalized, active: true },
         });
-      } else {
+      } else if (kind === 'relationship') {
         item = await this.prisma.relationship.create({
+          data: { name, nameNormalized, active: true },
+        });
+      } else {
+        item = await this.prisma.pauseReason.create({
           data: { name, nameNormalized, active: true },
         });
       }
@@ -129,8 +150,10 @@ export class CatalogsService {
       existing = await this.prisma.specialization.findUnique({ where: { id } });
     } else if (kind === 'qualification') {
       existing = await this.prisma.qualification.findUnique({ where: { id } });
-    } else {
+    } else if (kind === 'relationship') {
       existing = await this.prisma.relationship.findUnique({ where: { id } });
+    } else {
+      existing = await this.prisma.pauseReason.findUnique({ where: { id } });
     }
     if (!existing) throw new NotFoundException('Catalog item not found');
 
@@ -149,8 +172,10 @@ export class CatalogsService {
         item = await this.prisma.specialization.update({ where: { id }, data });
       } else if (kind === 'qualification') {
         item = await this.prisma.qualification.update({ where: { id }, data });
-      } else {
+      } else if (kind === 'relationship') {
         item = await this.prisma.relationship.update({ where: { id }, data });
+      } else {
+        item = await this.prisma.pauseReason.update({ where: { id }, data });
       }
       await this.audit.record({
         actorId,
@@ -174,8 +199,10 @@ export class CatalogsService {
       item = await this.prisma.specialization.findUnique({ where: { id } });
     } else if (kind === 'qualification') {
       item = await this.prisma.qualification.findUnique({ where: { id } });
-    } else {
+    } else if (kind === 'relationship') {
       item = await this.prisma.relationship.findUnique({ where: { id } });
+    } else {
+      item = await this.prisma.pauseReason.findUnique({ where: { id } });
     }
     if (!item || !item.active) {
       throw new BadRequestException(`Invalid or inactive ${kind}`);

@@ -6,6 +6,7 @@ import {
   HeartPulse,
   LogOut,
   MessageSquare,
+  PauseCircle,
   Stethoscope,
   Users,
 } from 'lucide-react';
@@ -38,6 +39,7 @@ const navItems = [
   { title: 'Specializations', to: '/platform-admin/specializations', icon: Stethoscope },
   { title: 'Qualifications', to: '/platform-admin/qualifications', icon: GraduationCap },
   { title: 'Relationships', to: '/platform-admin/relationships', icon: Users },
+  { title: 'Pause Reasons', to: '/platform-admin/pause-reasons', icon: PauseCircle },
 ] as const;
 
 function initials(email: string) {
