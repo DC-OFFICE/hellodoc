@@ -260,8 +260,21 @@ export async function buildCategoryReport(
   }
 
   if (category === 'doctors') {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS ${schema}.doctor_fee_payouts (
+        id UUID PRIMARY KEY,
+        doctor_id UUID NOT NULL REFERENCES ${schema}.doctors(id),
+        period_from DATE NOT NULL,
+        period_to DATE NOT NULL,
+        amount NUMERIC(14,2) NOT NULL,
+        paid_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        paid_by UUID NOT NULL,
+        UNIQUE (doctor_id, period_from, period_to)
+      )
+    `);
     const result = await client.query<ReportRow>(
-      `SELECT d.display_name AS doctor,
+      `SELECT d.id AS doctor_id,
+              d.display_name AS doctor,
               COALESCE(d.registration_number, '') AS registration_number,
               COALESCE(d.specialization_name, d.specialization, '') AS specialization,
               COUNT(DISTINCT s.id) FILTER (WHERE s.status <> 'CANCELLED')::int AS sessions,
@@ -269,7 +282,9 @@ export async function buildCategoryReport(
               COUNT(a.id) FILTER (WHERE a.status = 'CONFIRMED')::int AS appointments,
               COUNT(a.id) FILTER (WHERE a.status = 'CANCELLED')::int AS cancelled_appointments,
               COUNT(q.id) FILTER (WHERE q.state = 'COMPLETED')::int AS completed,
-              COALESCE(SUM(inv.amount), 0)::numeric(14,2)::text AS invoiced
+              COALESCE(SUM(inv.amount), 0)::numeric(14,2)::text AS invoiced,
+              COALESCE(SUM(cf.fee), 0)::numeric(14,2)::text AS consultation_fee,
+              CASE WHEN BOOL_OR(dfp.id IS NOT NULL) THEN 'PAID' ELSE 'UNPAID' END AS payment_status
        FROM ${schema}.doctors d
        LEFT JOIN ${schema}.consultation_sessions s
          ON s.doctor_id = d.id AND s.local_date BETWEEN $1::date AND $2::date
@@ -279,6 +294,20 @@ export async function buildCategoryReport(
          SELECT SUM(invoice_total) AS amount FROM ${schema}.invoices
          WHERE appointment_id = a.id AND status = 'ISSUED'
        ) inv ON TRUE
+       LEFT JOIN LATERAL (
+         SELECT COALESCE(SUM(ii.line_total), 0) AS fee
+         FROM ${schema}.invoices i2
+         JOIN ${schema}.invoice_items ii ON ii.invoice_id = i2.id
+         LEFT JOIN ${schema}.billing_services bs ON bs.id = ii.service_id
+         WHERE i2.appointment_id = a.id
+           AND i2.status = 'ISSUED'
+           AND (
+             UPPER(COALESCE(bs.code, '')) = 'DOC_CONSULT'
+             OR (bs.id IS NULL AND ii.description ILIKE '%doctor%' AND ii.description ILIKE '%consult%')
+           )
+       ) cf ON TRUE
+       LEFT JOIN ${schema}.doctor_fee_payouts dfp
+         ON dfp.doctor_id = d.id AND dfp.period_from = $1::date AND dfp.period_to = $2::date
        GROUP BY d.id
        HAVING d.status = 'ACTIVE' OR COUNT(s.id) > 0
        ORDER BY d.display_name ASC
@@ -300,6 +329,8 @@ export async function buildCategoryReport(
         { key: 'cancelled_appointments', label: 'Cancelled appts', align: 'right' },
         { key: 'completed', label: 'Completed', align: 'right' },
         { key: 'invoiced', label: 'Invoiced (LKR)', align: 'right' },
+        { key: 'consultation_fee', label: 'Doctor Consultation Fee (LKR)', align: 'right' },
+        { key: 'payment_status', label: 'Payment Status' },
       ],
       rows,
       summary: [
@@ -308,6 +339,7 @@ export async function buildCategoryReport(
         { label: 'Appointments', value: total('appointments') },
         { label: 'Completed consultations', value: total('completed') },
         { label: 'Invoiced (LKR)', value: sumMoney(rows, 'invoiced') },
+        { label: 'Doctor Consultation Fee (LKR)', value: sumMoney(rows, 'consultation_fee') },
       ],
       truncated,
     };
@@ -321,26 +353,65 @@ export async function buildCategoryReport(
          FROM ${schema}.consultation_sessions
          WHERE local_date BETWEEN $1::date AND $2::date AND status <> 'CANCELLED'
          GROUP BY doctor_id
+       ),
+       service_fees AS (
+         SELECT s.doctor_id AS k,
+                COALESCE(SUM(CASE
+                  WHEN UPPER(COALESCE(bs.code, '')) = 'DOC_CONSULT'
+                    OR (bs.id IS NULL AND ii.description ILIKE '%doctor%' AND ii.description ILIKE '%consult%')
+                  THEN ii.line_total ELSE 0 END), 0)::numeric(14,2) AS doctor_consult_fee,
+                COALESCE(SUM(CASE
+                  WHEN UPPER(COALESCE(bs.code, '')) = 'CLINIC_FEE'
+                    OR (bs.id IS NULL AND ii.description ILIKE '%clinic%' AND ii.description ILIKE '%fee%')
+                  THEN ii.line_total ELSE 0 END), 0)::numeric(14,2) AS clinic_facility_fee,
+                COALESCE(SUM(CASE
+                  WHEN NOT (
+                    UPPER(COALESCE(bs.code, '')) IN ('DOC_CONSULT', 'CLINIC_FEE')
+                    OR (bs.id IS NULL AND ii.description ILIKE '%doctor%' AND ii.description ILIKE '%consult%')
+                    OR (bs.id IS NULL AND ii.description ILIKE '%clinic%' AND ii.description ILIKE '%fee%')
+                  )
+                  THEN ii.line_total ELSE 0 END), 0)::numeric(14,2) AS additional_services_fee
+         FROM ${schema}.invoices i
+         JOIN ${schema}.invoice_items ii ON ii.invoice_id = i.id
+         LEFT JOIN ${schema}.billing_services bs ON bs.id = ii.service_id
+         LEFT JOIN ${schema}.appointments a ON a.id = i.appointment_id
+         LEFT JOIN ${schema}.consultation_sessions s ON s.id = a.session_id
+         WHERE i.status = 'ISSUED'
+           AND (i.issued_at AT TIME ZONE '${TZ}')::date BETWEEN $1::date AND $2::date
+         GROUP BY s.doctor_id
        )
        SELECT COALESCE(d.display_name, '${NO_APPOINTMENT}') AS doctor,
               COALESCE(d.specialization_name, d.specialization, '') AS specialization,
               COALESCE(sess.sessions, 0)::int AS sessions,
-              ${REVENUE_SELECT}
+              ${REVENUE_SELECT},
+              COALESCE(sf.doctor_consult_fee, 0)::numeric(14,2)::text AS doctor_consult_fee,
+              COALESCE(sf.clinic_facility_fee, 0)::numeric(14,2)::text AS clinic_facility_fee,
+              COALESCE(sf.additional_services_fee, 0)::numeric(14,2)::text AS additional_services_fee
        FROM ${schema}.doctors d
        FULL JOIN totals t ON t.k = d.id
        LEFT JOIN sess ON sess.doctor_id = d.id
+       LEFT JOIN service_fees sf ON sf.k IS NOT DISTINCT FROM COALESCE(d.id, t.k)
        WHERE d.id IS NULL OR d.status = 'ACTIVE' OR t.k IS NOT NULL OR sess.sessions > 0
        ORDER BY (d.id IS NULL) ASC, COALESCE(t.cash + t.card + t.bank - t.refunds, 0) DESC, d.display_name ASC
        LIMIT ${MAX_ROWS + 1}`,
       [from, to],
     );
     const { rows: limited, truncated } = limitRows(result.rows);
-    const summary = revenueSummary(limited);
-    const totalNet = Number(summary[summary.length - 1]!.value);
+    const baseSummary = revenueSummary(limited);
+    const totalNet = Number(baseSummary[baseSummary.length - 1]!.value);
     const rows = limited.map((row) => ({
       ...row,
       share: totalNet > 0 ? ((Number(row.net) / totalNet) * 100).toFixed(1) : '0.0',
     }));
+    const summary = [
+      { label: 'Invoiced (LKR)', value: sumMoney(limited, 'invoiced') },
+      { label: 'Cash (LKR)', value: sumMoney(limited, 'cash') },
+      { label: 'Card (LKR)', value: sumMoney(limited, 'card') },
+      { label: 'Bank transfers (LKR)', value: sumMoney(limited, 'bank') },
+      { label: 'Doctor Consultation Fee (LKR)', value: sumMoney(limited, 'doctor_consult_fee') },
+      { label: 'Clinic / Facility Fee (LKR)', value: sumMoney(limited, 'clinic_facility_fee') },
+      { label: 'Additional Services Fee (LKR)', value: sumMoney(limited, 'additional_services_fee') },
+    ];
     return {
       ...base,
       title: 'Doctor-wise revenue report',
@@ -348,7 +419,14 @@ export async function buildCategoryReport(
         { key: 'doctor', label: 'Doctor' },
         { key: 'specialization', label: 'Specialization' },
         { key: 'sessions', label: 'Sessions', align: 'right' },
-        ...REVENUE_COLUMNS,
+        { key: 'invoices', label: 'Invoices', align: 'right' },
+        { key: 'invoiced', label: 'Invoiced (LKR)', align: 'right' },
+        { key: 'cash', label: 'Cash (LKR)', align: 'right' },
+        { key: 'card', label: 'Card (LKR)', align: 'right' },
+        { key: 'bank', label: 'Bank (LKR)', align: 'right' },
+        { key: 'doctor_consult_fee', label: 'Doctor Consultation Fee (LKR)', align: 'right' },
+        { key: 'clinic_facility_fee', label: 'Clinic / Facility Fee (LKR)', align: 'right' },
+        { key: 'additional_services_fee', label: 'Additional Services Fee (LKR)', align: 'right' },
         { key: 'share', label: 'Share of net (%)', align: 'right' },
       ],
       rows,
@@ -378,6 +456,9 @@ export async function buildCategoryReport(
       [from, to],
     );
     const { rows, truncated } = limitRows(result.rows);
+    const sessionColumns = REVENUE_COLUMNS.filter(
+      (col) => col.key !== 'collections' && col.key !== 'refunds',
+    );
     return {
       ...base,
       title: 'Session collection report',
@@ -387,7 +468,7 @@ export async function buildCategoryReport(
         { key: 'doctor', label: 'Doctor' },
         { key: 'status', label: 'Status' },
         { key: 'appointments', label: 'Appointments', align: 'right' },
-        ...REVENUE_COLUMNS,
+        ...sessionColumns,
       ],
       rows,
       summary: [

@@ -262,6 +262,17 @@ export class BillingController {
     return this.billing.categoryReport(ctx, typed, query);
   }
 
+  @Roles('clinic_manager')
+  @Post('clinic/billing/reports/doctors/:doctorId/mark-paid')
+  async markDoctorFeePaid(
+    @CurrentSession() session: AuthenticatedSession,
+    @Param('doctorId', ParseUUIDPipe) doctorId: string,
+    @Body() body: { from?: string; to?: string; amount?: string },
+  ) {
+    const ctx = await this.clinicContext.resolve(session);
+    return this.billing.markDoctorFeePaid(ctx, doctorId, body);
+  }
+
   @Roles('clinic_manager', 'clinic_cashier')
   @Get('clinic/billing/reports/export')
   async exportCsv(

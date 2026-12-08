@@ -11,6 +11,7 @@ export type Doctor = {
   email: string | null;
   status: 'ACTIVE' | 'INACTIVE';
   credentialReviewStatus?: 'PENDING_REVIEW' | 'VERIFIED' | 'SUSPENDED';
+  hasLogin?: boolean;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -35,6 +36,8 @@ export type ConsultationSession = {
   openedAt?: string | null;
   /** Actual time the session was closed, manually or automatically (session detail only). */
   closedAt?: string | null;
+  /** Session pause events with reason and timestamp (session detail only). */
+  pauseHistory?: Array<{ id: string; reason: string | null; pausedAt: string }>;
 };
 
 export type PatientContact = {

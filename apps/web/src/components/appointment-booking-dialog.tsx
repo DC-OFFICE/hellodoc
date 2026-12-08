@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, Loader2, Lock, Phone, Search, X } from 'lucide-react';
+import { Calendar, Check, ClipboardCheck, Info, Loader2, Lock, MapPin, Phone, Search, Stethoscope, User, X } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -632,28 +632,125 @@ export function AppointmentBookingDialog({
       ) : null}
 
       {step === 'confirm' && selectedPatient && selectedSession ? (
-        <div className="space-y-2 text-sm">
-          <h3 className="text-sm font-semibold">4. Confirm appointment</h3>
-          <p>
-            <span className="text-muted-foreground">Patient:</span> {selectedPatient.fullName} (
-            {selectedPatient.patientNumber})
-          </p>
-          <p>
-            <span className="text-muted-foreground">Doctor:</span>{' '}
-            {selectedSession.doctorDisplayName ??
-              doctors.find((d) => d.id === doctorId)?.displayName}
-          </p>
-          <p>
-            <span className="text-muted-foreground">Session:</span>{' '}
-            {formatSessionLabel(selectedSession)}
-          </p>
-          <p>
-            <span className="text-muted-foreground">Source:</span> {bookingSource}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Availability snapshot: {availability?.remaining ?? '—'} remaining. Revalidated on
-            submit.
-          </p>
+        <div className="space-y-4">
+          {/* Step progress */}
+          <div className="flex items-center justify-between gap-2 px-1 text-xs">
+            <div className="flex items-center gap-1.5 font-medium text-teal-700 dark:text-teal-300">
+              <span className="flex size-5 items-center justify-center rounded-full bg-teal-600 text-white">
+                <Check className="size-3" />
+              </span>
+              <span className="hidden sm:inline">Select Patient</span>
+            </div>
+            <div className="h-px flex-1 bg-teal-500/40" />
+            <div className="flex items-center gap-1.5 font-medium text-teal-700 dark:text-teal-300">
+              <span className="flex size-5 items-center justify-center rounded-full bg-teal-600 text-white">
+                <Check className="size-3" />
+              </span>
+              <span className="hidden sm:inline">Select Session</span>
+            </div>
+            <div className="h-px flex-1 bg-teal-500/40" />
+            <div className="flex items-center gap-1.5 font-semibold text-teal-700 dark:text-teal-300">
+              <span className="flex size-5 items-center justify-center rounded-full bg-teal-600 text-white text-[11px]">
+                3
+              </span>
+              <span>Confirm Appointment</span>
+            </div>
+          </div>
+
+          {/* Highlight banner */}
+          <div className="flex items-center gap-3 rounded-lg border border-teal-200 bg-teal-50/70 px-3.5 py-2.5 dark:border-teal-800/50 dark:bg-teal-950/30">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-teal-600/10 text-teal-700 dark:text-teal-300">
+              <ClipboardCheck className="size-4" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-foreground">Confirm Appointment</p>
+              <p className="text-xs text-muted-foreground">
+                Please review the appointment details before confirming.
+              </p>
+            </div>
+          </div>
+
+          {/* Details grid */}
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="flex items-start gap-2.5 rounded-lg border border-border bg-card p-3">
+              <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                <User className="size-3.5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Patient
+                </p>
+                <p className="truncate text-sm font-semibold text-foreground">
+                  {selectedPatient.fullName}
+                </p>
+                <p className="font-mono text-xs text-muted-foreground">
+                  {selectedPatient.patientNumber}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-2.5 rounded-lg border border-border bg-card p-3">
+              <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                <Stethoscope className="size-3.5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Doctor
+                </p>
+                <p className="truncate text-sm font-semibold text-foreground">
+                  {selectedSession.doctorDisplayName ??
+                    doctors.find((d) => d.id === doctorId)?.displayName}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-2.5 rounded-lg border border-border bg-card p-3">
+              <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                <Calendar className="size-3.5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Session
+                </p>
+                <p className="text-sm font-semibold text-foreground">
+                  {formatSessionLabel(selectedSession)}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-2.5 rounded-lg border border-border bg-card p-3">
+              <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                {bookingSource === 'PHONE' ? (
+                  <Phone className="size-3.5" />
+                ) : (
+                  <MapPin className="size-3.5" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Source
+                </p>
+                <p className="text-sm font-semibold text-foreground">
+                  {bookingSource === 'PHONE' ? 'Phone' : 'Walk-in'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {notes.trim() ? (
+            <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
+              <span className="font-medium text-muted-foreground">Internal notes: </span>
+              <span className="text-foreground">{notes.trim()}</span>
+            </div>
+          ) : null}
+
+          <div className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs text-sky-900 dark:border-sky-800/50 dark:bg-sky-950/30 dark:text-sky-200">
+            <Info className="size-4 shrink-0 text-sky-600 dark:text-sky-400" />
+            <span>
+              Availability snapshot:{' '}
+              <strong>{availability?.remaining ?? '—'}</strong> remaining. Revalidated on submit.
+            </span>
+          </div>
         </div>
       ) : null}
     </div>
@@ -680,7 +777,8 @@ export function AppointmentBookingDialog({
         <Button type="button" variant="secondary" onClick={() => setStep('form')} disabled={submitting}>
           Back
         </Button>
-        <Button type="button" onClick={() => void submit()} disabled={submitting}>
+        <Button type="button" onClick={() => void submit()} disabled={submitting} className="gap-1.5">
+          <Check className="size-4" />
           {submitting ? 'Booking…' : 'Confirm Appointment'}
         </Button>
       </>

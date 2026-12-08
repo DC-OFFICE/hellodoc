@@ -436,6 +436,11 @@ export class BillingService {
   async listInvoices(ctx: ClinicContext, query: ListQueryDto) {
     const limit = query.limit ?? 25;
     const offset = query.offset ?? 0;
+    const isDocStatus = query.status && ['DRAFT', 'ISSUED', 'VOIDED'].includes(query.status);
+    const isSettlementStatus =
+      query.status && ['UNPAID', 'PARTIALLY_PAID', 'PAID', 'EXCESS_RECEIVED'].includes(query.status);
+    const sqlStatus = isDocStatus ? query.status! : isSettlementStatus ? 'ISSUED' : null;
+
     return this.sql.withClient(async (client) => {
       const rows = await client.query(
         `SELECT i.id, i.invoice_number, i.status, i.invoice_total::text, i.issued_at, i.created_at,
@@ -460,38 +465,45 @@ export class BillingService {
            AND ($2::date IS NULL OR (COALESCE(i.issued_at, i.created_at) AT TIME ZONE 'Asia/Colombo')::date >= $2::date)
            AND ($3::date IS NULL OR (COALESCE(i.issued_at, i.created_at) AT TIME ZONE 'Asia/Colombo')::date <= $3::date)
            AND ($4::text IS NULL OR i.status = $4)
-         ORDER BY i.created_at DESC
-         LIMIT $5 OFFSET $6`,
+           AND ($5::text IS NULL OR EXISTS (
+             SELECT 1 FROM ${ctx.quotedSchema}.payments pay
+             WHERE pay.invoice_id = i.id AND pay.method = $5
+           ))
+         ORDER BY i.created_at DESC`,
         [
           query.q ? `%${query.q}%` : null,
           query.from ?? null,
           query.to ?? null,
-          query.status && ['DRAFT', 'ISSUED', 'VOIDED'].includes(query.status) ? query.status : null,
-          limit,
-          offset,
+          sqlStatus,
+          query.method ?? null,
         ],
       );
-      const items = rows.rows.map((row) => {
-        const money = settlement(row as MoneyRow);
-        return {
-          id: row.id,
-          invoiceNumber: row.invoice_number,
-          patientName: row.patient_name,
-          patientNumber: row.patient_number,
-          status: row.status,
-          invoiceTotal: row.invoice_total,
-          paid: money.netPaid,
-          balance: money.balance,
-          settlement: money.settlement,
-          paymentMethods: row.payment_methods as string[],
-          issuedAt: row.issued_at,
-          createdAt: row.created_at,
-        };
-      }).filter((item) => {
-        if (!query.status || ['DRAFT', 'ISSUED', 'VOIDED'].includes(query.status)) return true;
-        return item.settlement === query.status;
-      });
-      return { items, limit, offset };
+      const mapped = rows.rows
+        .map((row) => {
+          const money = settlement(row as MoneyRow);
+          return {
+            id: row.id,
+            invoiceNumber: row.invoice_number,
+            patientName: row.patient_name,
+            patientNumber: row.patient_number,
+            status: row.status,
+            invoiceTotal: row.invoice_total,
+            paid: money.netPaid,
+            balance: money.balance,
+            settlement: money.settlement,
+            paymentMethods: row.payment_methods as string[],
+            issuedAt: row.issued_at,
+            createdAt: row.created_at,
+          };
+        })
+        .filter((item) => {
+          if (!isSettlementStatus) return true;
+          return item.settlement === query.status;
+        });
+
+      const total = mapped.length;
+      const items = mapped.slice(offset, offset + limit);
+      return { items, total, limit, offset };
     });
   }
 
@@ -518,8 +530,9 @@ export class BillingService {
   }
 
   /**
-   * Appointments ready for the cashier in POS: the doctor has signed the prescription and the
-   * appointment has no invoice yet (voided invoices do not count).
+   * Appointments ready for the cashier in POS: completed consultations (with or without a signed
+   * prescription) or appointments with a signed prescription that have no invoice yet (voided
+   * invoices do not count).
    */
   async listBillableAppointments(ctx: ClinicContext) {
     return this.sql.withClient(async (client) => {
@@ -536,7 +549,7 @@ export class BillingService {
         local_date: string;
         start_at: Date;
         end_at: Date;
-        prescription_id: string;
+        prescription_id: string | null;
         signed_at: Date | null;
         medicines: Array<{ medicine_name: string; dose: string | null; frequency: string | null }> | null;
       }>(
@@ -555,23 +568,27 @@ export class BillingService {
                 s.end_at,
                 p.id AS prescription_id,
                 p.signed_at,
-                (
-                  SELECT json_agg(
-                    json_build_object('medicine_name', i.medicine_name, 'dose', i.dose, 'frequency', i.frequency)
-                    ORDER BY i.sort_order
+                CASE
+                  WHEN p.id IS NOT NULL THEN (
+                    SELECT json_agg(
+                      json_build_object('medicine_name', i.medicine_name, 'dose', i.dose, 'frequency', i.frequency)
+                      ORDER BY i.sort_order
+                    )
+                    FROM ${ctx.quotedSchema}.prescription_items i
+                    WHERE i.prescription_id = p.id
                   )
-                  FROM ${ctx.quotedSchema}.prescription_items i
-                  WHERE i.prescription_id = p.id
-                ) AS medicines
-         FROM ${ctx.quotedSchema}.prescriptions p
-         JOIN ${ctx.quotedSchema}.clinical_encounters e ON e.id = p.encounter_id
-         JOIN ${ctx.quotedSchema}.appointments a ON a.id = e.appointment_id
+                  ELSE NULL
+                END AS medicines
+         FROM ${ctx.quotedSchema}.appointments a
          JOIN ${ctx.quotedSchema}.patients pt ON pt.id = a.patient_id
          JOIN ${ctx.quotedSchema}.consultation_sessions s ON s.id = a.session_id
          JOIN ${ctx.quotedSchema}.doctors d ON d.id = s.doctor_id
-         WHERE p.status = 'SIGNED'
-           AND a.status = 'CONFIRMED'
+         LEFT JOIN ${ctx.quotedSchema}.queue_entries q ON q.appointment_id = a.id
+         LEFT JOIN ${ctx.quotedSchema}.clinical_encounters e ON e.appointment_id = a.id
+         LEFT JOIN ${ctx.quotedSchema}.prescriptions p ON p.encounter_id = e.id AND p.status = 'SIGNED'
+         WHERE a.status = 'CONFIRMED'
            AND pt.status = 'ACTIVE'
+           AND (q.state = 'COMPLETED' OR p.id IS NOT NULL)
            AND NOT EXISTS (
              SELECT 1 FROM ${ctx.quotedSchema}.invoices inv
              WHERE inv.appointment_id = a.id AND inv.status <> 'VOIDED'
@@ -596,7 +613,7 @@ export class BillingService {
           signedAt: r.signed_at ? r.signed_at.toISOString() : null,
           medicines: r.medicines ?? [],
         }))
-        .sort((x, y) => (y.signedAt ?? '').localeCompare(x.signedAt ?? ''))
+        .sort((x, y) => (y.signedAt ?? y.startAt).localeCompare(x.signedAt ?? x.startAt))
         .slice(0, 200);
       return { items };
     });
@@ -1027,6 +1044,58 @@ export class BillingService {
         rows: report.rows.length,
       });
       return report;
+    });
+  }
+
+  async markDoctorFeePaid(
+    ctx: ClinicContext,
+    doctorId: string,
+    body: { from?: string; to?: string; amount?: string },
+  ) {
+    const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+    const from = body.from ?? '';
+    const to = body.to ?? '';
+    if (!datePattern.test(from) || !datePattern.test(to) || from > to) {
+      throw new BadRequestException('A valid date range (from/to) is required');
+    }
+    const amount = (body.amount ?? '0.00').trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(amount)) {
+      throw new BadRequestException('Amount must be a valid non-negative decimal');
+    }
+
+    return this.sql.withClient(async (client) => {
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS ${ctx.quotedSchema}.doctor_fee_payouts (
+          id UUID PRIMARY KEY,
+          doctor_id UUID NOT NULL REFERENCES ${ctx.quotedSchema}.doctors(id),
+          period_from DATE NOT NULL,
+          period_to DATE NOT NULL,
+          amount NUMERIC(14,2) NOT NULL,
+          paid_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          paid_by UUID NOT NULL,
+          UNIQUE (doctor_id, period_from, period_to)
+        )
+      `);
+      const doc = await client.query<{ id: string }>(
+        `SELECT id FROM ${ctx.quotedSchema}.doctors WHERE id = $1`,
+        [doctorId],
+      );
+      if (!doc.rows[0]) fail('DOCTOR_NOT_FOUND', 'Doctor not found', 'missing');
+
+      const id = randomUUID();
+      await client.query(
+        `INSERT INTO ${ctx.quotedSchema}.doctor_fee_payouts (id, doctor_id, period_from, period_to, amount, paid_by)
+         VALUES ($1, $2, $3::date, $4::date, $5::numeric, $6)
+         ON CONFLICT (doctor_id, period_from, period_to)
+         DO UPDATE SET amount = EXCLUDED.amount, paid_at = NOW(), paid_by = EXCLUDED.paid_by`,
+        [id, doctorId, from, to, amount, ctx.userId],
+      );
+      await this.auditBilling(client, ctx, 'billing.doctor_fee_paid', 'doctor', doctorId, {
+        from,
+        to,
+        amount,
+      });
+      return { doctorId, from, to, amount, paymentStatus: 'PAID' as const };
     });
   }
 

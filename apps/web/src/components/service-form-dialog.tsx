@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Layers, Tag, Trash2 } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -44,13 +44,32 @@ type ServiceFormDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   service?: ServiceRecord | null;
+  existingCodes?: string[];
   onSuccess: (savedServiceId: string) => void;
 };
+
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateUniqueServiceCode(existingCodes: string[] = []): string {
+  const used = new Set(existingCodes.map((c) => c.trim().toUpperCase()));
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    let suffix = '';
+    for (let i = 0; i < 6; i += 1) {
+      suffix += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+    }
+    const candidate = `SVC_${suffix}`;
+    if (!used.has(candidate)) {
+      return candidate;
+    }
+  }
+  return `SVC_${Date.now().toString(36).toUpperCase().slice(-8)}`;
+}
 
 export function ServiceFormDialog({
   open,
   onOpenChange,
   service,
+  existingCodes = [],
   onSuccess,
 }: ServiceFormDialogProps) {
   const isEdit = Boolean(service);
@@ -63,6 +82,8 @@ export function ServiceFormDialog({
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const existingCodesRef = useRef(existingCodes);
+  existingCodesRef.current = existingCodes;
 
   useEffect(() => {
     if (open) {
@@ -73,7 +94,7 @@ export function ServiceFormDialog({
         setPrice(service.price);
         setActive(service.active);
       } else {
-        setCode('');
+        setCode(generateUniqueServiceCode(existingCodesRef.current));
         setName('');
         setDescription('');
         setPrice('0.00');
@@ -84,7 +105,8 @@ export function ServiceFormDialog({
   }, [open, service]);
 
   function applyPreset(preset: typeof COMMON_PRESETS[number]) {
-    setCode(preset.code);
+    const used = new Set(existingCodes.map((c) => c.trim().toUpperCase()));
+    setCode(used.has(preset.code) ? generateUniqueServiceCode(existingCodes) : preset.code);
     setName(preset.name);
     setPrice(preset.price);
     setDescription(preset.desc);
@@ -216,8 +238,9 @@ export function ServiceFormDialog({
                   id="service-code"
                   placeholder="e.g. DOC_CONSULT"
                   value={code}
-                  onChange={(e) => setCode(e.target.value.toUpperCase())}
-                  className="font-mono uppercase"
+                  readOnly
+                  disabled
+                  className="font-mono uppercase bg-muted/50 cursor-not-allowed"
                   required
                 />
               )}

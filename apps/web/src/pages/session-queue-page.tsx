@@ -1,9 +1,19 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { PauseCircle } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, ApiError } from '@/lib/api';
 
@@ -16,6 +26,21 @@ type QueueEntry = {
   patientFullName: string | null;
   patientNumber: string | null;
   checkedInAt: string | null;
+  heldAt: string | null;
+  holdReason: string | null;
+  skippedAt: string | null;
+  skipReason: string | null;
+};
+
+type QueueActivityEvent = {
+  id: string;
+  eventType: string;
+  queueEntryId: string | null;
+  queueDisplay: string | null;
+  patientFullName: string | null;
+  patientNumber: string | null;
+  reason: string | null;
+  createdAt: string;
 };
 
 type QueueBoard = {
@@ -38,7 +63,22 @@ type QueueBoard = {
   held: QueueEntry[];
   skipped: QueueEntry[];
   reserved: QueueEntry[];
+  events?: QueueActivityEvent[];
 };
+
+const PAUSE_REASONS = [
+  'Doctor stepped out / emergency',
+  'Short break / refreshment',
+  'Equipment or system issue',
+  'Waiting for lab / diagnostic results',
+] as const;
+
+const HOLD_REASONS = [
+  'Waiting for lab / diagnostic report',
+  'Patient stepped outside',
+  'Document / payment verification',
+  'Patient requested later turn',
+] as const;
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000/api';
 
@@ -50,6 +90,12 @@ export function SessionQueuePage() {
   const [skipReason, setSkipReason] = useState('');
   const [confirmComplete, setConfirmComplete] = useState(false);
   const [skipId, setSkipId] = useState<string | null>(null);
+  const [pauseDialogOpen, setPauseDialogOpen] = useState(false);
+  const [pauseReasonChoice, setPauseReasonChoice] = useState<string>(PAUSE_REASONS[0]);
+  const [pauseCustomReason, setPauseCustomReason] = useState('');
+  const [holdTarget, setHoldTarget] = useState<QueueEntry | null>(null);
+  const [holdReasonChoice, setHoldReasonChoice] = useState<string>(HOLD_REASONS[0]);
+  const [holdCustomReason, setHoldCustomReason] = useState('');
   const [connection, setConnection] = useState<'live' | 'polling' | 'offline'>('polling');
   const revisionRef = useRef(0);
 
@@ -152,6 +198,18 @@ export function SessionQueuePage() {
         <p className="font-mono text-lg font-semibold tracking-wide">#{entry.queueDisplay}</p>
         <p className="text-sm text-foreground">{entry.patientFullName}</p>
         <p className="font-mono text-xs text-muted-foreground">{entry.patientNumber}</p>
+        {entry.state === 'HELD' && (entry.holdReason || entry.heldAt) ? (
+          <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+            Hold: {entry.holdReason || 'No reason recorded'}
+            {entry.heldAt ? ` · ${new Date(entry.heldAt).toLocaleString()}` : ''}
+          </p>
+        ) : null}
+        {entry.state === 'SKIPPED' && (entry.skipReason || entry.skippedAt) ? (
+          <p className="mt-1 text-xs text-muted-foreground">
+            Skipped: {entry.skipReason || 'No reason recorded'}
+            {entry.skippedAt ? ` · ${new Date(entry.skippedAt).toLocaleString()}` : ''}
+          </p>
+        ) : null}
       </div>
       <div className="flex flex-wrap gap-2">{actions}</div>
     </div>
@@ -195,11 +253,11 @@ export function SessionQueuePage() {
               type="button"
               variant="secondary"
               disabled={busy}
-              onClick={() =>
-                void run(() =>
-                  api(`/clinic/sessions/${id}/pause`, { method: 'POST', json: { reason: 'Paused by staff' } }),
-                )
-              }
+              onClick={() => {
+                setPauseReasonChoice(PAUSE_REASONS[0]);
+                setPauseCustomReason('');
+                setPauseDialogOpen(true);
+              }}
             >
               Pause
             </Button>
@@ -310,14 +368,11 @@ export function SessionQueuePage() {
                         size="sm"
                         variant="outline"
                         disabled={busy}
-                        onClick={() =>
-                          void run(() =>
-                            api(`/clinic/queue/${entry.id}/hold`, {
-                              method: 'POST',
-                              json: { reason: 'Held by staff' },
-                            }),
-                          )
-                        }
+                        onClick={() => {
+                          setHoldReasonChoice(HOLD_REASONS[0]);
+                          setHoldCustomReason('');
+                          setHoldTarget(entry);
+                        }}
                       >
                         Hold
                       </Button>
@@ -489,6 +544,164 @@ export function SessionQueuePage() {
           </CardContent>
         </Card>
       ) : null}
+
+      {/* Pause Session Reason Dialog */}
+      <Dialog open={pauseDialogOpen} onOpenChange={setPauseDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <PauseCircle className="size-5 text-amber-600" />
+              Pause Session
+            </DialogTitle>
+            <DialogDescription>
+              Select a reason for pausing this consultation session. This will be recorded with a timestamp in Session Detail.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="pause-session-reason-select">Reason *</Label>
+              <select
+                id="pause-session-reason-select"
+                value={pauseReasonChoice}
+                onChange={(e) => setPauseReasonChoice(e.target.value)}
+                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
+              >
+                {PAUSE_REASONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+                <option value="OTHER">Other (specify)</option>
+              </select>
+            </div>
+            {pauseReasonChoice === 'OTHER' ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="pause-session-custom-reason">Custom Reason *</Label>
+                <Input
+                  id="pause-session-custom-reason"
+                  placeholder="Enter reason (min 3 characters)"
+                  value={pauseCustomReason}
+                  onChange={(e) => setPauseCustomReason(e.target.value)}
+                  autoFocus
+                />
+                {pauseCustomReason.trim().length > 0 && pauseCustomReason.trim().length < 3 ? (
+                  <p className="text-xs text-destructive">Reason must be at least 3 characters.</p>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={() => setPauseDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={
+                busy ||
+                (pauseReasonChoice === 'OTHER' && pauseCustomReason.trim().length < 3)
+              }
+              onClick={() => {
+                const reason =
+                  pauseReasonChoice === 'OTHER' ? pauseCustomReason.trim() : pauseReasonChoice;
+                void run(() =>
+                  api(`/clinic/sessions/${id}/pause`, {
+                    method: 'POST',
+                    json: { reason },
+                  }),
+                ).then(() => {
+                  setPauseDialogOpen(false);
+                  setPauseCustomReason('');
+                });
+              }}
+            >
+              Confirm Pause
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Hold Patient Reason Dialog */}
+      <Dialog
+        open={Boolean(holdTarget)}
+        onOpenChange={(open) => {
+          if (!open) setHoldTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Place Patient on Hold</DialogTitle>
+            <DialogDescription>
+              Select a reason for placing{' '}
+              <strong className="text-foreground">
+                #{holdTarget?.queueDisplay} {holdTarget?.patientFullName}
+              </strong>{' '}
+              on hold.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="hold-patient-reason-select">Reason *</Label>
+              <select
+                id="hold-patient-reason-select"
+                value={holdReasonChoice}
+                onChange={(e) => setHoldReasonChoice(e.target.value)}
+                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
+              >
+                {HOLD_REASONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+                <option value="OTHER">Other (specify)</option>
+              </select>
+            </div>
+            {holdReasonChoice === 'OTHER' ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="hold-patient-custom-reason">Custom Reason *</Label>
+                <Input
+                  id="hold-patient-custom-reason"
+                  placeholder="Enter reason (min 3 characters)"
+                  value={holdCustomReason}
+                  onChange={(e) => setHoldCustomReason(e.target.value)}
+                  autoFocus
+                />
+                {holdCustomReason.trim().length > 0 && holdCustomReason.trim().length < 3 ? (
+                  <p className="text-xs text-destructive">Reason must be at least 3 characters.</p>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={() => setHoldTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={
+                busy ||
+                (holdReasonChoice === 'OTHER' && holdCustomReason.trim().length < 3)
+              }
+              onClick={() => {
+                if (!holdTarget) return;
+                const targetId = holdTarget.id;
+                const reason =
+                  holdReasonChoice === 'OTHER' ? holdCustomReason.trim() : holdReasonChoice;
+                void run(() =>
+                  api(`/clinic/queue/${targetId}/hold`, {
+                    method: 'POST',
+                    json: { reason },
+                  }),
+                ).then(() => {
+                  setHoldTarget(null);
+                  setHoldCustomReason('');
+                });
+              }}
+            >
+              Confirm Hold
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

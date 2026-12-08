@@ -117,6 +117,12 @@ type EncounterRow = {
     clinical_instructions?: string | null;
     items?: Array<{ medicine_name: string; dose: string; frequency: string; instructions: string | null }>;
   } | null;
+  addenda?: Array<{
+    id: string;
+    body: string;
+    reason: string;
+    created_at: string;
+  }>;
 };
 
 type ClinicalHistory = {
@@ -849,22 +855,46 @@ export function PatientDetailPage() {
                                     </div>
                                   ) : null}
 
-                                  <div className="grid gap-3 md:grid-cols-2">
-                                    {noteField('Chief complaint', encounter.chief_complaint)}
-                                    {noteField('History of present illness', encounter.history_present_illness)}
-                                    {noteField('Examination findings', encounter.examination_findings)}
-                                    {noteField('Assessment / diagnosis', encounter.assessment)}
-                                    {noteField('Treatment plan', encounter.treatment_plan)}
-                                    {noteField('Follow-up', encounter.follow_up_instructions)}
-                                  </div>
-
-                                  {!encounter.chief_complaint &&
-                                  !encounter.history_present_illness &&
-                                  !encounter.examination_findings &&
-                                  !encounter.assessment &&
-                                  !encounter.treatment_plan &&
-                                  !encounter.follow_up_instructions ? (
+                                  {(encounter.chief_complaint ||
+                                    encounter.history_present_illness ||
+                                    encounter.examination_findings ||
+                                    encounter.assessment ||
+                                    encounter.treatment_plan ||
+                                    encounter.follow_up_instructions) ? (
+                                    <div className="space-y-2">
+                                      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                        Clinical Notes &amp; Consultation Narrative
+                                      </p>
+                                      <div className="grid gap-3 md:grid-cols-2">
+                                        {noteField('Chief complaint', encounter.chief_complaint)}
+                                        {noteField('History of present illness', encounter.history_present_illness)}
+                                        {noteField('Examination findings', encounter.examination_findings)}
+                                        {noteField('Assessment / diagnosis', encounter.assessment)}
+                                        {noteField('Treatment plan', encounter.treatment_plan)}
+                                        {noteField('Follow-up', encounter.follow_up_instructions)}
+                                      </div>
+                                    </div>
+                                  ) : (
                                     <p className="text-sm text-muted-foreground">No clinical notes were recorded for this visit.</p>
+                                  )}
+
+                                  {encounter.addenda && encounter.addenda.length > 0 ? (
+                                    <div className="space-y-2 rounded-lg border border-border bg-background px-3 py-2.5">
+                                      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                        Clinical Addenda
+                                      </p>
+                                      <div className="divide-y divide-border">
+                                        {encounter.addenda.map((ad) => (
+                                          <div key={ad.id} className="py-2 first:pt-0 last:pb-0">
+                                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                                              <span className="font-medium text-foreground">{ad.reason}</span>
+                                              <span>{new Date(ad.created_at).toLocaleString()}</span>
+                                            </div>
+                                            <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">{ad.body}</p>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    </div>
                                   ) : null}
 
                                   {encounter.prescription?.status === 'SIGNED' && encounter.prescription.items?.length ? (

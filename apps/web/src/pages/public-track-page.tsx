@@ -28,7 +28,8 @@ type TrackSnapshot = {
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000/api';
 
 export function PublicTrackPage() {
-  const { token } = useParams();
+  const { token: rawToken } = useParams();
+  const token = rawToken ? rawToken.trim().replace(/[.,;:!?)]+$/, '') : undefined;
   const [data, setData] = useState<TrackSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [connection, setConnection] = useState<'live' | 'polling' | 'offline'>('polling');

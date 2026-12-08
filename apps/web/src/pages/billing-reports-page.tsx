@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, Download, FileDown, FileSpreadsheet, FileText } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Download, FileDown, FileSpreadsheet, FileText } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -8,6 +9,14 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -82,13 +91,13 @@ const CATEGORIES: Array<{ id: Category; label: string; description: string; mana
   {
     id: 'doctor-revenue',
     label: 'Doctor revenue',
-    description: 'Invoiced amounts, collections and refunds per doctor, with each doctor’s share of net collections.',
+    description: 'Invoiced amounts, payment breakdown, and service-wise revenue per doctor.',
     managerOnly: true,
   },
   {
     id: 'session-collections',
     label: 'Session collections',
-    description: 'Cash, card, bank transfers, refunds and net collections for each consultation session.',
+    description: 'Session-wise revenue, cash, card, bank transfers and net collections for each consultation session.',
     managerOnly: true,
   },
   {
@@ -119,13 +128,10 @@ const CATEGORIES: Array<{ id: Category; label: string; description: string; mana
 
 function collectionsToExport(report: CollectionsReport, clinicName?: string | null): ExportableReport {
   const metrics: Array<[string, string]> = [
-    ['Invoiced (not cash)', report.invoiced],
     ['Cash collected', report.cash],
     ['Card recorded', report.cardExternal],
     ['Bank transfers recorded', report.bankTransfer],
     ['Total collections', report.collections],
-    ['Refunds', report.refunds],
-    ['Credit notes', report.credits],
     ['Net collections', report.netCollections],
     ['Outstanding balances', report.outstanding],
   ];
@@ -160,6 +166,8 @@ export function BillingReportsPage() {
   const [collections, setCollections] = useState<CollectionsReport | null>(null);
   const [categoryReport, setCategoryReport] = useState<CategoryReport | null>(null);
   const [loading, setLoading] = useState(false);
+  const [markingDoctorId, setMarkingDoctorId] = useState<string | null>(null);
+  const [confirmPayRow, setConfirmPayRow] = useState<Record<string, string | number | null> | null>(null);
   const [exporting, setExporting] = useState<ExportFormat | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -218,6 +226,37 @@ export function BillingReportsPage() {
         ? { ...categoryReport, clinicName: user?.clinicName }
         : null;
 
+  const handleMarkDoctorPaid = async (row: Record<string, string | number | null>) => {
+    if (!shownReport || !row.doctor_id) return;
+    const doctorId = String(row.doctor_id);
+    setMarkingDoctorId(doctorId);
+    try {
+      await api(`/clinic/billing/reports/doctors/${doctorId}/mark-paid`, {
+        method: 'POST',
+        json: {
+          from: shownReport.from,
+          to: shownReport.to,
+          amount: String(row.consultation_fee ?? '0.00'),
+        },
+      });
+      setCategoryReport((prev) => {
+        if (!prev || prev.category !== 'doctors') return prev;
+        return {
+          ...prev,
+          rows: prev.rows.map((r) =>
+            String(r.doctor_id) === doctorId ? { ...r, payment_status: 'PAID' } : r,
+          ),
+        };
+      });
+      notify.success('Doctor consultation fee marked as paid');
+      setConfirmPayRow(null);
+    } catch (err) {
+      notify.error(err instanceof ApiError ? err.message : 'Unable to mark as paid');
+    } finally {
+      setMarkingDoctorId(null);
+    }
+  };
+
   const runExport = async (format: ExportFormat) => {
     if (!exportable) return;
     setExporting(format);
@@ -255,13 +294,10 @@ export function BillingReportsPage() {
 
   const collectionRows: Array<[string, string]> = collections
     ? [
-        ['Invoiced (not cash)', `LKR ${collections.invoiced}`],
         ['Cash collected', `LKR ${collections.cash}`],
         ['Card recorded', `LKR ${collections.cardExternal}`],
         ['Bank transfers recorded', `LKR ${collections.bankTransfer}`],
         ['Total collections', `LKR ${collections.collections}`],
-        ['Refunds', `LKR ${collections.refunds}`],
-        ['Credit notes', `LKR ${collections.credits}`],
         ['Net collections', `LKR ${collections.netCollections}`],
         ['Outstanding balances', `LKR ${collections.outstanding}`],
         ['Invoices issued', String(collections.invoicesIssued)],
@@ -373,14 +409,38 @@ export function BillingReportsPage() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    collectionRows.map(([label, value]) => (
-                      <TableRow key={label}>
-                        <TableCell className="text-muted-foreground">{label}</TableCell>
-                        <TableCell className="text-right font-medium tabular-nums text-foreground">
-                          {value}
-                        </TableCell>
-                      </TableRow>
-                    ))
+                    collectionRows.map(([label, value]) => {
+                      const isTotal = label === 'Total collections';
+                      return (
+                        <TableRow
+                          key={label}
+                          className={
+                            isTotal
+                              ? 'bg-emerald-500/10 hover:bg-emerald-500/15 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/20'
+                              : undefined
+                          }
+                        >
+                          <TableCell
+                            className={
+                              isTotal
+                                ? 'font-bold text-emerald-800 dark:text-emerald-300'
+                                : 'text-muted-foreground'
+                            }
+                          >
+                            {label}
+                          </TableCell>
+                          <TableCell
+                            className={
+                              isTotal
+                                ? 'text-right font-bold tabular-nums text-emerald-800 dark:text-emerald-300'
+                                : 'text-right font-medium tabular-nums text-foreground'
+                            }
+                          >
+                            {value}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
                   )}
                 </TableBody>
               </Table>
@@ -436,18 +496,46 @@ export function BillingReportsPage() {
                     ) : (
                       shownReport.rows.slice(0, PREVIEW_ROWS).map((row, index) => (
                         <TableRow key={index}>
-                          {shownReport.columns.map((column) => (
-                            <TableCell
-                              key={column.key}
-                              className={
-                                column.align === 'right'
-                                  ? 'text-right tabular-nums whitespace-nowrap'
-                                  : 'whitespace-nowrap'
-                              }
-                            >
-                              {row[column.key] ?? ''}
-                            </TableCell>
-                          ))}
+                          {shownReport.columns.map((column) => {
+                            if (category === 'doctors' && column.key === 'payment_status') {
+                              const isPaid = row.payment_status === 'PAID';
+                              const doctorId = row.doctor_id ? String(row.doctor_id) : '';
+                              return (
+                                <TableCell key={column.key} className="whitespace-nowrap">
+                                  <div className="flex items-center gap-2">
+                                    <Badge tone={isPaid ? 'active' : 'pending'}>
+                                      {isPaid ? 'Paid' : 'Unpaid'}
+                                    </Badge>
+                                    {!isPaid && doctorId ? (
+                                      <Button
+                                        type="button"
+                                        size="xs"
+                                        variant="outline"
+                                        disabled={markingDoctorId === doctorId}
+                                        onClick={() => setConfirmPayRow(row)}
+                                        className="cursor-pointer gap-1"
+                                      >
+                                        <CheckCircle2 className="size-3" />
+                                        {markingDoctorId === doctorId ? 'Saving…' : 'Mark as Paid'}
+                                      </Button>
+                                    ) : null}
+                                  </div>
+                                </TableCell>
+                              );
+                            }
+                            return (
+                              <TableCell
+                                key={column.key}
+                                className={
+                                  column.align === 'right'
+                                    ? 'text-right tabular-nums whitespace-nowrap'
+                                    : 'whitespace-nowrap'
+                                }
+                              >
+                                {row[column.key] ?? ''}
+                              </TableCell>
+                            );
+                          })}
                         </TableRow>
                       ))
                     )}
@@ -468,6 +556,69 @@ export function BillingReportsPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Mark as Paid Confirmation Dialog */}
+      <Dialog
+        open={Boolean(confirmPayRow)}
+        onOpenChange={(open) => {
+          if (!open && !markingDoctorId) setConfirmPayRow(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <CheckCircle2 className="size-5 text-primary" />
+              Confirm Payment Payout
+            </DialogTitle>
+            <DialogDescription>
+              Are you sure you want to mark the doctor consultation fee as paid for this period?
+            </DialogDescription>
+          </DialogHeader>
+          {confirmPayRow ? (
+            <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">Doctor</span>
+                <span className="font-semibold text-foreground">
+                  {String(confirmPayRow.doctor ?? '—')}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">Period</span>
+                <span className="font-medium text-foreground tabular-nums">
+                  {shownReport?.from} to {shownReport?.to}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2">
+                <span className="text-muted-foreground">Consultation Fee</span>
+                <span className="font-bold text-foreground tabular-nums">
+                  LKR {String(confirmPayRow.consultation_fee ?? '0.00')}
+                </span>
+              </div>
+            </div>
+          ) : null}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={Boolean(markingDoctorId)}
+              onClick={() => setConfirmPayRow(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={Boolean(markingDoctorId)}
+              onClick={() => {
+                if (confirmPayRow) void handleMarkDoctorPaid(confirmPayRow);
+              }}
+              className="gap-1.5 text-white! hover:text-white!"
+            >
+              <CheckCircle2 className="size-4" />
+              {markingDoctorId ? 'Saving…' : 'Confirm Mark as Paid'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

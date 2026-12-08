@@ -12,6 +12,9 @@ export type DashboardKpis = {
   bankCollected: string;
   totalRefunded: string;
   outstandingBalance: string;
+  doctorConsultationFee: string;
+  clinicFacilityFee: string;
+  additionalServicesFee: string;
   newPatientsCount: number;
   returningPatientsCount: number;
   capacityUtilizationPct: number;

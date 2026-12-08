@@ -1,6 +1,5 @@
-import { ArrowDownRight, ArrowUpRight, CheckCircle2, Clock, DollarSign, Hourglass, Users, UserPlus } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Building2, CheckCircle2, DollarSign, Hourglass, Layers, Stethoscope, Users } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import type { DashboardKpis } from '../types';
 
@@ -30,27 +29,27 @@ export function DashboardKpiGrid({ kpis }: DashboardKpiGridProps) {
   };
 
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
       {/* 1. Patient Visits */}
-      <Card className="shadow-xs transition-shadow hover:shadow-md">
-        <CardContent className="p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+      <Card className="col-span-2 sm:col-span-1 shadow-xs transition-shadow hover:shadow-md">
+        <CardContent className="p-3.5 sm:p-5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-medium text-muted-foreground uppercase tracking-wider">
               Patient Visits
             </span>
-            <div className="flex size-9 items-center justify-center rounded-lg bg-teal-500/10 text-teal-600 dark:text-teal-400">
-              <Users className="size-4" />
+            <div className="flex size-7 sm:size-9 shrink-0 items-center justify-center rounded-lg bg-teal-500/10 text-teal-600 dark:text-teal-400">
+              <Users className="size-3.5 sm:size-4" />
             </div>
           </div>
 
-          <div className="mt-3 flex items-baseline justify-between">
-            <div className="text-3xl font-bold tracking-tight text-foreground tabular-nums">
+          <div className="mt-2 sm:mt-3 flex items-baseline justify-between gap-2">
+            <div className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground tabular-nums">
               {kpis.totalAppointments}
             </div>
             {renderDelta(kpis.deltas.appointmentsPct)}
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-1.5 pt-3 border-t border-border/60 text-xs">
+          <div className="mt-3 sm:mt-4 flex flex-wrap items-center gap-1.5 pt-2.5 sm:pt-3 border-t border-border/60 text-xs">
             <span className="inline-flex items-center gap-1 rounded bg-teal-500/10 px-1.5 py-0.5 text-[11px] font-medium text-teal-700 dark:text-teal-300">
               <CheckCircle2 className="size-3" />
               {kpis.completedAppointments} Done
@@ -70,90 +69,98 @@ export function DashboardKpiGrid({ kpis }: DashboardKpiGridProps) {
 
       {/* 2. Total Collected Revenue */}
       <Card className="shadow-xs transition-shadow hover:shadow-md">
-        <CardContent className="p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+        <CardContent className="p-3.5 sm:p-5">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] sm:text-xs font-medium text-muted-foreground uppercase tracking-wider leading-tight">
               Collections (LKR)
             </span>
-            <div className="flex size-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-              <DollarSign className="size-4" />
+            <div className="flex size-7 sm:size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+              <DollarSign className="size-3.5 sm:size-4" />
             </div>
           </div>
 
-          <div className="mt-3 flex items-baseline justify-between">
-            <div className="text-3xl font-bold tracking-tight text-foreground tabular-nums">
+          <div className="mt-2 sm:mt-3 flex flex-wrap items-baseline justify-between gap-1">
+            <div className="text-xl sm:text-3xl font-bold tracking-tight text-foreground tabular-nums">
               {kpis.totalCollected}
             </div>
             {renderDelta(kpis.deltas.collectedPct)}
           </div>
 
-          <div className="mt-4 flex items-center justify-between pt-3 border-t border-border/60 text-xs text-muted-foreground">
+          <div className="mt-3 sm:mt-4 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 pt-2.5 sm:pt-3 border-t border-border/60 text-[11px] sm:text-xs text-muted-foreground">
             <span>Invoiced: <strong className="text-foreground">{kpis.totalInvoiced}</strong></span>
             <span>Due: <strong className={cn(parseFloat(kpis.outstandingBalance) > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-foreground')}>{kpis.outstandingBalance}</strong></span>
           </div>
         </CardContent>
       </Card>
 
-      {/* 3. Wait Times & Capacity */}
+      {/* 3. Doctor Consultation Fee (LKR) */}
       <Card className="shadow-xs transition-shadow hover:shadow-md">
-        <CardContent className="p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-              Queue & Service Speed
+        <CardContent className="p-3.5 sm:p-5">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] sm:text-xs font-medium text-muted-foreground uppercase tracking-wider leading-tight">
+              Doctor Consultation Fee (LKR)
             </span>
-            <div className="flex size-9 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400">
-              <Clock className="size-4" />
+            <div className="flex size-7 sm:size-9 shrink-0 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400">
+              <Stethoscope className="size-3.5 sm:size-4" />
             </div>
           </div>
 
-          <div className="mt-3 flex items-baseline justify-between">
-            <div className="text-3xl font-bold tracking-tight text-foreground tabular-nums">
-              {kpis.averageWaitMinutes} <span className="text-lg font-normal text-muted-foreground">min</span>
+          <div className="mt-2 sm:mt-3 flex items-baseline justify-between">
+            <div className="text-xl sm:text-3xl font-bold tracking-tight text-foreground tabular-nums">
+              {kpis.doctorConsultationFee}
             </div>
-            <Badge tone="default" className="text-xs font-medium">
-              Avg Wait
-            </Badge>
           </div>
 
-          <div className="mt-4 pt-3 border-t border-border/60">
-            <div className="flex items-center justify-between text-xs text-muted-foreground mb-1.5">
-              <span>Slot Utilization</span>
-              <span className="font-semibold text-foreground">{kpis.capacityUtilizationPct}%</span>
-            </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-              <div
-                className="h-full rounded-full bg-teal-500 transition-all duration-500"
-                style={{ width: `${Math.min(100, kpis.capacityUtilizationPct)}%` }}
-              />
-            </div>
+          <div className="mt-3 sm:mt-4 flex items-center justify-between pt-2.5 sm:pt-3 border-t border-border/60 text-[11px] sm:text-xs text-muted-foreground">
+            <span>Consultation charges</span>
           </div>
         </CardContent>
       </Card>
 
-      {/* 4. Patient Growth & Retention */}
+      {/* 4. Clinic / Facility Fee (LKR) */}
       <Card className="shadow-xs transition-shadow hover:shadow-md">
-        <CardContent className="p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-              Patient Base
+        <CardContent className="p-3.5 sm:p-5">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] sm:text-xs font-medium text-muted-foreground uppercase tracking-wider leading-tight">
+              Clinic / Facility Fee (LKR)
             </span>
-            <div className="flex size-9 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
-              <UserPlus className="size-4" />
+            <div className="flex size-7 sm:size-9 shrink-0 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+              <Building2 className="size-3.5 sm:size-4" />
             </div>
           </div>
 
-          <div className="mt-3 flex items-baseline justify-between">
-            <div className="text-3xl font-bold tracking-tight text-foreground tabular-nums">
-              {kpis.newPatientsCount}
+          <div className="mt-2 sm:mt-3 flex items-baseline justify-between">
+            <div className="text-xl sm:text-3xl font-bold tracking-tight text-foreground tabular-nums">
+              {kpis.clinicFacilityFee}
             </div>
-            <Badge tone="active" className="text-[11px] font-medium">
-              New Registrations
-            </Badge>
           </div>
 
-          <div className="mt-4 flex items-center justify-between pt-3 border-t border-border/60 text-xs text-muted-foreground">
-            <span>Returning Visits:</span>
-            <strong className="text-foreground">{kpis.returningPatientsCount} patients</strong>
+          <div className="mt-3 sm:mt-4 flex items-center justify-between pt-2.5 sm:pt-3 border-t border-border/60 text-[11px] sm:text-xs text-muted-foreground">
+            <span>Facility &amp; registration fees</span>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* 5. Additional Services (LKR) */}
+      <Card className="shadow-xs transition-shadow hover:shadow-md">
+        <CardContent className="p-3.5 sm:p-5">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] sm:text-xs font-medium text-muted-foreground uppercase tracking-wider leading-tight">
+              Additional Services (LKR)
+            </span>
+            <div className="flex size-7 sm:size-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
+              <Layers className="size-3.5 sm:size-4" />
+            </div>
+          </div>
+
+          <div className="mt-2 sm:mt-3 flex items-baseline justify-between">
+            <div className="text-xl sm:text-3xl font-bold tracking-tight text-foreground tabular-nums">
+              {kpis.additionalServicesFee}
+            </div>
+          </div>
+
+          <div className="mt-3 sm:mt-4 flex items-center justify-between pt-2.5 sm:pt-3 border-t border-border/60 text-[11px] sm:text-xs text-muted-foreground">
+            <span>Procedures, labs &amp; medicines</span>
           </div>
         </CardContent>
       </Card>

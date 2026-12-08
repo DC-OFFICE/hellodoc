@@ -81,13 +81,25 @@ async function exportXlsx(report: ExportableReport) {
 
 async function exportPdf(report: ExportableReport) {
   const [{ jsPDF }, { autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
-  const doc = new jsPDF({ orientation: report.columns.length > 6 ? 'landscape' : 'portrait', unit: 'pt' });
+  const isLandscape = report.columns.length > 6;
+  const doc = new jsPDF({ orientation: isLandscape ? 'landscape' : 'portrait', unit: 'pt' });
   const margin = 36;
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const contentWidth = pageWidth - margin * 2;
 
-  doc.setFontSize(14);
-  doc.text(report.title, margin, margin + 4);
+  // Top teal accent bar
+  doc.setFillColor(15, 118, 110);
+  doc.rect(margin, margin, contentWidth, 3, 'F');
+
+  // Header title & metadata
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.setTextColor(15, 23, 42);
+  doc.text(report.title, margin, margin + 22);
+
+  doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
-  doc.setTextColor(100);
+  doc.setTextColor(100, 116, 139);
   const subtitle = [
     report.clinicName,
     `Period: ${report.from} to ${report.to} (Asia/Colombo)`,
@@ -95,24 +107,63 @@ async function exportPdf(report: ExportableReport) {
   ]
     .filter(Boolean)
     .join('  ·  ');
-  doc.text(subtitle, margin, margin + 20);
+  doc.text(subtitle, margin, margin + 37);
+
+  // Subtle divider below header
+  doc.setDrawColor(226, 232, 240);
+  doc.setLineWidth(0.75);
+  doc.line(margin, margin + 46, margin + contentWidth, margin + 46);
+
+  let nextY = margin + 58;
+
+  // Summary cards grid
+  if (report.summary.length > 0) {
+    const maxCols = isLandscape ? 4 : 3;
+    const cols = Math.min(maxCols, report.summary.length);
+    const gap = 10;
+    const cardW = (contentWidth - gap * (cols - 1)) / cols;
+    const cardH = 54;
+
+    report.summary.forEach((item, index) => {
+      const col = index % cols;
+      const row = Math.floor(index / cols);
+      const x = margin + col * (cardW + gap);
+      const y = nextY + row * (cardH + gap);
+
+      // Card container
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.75);
+      doc.roundedRect(x, y, cardW, cardH, 4, 4, 'FD');
+
+      // Left accent stripe
+      doc.setFillColor(15, 118, 110);
+      doc.roundedRect(x, y, 3, cardH, 1.5, 1.5, 'F');
+
+      // Metric title
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(100, 116, 139);
+      const labelLines = doc.splitTextToSize(item.label.toUpperCase(), cardW - 20).slice(0, 2);
+      doc.text(labelLines, x + 11, y + 16);
+
+      // Metric value
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(13);
+      doc.setTextColor(15, 23, 42);
+      const valueLines = doc.splitTextToSize(item.value, cardW - 20).slice(0, 1);
+      doc.text(valueLines, x + 11, y + cardH - 12);
+    });
+
+    const totalRows = Math.ceil(report.summary.length / cols);
+    nextY += totalRows * cardH + (totalRows - 1) * gap + 16;
+  }
+
+  doc.setFont('helvetica', 'normal');
   doc.setTextColor(0);
 
   autoTable(doc, {
-    startY: margin + 32,
-    margin: { left: margin, right: margin },
-    head: [['Summary', '']],
-    body: report.summary.map((s) => [s.label, s.value]),
-    theme: 'plain',
-    styles: { fontSize: 9, cellPadding: 3 },
-    headStyles: { fontStyle: 'bold' },
-    columnStyles: { 1: { halign: 'right' } },
-    tableWidth: 260,
-  });
-
-  const lastY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? margin + 32;
-  autoTable(doc, {
-    startY: lastY + 14,
+    startY: nextY,
     margin: { left: margin, right: margin },
     head: [report.columns.map((c) => c.label)],
     body: report.rows.length

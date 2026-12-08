@@ -7,6 +7,8 @@ import {
 import { randomUUID } from 'node:crypto';
 import { AuditService } from '../audit/audit.service.js';
 import type { ClinicContext } from '../clinic-context/clinic-context.service.js';
+import { EMAIL_ALREADY_REGISTERED_MESSAGE } from '../common/clinic-account-email.js';
+import { PrismaPlatformService } from '../platform/prisma-platform.service.js';
 import { CatalogsService } from '../platform-catalogs/catalogs.service.js';
 import { TenantSqlClient } from '../tenant-provisioning/tenant-sql.client.js';
 import { CreateDoctorDto, ListDoctorsQueryDto, UpdateDoctorDto } from './dto/doctor.dto.js';
@@ -26,6 +28,7 @@ type DoctorRow = {
   email: string | null;
   status: 'ACTIVE' | 'INACTIVE';
   credential_review_status: 'PENDING_REVIEW' | 'VERIFIED' | 'SUSPENDED';
+  has_login?: boolean;
   created_at: Date;
   updated_at: Date;
   created_by: string;
@@ -47,6 +50,7 @@ function mapDoctor(row: DoctorRow) {
     email: row.email,
     status: row.status,
     credentialReviewStatus: row.credential_review_status,
+    hasLogin: Boolean(row.has_login),
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
     createdBy: row.created_by,
@@ -65,9 +69,48 @@ function cleanOptional(value?: string | null): string | null {
 export class DoctorsService {
   constructor(
     private readonly sql: TenantSqlClient,
+    private readonly prisma: PrismaPlatformService,
     private readonly audit: AuditService,
     private readonly catalogs: CatalogsService,
   ) {}
+
+  private async assertDoctorEmailAvailable(
+    client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> },
+    ctx: ClinicContext,
+    email: string | null,
+    excludeDoctorId?: string,
+  ) {
+    if (!email) return;
+
+    const existingDoctor = await client.query(
+      `SELECT id FROM ${ctx.quotedSchema}.doctors
+       WHERE lower(email) = lower($1)
+         AND ($2::uuid IS NULL OR id != $2::uuid)
+       LIMIT 1`,
+      [email, excludeDoctorId ?? null],
+    );
+    if (existingDoctor.rows.length > 0) {
+      throw new ConflictException(EMAIL_ALREADY_REGISTERED_MESSAGE);
+    }
+
+    const existingAccount = await this.prisma.platformUser.findUnique({
+      where: { emailNormalized: email },
+      select: { id: true },
+    });
+    if (existingAccount) {
+      if (excludeDoctorId) {
+        const currentDoctor = await client.query(
+          `SELECT email FROM ${ctx.quotedSchema}.doctors WHERE id = $1 LIMIT 1`,
+          [excludeDoctorId],
+        );
+        const currentEmail = (currentDoctor.rows[0]?.email as string | null | undefined)?.trim().toLowerCase();
+        if (currentEmail === email) {
+          return;
+        }
+      }
+      throw new ConflictException(EMAIL_ALREADY_REGISTERED_MESSAGE);
+    }
+  }
 
   async list(ctx: ClinicContext, query: ListDoctorsQueryDto) {
     const limit = query.limit ?? 50;
@@ -111,10 +154,37 @@ export class DoctorsService {
     });
   }
 
+  async checkEmailAvailable(ctx: ClinicContext, rawEmail: string, excludeDoctorId?: string) {
+    const email = cleanOptional(rawEmail)?.toLowerCase() ?? null;
+    if (!email) return { available: true };
+    const safeExcludeId =
+      excludeDoctorId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(excludeDoctorId)
+        ? excludeDoctorId
+        : undefined;
+
+    return this.sql.withClient(async (client) => {
+      try {
+        await this.assertDoctorEmailAvailable(client, ctx, email, safeExcludeId);
+        return { available: true };
+      } catch (err) {
+        if (err instanceof ConflictException) {
+          return { available: false };
+        }
+        throw err;
+      }
+    });
+  }
+
   async get(ctx: ClinicContext, id: string) {
     return this.sql.withClient(async (client) => {
       const result = await client.query<DoctorRow>(
-        `SELECT * FROM ${ctx.quotedSchema}.doctors WHERE id = $1`,
+        `SELECT d.*,
+                EXISTS (
+                  SELECT 1 FROM ${ctx.quotedSchema}.doctor_user_links l
+                  WHERE l.doctor_id = d.id AND l.active = TRUE
+                ) AS has_login
+         FROM ${ctx.quotedSchema}.doctors d
+         WHERE d.id = $1`,
         [id],
       );
       if (!result.rows[0]) throw new NotFoundException('Doctor not found');
@@ -135,6 +205,8 @@ export class DoctorsService {
     return this.sql.withClient(async (client) => {
       await client.query('BEGIN');
       try {
+        await this.assertDoctorEmailAvailable(client, ctx, email);
+
         const dup = await client.query<{ id: string; display_name: string }>(
           `SELECT id, display_name FROM ${ctx.quotedSchema}.doctors
            WHERE lower(full_name) = lower($1)
@@ -207,7 +279,11 @@ export class DoctorsService {
     const specialization = await this.catalogs.requireActive('specialization', dto.specializationId);
     const qualification = await this.catalogs.requireActive('qualification', dto.qualificationId);
 
+    const nextEmail = cleanOptional(dto.email)?.toLowerCase() ?? null;
+
     return this.sql.withClient(async (client) => {
+      await this.assertDoctorEmailAvailable(client, ctx, nextEmail, id);
+
       const updated = await client.query<DoctorRow>(
         `UPDATE ${ctx.quotedSchema}.doctors SET
            full_name = $2,
@@ -234,7 +310,7 @@ export class DoctorsService {
           specialization.id,
           qualification.id,
           cleanOptional(dto.contactNumber),
-          cleanOptional(dto.email)?.toLowerCase() ?? null,
+          nextEmail,
           ctx.userId,
           dto.version,
         ],

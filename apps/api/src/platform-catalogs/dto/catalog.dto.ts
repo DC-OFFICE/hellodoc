@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsBoolean, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 export class CreateCatalogItemDto {
   @IsString()
@@ -25,6 +25,10 @@ export class ListCatalogQueryDto {
   @IsString()
   @MaxLength(120)
   q?: string;
+
+  @IsOptional()
+  @IsIn(['ALL', 'ACTIVE', 'INACTIVE'])
+  status?: 'ALL' | 'ACTIVE' | 'INACTIVE';
 
   @IsOptional()
   @Type(() => Number)

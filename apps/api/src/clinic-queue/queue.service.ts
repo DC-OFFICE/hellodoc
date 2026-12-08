@@ -156,28 +156,16 @@ export class QueueService {
   ): Promise<{ tokenId: string; tokenHash: string; rawToken: string; url: string; expiresAt: Date }> {
     const publicOrigin = (process.env.PUBLIC_WEB_ORIGIN ?? process.env.CORS_ORIGIN ?? 'http://localhost:5173')
       .split(',')[0]
-      .trim();
+      .trim()
+      .replace(/\/+$/, '');
     const rawToken = randomBytes(32).toString('base64url');
     const tokenHash = createHash('sha256').update(rawToken).digest('hex');
     const expiresAt = new Date(input.sessionEndAt.getTime() + 48 * 60 * 60 * 1000);
     const tokenId = randomUUID();
 
-    const previous = await client.query<{ token_hash: string }>(
-      `UPDATE ${input.quotedSchema}.appointment_tracking_tokens
-       SET revoked_at = NOW()
-       WHERE appointment_id = $1 AND revoked_at IS NULL
-       RETURNING token_hash`,
-      [input.appointmentId],
-    );
-    if ((previous.rowCount ?? 0) > 0) {
-      await client.query(
-        `UPDATE platform.tracking_token_index
-         SET revoked_at = COALESCE(revoked_at, NOW())
-         WHERE token_hash = ANY($1::text[]) AND revoked_at IS NULL`,
-        [previous.rows.map((r) => r.token_hash)],
-      );
-    }
-
+    // Keep prior active tokens for the same confirmed appointment valid so earlier SMS links
+    // do not break when subsequent notifications (e.g. approaching/called/delayed) are sent.
+    // Tokens are still revoked on appointment cancellation via invalidateForAppointment.
     await client.query(
       `INSERT INTO ${input.quotedSchema}.appointment_tracking_tokens
         (id, appointment_id, token_hash, expires_at, created_by)
@@ -339,6 +327,27 @@ export class QueueService {
         `SELECT COALESCE(MAX(id), 0)::text AS id FROM ${ctx.quotedSchema}.queue_events WHERE session_id = $1`,
         [sessionId],
       );
+      const eventsRes = await client.query<{
+        id: string;
+        event_type: string;
+        queue_entry_id: string | null;
+        payload: Record<string, unknown> | null;
+        created_at: Date;
+        queue_number: number | null;
+        patient_full_name: string | null;
+        patient_number: string | null;
+      }>(
+        `SELECT e.id::text, e.event_type, e.queue_entry_id, e.payload, e.created_at,
+                q.queue_number, p.full_name AS patient_full_name, p.patient_number
+         FROM ${ctx.quotedSchema}.queue_events e
+         LEFT JOIN ${ctx.quotedSchema}.queue_entries q ON q.id = e.queue_entry_id
+         LEFT JOIN ${ctx.quotedSchema}.appointments a ON a.id = q.appointment_id
+         LEFT JOIN ${ctx.quotedSchema}.patients p ON p.id = a.patient_id
+         WHERE e.session_id = $1
+         ORDER BY e.id DESC
+         LIMIT 30`,
+        [sessionId],
+      );
       const mapped = entries.rows.map(mapEntry);
       const called = mapped.find((e) => e.state === 'CALLED') ?? null;
       const inService = mapped.find((e) => e.state === 'IN_SERVICE') ?? null;
@@ -371,6 +380,20 @@ export class QueueService {
         reserved: mapped.filter((e) => e.state === 'RESERVED'),
         noShow: mapped.filter((e) => e.state === 'NO_SHOW'),
         entries: mapped,
+        events: eventsRes.rows.map((ev) => ({
+          id: ev.id,
+          eventType: ev.event_type,
+          queueEntryId: ev.queue_entry_id,
+          queueDisplay:
+            ev.queue_number != null ? String(ev.queue_number).padStart(3, '0') : null,
+          patientFullName: ev.patient_full_name,
+          patientNumber: ev.patient_number,
+          reason:
+            typeof ev.payload?.reason === 'string' && ev.payload.reason.trim()
+              ? ev.payload.reason.trim()
+              : null,
+          createdAt: ev.created_at.toISOString(),
+        })),
       };
     });
   }
@@ -533,13 +556,18 @@ export class QueueService {
         }
         await this.lockSession(client, ctx.quotedSchema, entry.session_id);
         await this.transition(client, ctx.quotedSchema, entry, to, patch, entry.version);
+        const eventReason = patch.hold_reason ?? patch.skip_reason ?? null;
         const revision = await this.appendEvent(client, ctx.quotedSchema, {
           sessionId: entry.session_id,
           queueEntryId: entry.id,
           appointmentId: entry.appointment_id,
           eventType,
           actorId: ctx.userId,
-          payload: { queueNumber: entry.queue_number, to },
+          payload: {
+            queueNumber: entry.queue_number,
+            to,
+            ...(eventReason ? { reason: eventReason } : {}),
+          },
         });
         await client.query('COMMIT');
         await this.hub.notifyCommitted({
@@ -553,7 +581,11 @@ export class QueueService {
           action: auditAction,
           targetType: 'queue_entry',
           targetId: entryId,
-          metadata: { tenantId: ctx.tenantId, queueNumber: entry.queue_number },
+          metadata: {
+            tenantId: ctx.tenantId,
+            queueNumber: entry.queue_number,
+            ...(eventReason ? { reason: eventReason } : {}),
+          },
         });
         return this.getBoard(ctx, entry.session_id);
       } catch (error) {
@@ -802,7 +834,9 @@ export class QueueService {
     });
   }
 
-  async publicTrack(token: string) {
+  async publicTrack(rawToken: string) {
+    // Strip trailing punctuation/whitespace that mobile SMS apps sometimes attach to links.
+    const token = rawToken.trim().replace(/[.,;:!?)]+$/, '');
     const tokenHash = createHash('sha256').update(token).digest('hex');
     return this.sql.withClient(async (client) => {
       const route = await client.query<{

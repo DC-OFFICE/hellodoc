@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { TablePagination } from '@/components/ui/table-pagination';
 import { api, ApiError } from '@/lib/api';
 
 type ClinicDetail = {
@@ -65,6 +66,9 @@ export function PlatformClinicDetailPage() {
   const { tenantId } = useParams();
   const [clinic, setClinic] = useState<ClinicDetail | null>(null);
   const [items, setItems] = useState<NotificationRow[]>([]);
+  const [smsTotal, setSmsTotal] = useState(0);
+  const [smsLimit, setSmsLimit] = useState(10);
+  const [smsOffset, setSmsOffset] = useState(0);
   const [status, setStatus] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -77,13 +81,17 @@ export function PlatformClinicDetailPage() {
 
   const loadSms = useCallback(async () => {
     if (!tenantId) return;
-    const params = new URLSearchParams({ limit: '50' });
+    const params = new URLSearchParams({
+      limit: String(smsLimit),
+      offset: String(smsOffset),
+    });
     if (status) params.set('status', status);
-    const data = await api<{ items: NotificationRow[] }>(
+    const data = await api<{ items: NotificationRow[]; total?: number }>(
       `/platform/clinics/${tenantId}/notifications?${params}`,
     );
     setItems(data.items);
-  }, [tenantId, status]);
+    setSmsTotal(data.total ?? data.items.length);
+  }, [tenantId, status, smsLimit, smsOffset]);
 
   useEffect(() => {
     void Promise.all([loadClinic(), loadSms()])
@@ -252,7 +260,10 @@ export function PlatformClinicDetailPage() {
             <select
               className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
               value={status}
-              onChange={(e) => setStatus(e.target.value)}
+              onChange={(e) => {
+                setStatus(e.target.value);
+                setSmsOffset(0);
+              }}
             >
               <option value="">All statuses</option>
               <option value="PENDING">PENDING</option>
@@ -303,6 +314,19 @@ export function PlatformClinicDetailPage() {
               ) : null}
             </TableBody>
           </Table>
+          {smsTotal > 0 ? (
+            <TablePagination
+              total={smsTotal}
+              limit={smsLimit}
+              offset={smsOffset}
+              onPageChange={setSmsOffset}
+              onLimitChange={(nextLimit) => {
+                setSmsLimit(nextLimit);
+                setSmsOffset(0);
+              }}
+              className="mt-4 border-t pt-4"
+            />
+          ) : null}
         </CardContent>
       </Card>
     </div>

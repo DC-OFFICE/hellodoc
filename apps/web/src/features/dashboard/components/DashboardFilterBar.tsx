@@ -11,6 +11,7 @@ import type { DashboardFilters } from '../types';
 type DoctorOption = {
   id: string;
   displayName: string;
+  status?: 'ACTIVE' | 'INACTIVE';
 };
 
 type SessionOption = {
@@ -168,10 +169,67 @@ export function DashboardFilterBar({
   sessions,
   loading = false,
 }: DashboardFilterBarProps) {
+  const activeDoctors = useMemo(
+    () => doctors.filter((d) => !d.status || d.status === 'ACTIVE'),
+    [doctors],
+  );
   const doctorSelected = filters.doctorId !== 'all';
-  const sessionOptions = doctorSelected
-    ? sessions.filter((s) => s.doctorId === filters.doctorId)
-    : sessions;
+  const sessionOptions = useMemo(() => {
+    const filtered = doctorSelected
+      ? sessions.filter((s) => s.doctorId === filters.doctorId)
+      : sessions;
+
+    const result: SessionOption[] = [];
+    const seenIds = new Set<string>();
+    const seenSlots = new Set<string>();
+    for (const s of filtered) {
+      if (seenIds.has(s.id)) continue;
+      seenIds.add(s.id);
+      const slotKey = `${s.doctorId}|${s.localDate}|${s.startAt ?? ''}|${s.endAt ?? ''}`;
+      if (seenSlots.has(slotKey)) continue;
+      seenSlots.add(slotKey);
+      result.push(s);
+    }
+    return result;
+  }, [sessions, doctorSelected, filters.doctorId]);
+
+  const handleDateChange = (field: 'from' | 'to', value: string) => {
+    const nextFrom = field === 'from' ? value : filters.from;
+    const nextTo = field === 'to' ? value : filters.to;
+    const patch: Partial<DashboardFilters> = { [field]: value };
+
+    if (filters.sessionId !== 'all') {
+      const selectedSession = sessionOptions.find((s) => s.id === filters.sessionId);
+      const [rangeFrom, rangeTo] =
+        nextFrom && nextTo && nextFrom > nextTo ? [nextTo, nextFrom] : [nextFrom, nextTo];
+      if (
+        !selectedSession ||
+        (rangeFrom && selectedSession.localDate < rangeFrom) ||
+        (rangeTo && selectedSession.localDate > rangeTo)
+      ) {
+        patch.sessionId = 'all';
+      }
+    }
+
+    onChange(patch);
+  };
+
+  const handleSessionChange = (sessionId: string) => {
+    if (sessionId === 'all') {
+      onChange({ sessionId: 'all' });
+      return;
+    }
+    const selectedSession = sessionOptions.find((s) => s.id === sessionId);
+    if (selectedSession?.localDate) {
+      onChange({
+        sessionId,
+        from: selectedSession.localDate,
+        to: selectedSession.localDate,
+      });
+      return;
+    }
+    onChange({ sessionId });
+  };
 
   return (
     <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
@@ -189,7 +247,7 @@ export function DashboardFilterBar({
               onChange={(e) => onChange({ doctorId: e.target.value, sessionId: 'all' })}
             >
               <option value="all">All doctors</option>
-              {doctors.map((d) => (
+              {activeDoctors.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.displayName}
                 </option>
@@ -206,7 +264,7 @@ export function DashboardFilterBar({
               sessions={sessionOptions}
               value={filters.sessionId}
               showDoctor={!doctorSelected}
-              onChange={(sessionId) => onChange({ sessionId })}
+              onChange={handleSessionChange}
             />
           </div>
         </div>
@@ -222,7 +280,7 @@ export function DashboardFilterBar({
               type="date"
               className="h-9 text-xs"
               value={filters.from}
-              onChange={(e) => onChange({ from: e.target.value })}
+              onChange={(e) => handleDateChange('from', e.target.value)}
             />
           </div>
 
@@ -235,7 +293,7 @@ export function DashboardFilterBar({
               type="date"
               className="h-9 text-xs"
               value={filters.to}
-              onChange={(e) => onChange({ to: e.target.value })}
+              onChange={(e) => handleDateChange('to', e.target.value)}
             />
           </div>
 

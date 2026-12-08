@@ -25,27 +25,35 @@ export class CatalogsService {
       ...(query.q?.trim()
         ? { name: { contains: query.q.trim(), mode: 'insensitive' as const } }
         : {}),
+      ...(query.status === 'ACTIVE' ? { active: true } : {}),
+      ...(query.status === 'INACTIVE' ? { active: false } : {}),
     };
     const orderBy = [{ active: 'desc' as const }, { name: 'asc' as const }];
     if (kind === 'specialization') {
-      const [total, items] = await this.prisma.$transaction([
+      const [total, items, activeCount, inactiveCount] = await this.prisma.$transaction([
         this.prisma.specialization.count({ where }),
         this.prisma.specialization.findMany({ where, orderBy, skip: offset, take: limit }),
+        this.prisma.specialization.count({ where: { active: true } }),
+        this.prisma.specialization.count({ where: { active: false } }),
       ]);
-      return { items, total, limit, offset };
+      return { items, total, limit, offset, activeCount, inactiveCount, totalAll: activeCount + inactiveCount };
     }
     if (kind === 'qualification') {
-      const [total, items] = await this.prisma.$transaction([
+      const [total, items, activeCount, inactiveCount] = await this.prisma.$transaction([
         this.prisma.qualification.count({ where }),
         this.prisma.qualification.findMany({ where, orderBy, skip: offset, take: limit }),
+        this.prisma.qualification.count({ where: { active: true } }),
+        this.prisma.qualification.count({ where: { active: false } }),
       ]);
-      return { items, total, limit, offset };
+      return { items, total, limit, offset, activeCount, inactiveCount, totalAll: activeCount + inactiveCount };
     }
-    const [total, items] = await this.prisma.$transaction([
+    const [total, items, activeCount, inactiveCount] = await this.prisma.$transaction([
       this.prisma.relationship.count({ where }),
       this.prisma.relationship.findMany({ where, orderBy, skip: offset, take: limit }),
+      this.prisma.relationship.count({ where: { active: true } }),
+      this.prisma.relationship.count({ where: { active: false } }),
     ]);
-    return { items, total, limit, offset };
+    return { items, total, limit, offset, activeCount, inactiveCount, totalAll: activeCount + inactiveCount };
   }
 
   async searchActive(kind: CatalogKind, q?: string, limit = 50) {

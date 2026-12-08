@@ -99,7 +99,7 @@ export function DashboardLiveSessions({ sessions }: DashboardLiveSessionsProps) 
                       <Button asChild variant="ghost" size="sm" className="h-7 px-2 text-xs">
                         <Link to={`/sessions?detail=${session.id}`}>Details</Link>
                       </Button>
-                      <Button asChild size="sm" className="h-7 px-2 text-xs">
+                      <Button asChild size="sm" className="h-7 px-2 text-xs text-white! hover:text-white!">
                         <Link to={`/sessions/${session.id}/queue`}>
                           <Play className="mr-1 size-3" />
                           Live Queue

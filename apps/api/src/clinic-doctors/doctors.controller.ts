@@ -34,6 +34,17 @@ export class DoctorsController {
   }
 
   @Roles('clinic_manager')
+  @Get('check-email')
+  async checkEmail(
+    @CurrentSession() session: AuthenticatedSession,
+    @Query('email') email?: string,
+    @Query('excludeId') excludeId?: string,
+  ) {
+    const ctx = await this.clinicContext.resolve(session);
+    return this.doctors.checkEmailAvailable(ctx, email ?? '', excludeId);
+  }
+
+  @Roles('clinic_manager')
   @Post()
   async create(@CurrentSession() session: AuthenticatedSession, @Body() dto: CreateDoctorDto) {
     const ctx = await this.clinicContext.resolve(session);
