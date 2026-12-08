@@ -66,12 +66,12 @@ type QueueBoard = {
   events?: QueueActivityEvent[];
 };
 
-const PAUSE_REASONS = [
+const DEFAULT_PAUSE_REASONS = [
   'Doctor stepped out / emergency',
   'Short break / refreshment',
   'Equipment or system issue',
   'Waiting for lab / diagnostic results',
-] as const;
+];
 
 const HOLD_REASONS = [
   'Waiting for lab / diagnostic report',
@@ -91,7 +91,8 @@ export function SessionQueuePage() {
   const [confirmComplete, setConfirmComplete] = useState(false);
   const [skipId, setSkipId] = useState<string | null>(null);
   const [pauseDialogOpen, setPauseDialogOpen] = useState(false);
-  const [pauseReasonChoice, setPauseReasonChoice] = useState<string>(PAUSE_REASONS[0]);
+  const [pauseReasons, setPauseReasons] = useState<string[]>(DEFAULT_PAUSE_REASONS);
+  const [pauseReasonChoice, setPauseReasonChoice] = useState<string>(DEFAULT_PAUSE_REASONS[0]);
   const [pauseCustomReason, setPauseCustomReason] = useState('');
   const [holdTarget, setHoldTarget] = useState<QueueEntry | null>(null);
   const [holdReasonChoice, setHoldReasonChoice] = useState<string>(HOLD_REASONS[0]);
@@ -114,6 +115,18 @@ export function SessionQueuePage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    api<Array<{ id: string; name: string }>>('/clinic/catalog/pause-reasons', { toast: false })
+      .then((items) => {
+        if (items && items.length > 0) {
+          const names = items.map((i) => i.name);
+          setPauseReasons(names);
+          setPauseReasonChoice(names[0]!);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!id) return;
@@ -254,7 +267,7 @@ export function SessionQueuePage() {
               variant="secondary"
               disabled={busy}
               onClick={() => {
-                setPauseReasonChoice(PAUSE_REASONS[0]);
+                setPauseReasonChoice(pauseReasons[0] ?? 'OTHER');
                 setPauseCustomReason('');
                 setPauseDialogOpen(true);
               }}
@@ -566,7 +579,7 @@ export function SessionQueuePage() {
                 onChange={(e) => setPauseReasonChoice(e.target.value)}
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
               >
-                {PAUSE_REASONS.map((r) => (
+                {pauseReasons.map((r) => (
                   <option key={r} value={r}>
                     {r}
                   </option>
