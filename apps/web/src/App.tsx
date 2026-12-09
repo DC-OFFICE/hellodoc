@@ -23,6 +23,7 @@ import { RegisterPage } from '@/pages/register-page';
 import { BillingReportsPage } from '@/pages/billing-reports-page';
 import { BillingSettingsPage } from '@/pages/billing-settings-page';
 import { CashierAcceptPage } from '@/pages/cashier-accept-page';
+import { ChangePasswordPage } from '@/pages/change-password-page';
 import { InvoiceDetailPage } from '@/pages/invoice-detail-page';
 import { InvoiceFormPage } from '@/pages/invoice-form-page';
 import { InvoicesPage } from '@/pages/invoices-page';
@@ -97,38 +98,27 @@ export default function App() {
                   />
                 </Route>
 
-                <Route element={<ClinicLayout title="Clinic dashboard" />}>
+                <Route element={<ClinicLayout />}>
                   <Route path="/dashboard" element={<DashboardPage />} />
-                </Route>
-                <Route element={<ClinicLayout title="Doctors" />}>
+                  <Route path="/change-password" element={<ChangePasswordPage />} />
                   <Route path="/doctors" element={<DoctorsPage />} />
                   <Route path="/doctors/new" element={<DoctorFormPage />} />
                   <Route path="/doctors/:id" element={<DoctorDetailPage />} />
                   <Route path="/doctors/:id/edit" element={<DoctorFormPage />} />
-                </Route>
-                <Route element={<ClinicLayout title="Sessions" />}>
                   <Route path="/sessions" element={<SessionsPage />} />
                   <Route path="/sessions/new" element={<SessionFormPage />} />
                   <Route path="/sessions/:id" element={<SessionDetailPage />} />
                   <Route path="/sessions/:id/queue" element={<SessionQueuePage />} />
-                </Route>
-                <Route element={<ClinicLayout title="Patients" />}>
                   <Route path="/patients" element={<PatientsPage />} />
                   <Route path="/patients/new" element={<PatientFormPage />} />
                   <Route path="/patients/:id" element={<PatientDetailPage />} />
                   <Route path="/patients/:id/edit" element={<PatientFormPage />} />
-                </Route>
-                <Route element={<ClinicLayout title="Appointments" />}>
                   <Route path="/appointments" element={<AppointmentsPage />} />
                   <Route path="/appointments/new" element={<AppointmentFormPage />} />
                   <Route path="/appointments/:id" element={<AppointmentDetailPage />} />
-                </Route>
-                <Route element={<ClinicLayout title="Doctor" />}>
                   <Route path="/doctor/worklist" element={<DoctorWorklistPage />} />
                   <Route path="/doctor/calendar" element={<DoctorCalendarPage />} />
                   <Route path="/consultations/:id" element={<ConsultationPage />} />
-                </Route>
-                <Route element={<ClinicLayout title="Billing" />}>
                   <Route path="/billing/invoices" element={<InvoicesPage />} />
                   <Route path="/billing/invoices/new" element={<InvoiceFormPage />} />
                   <Route path="/billing/invoices/:id" element={<InvoiceDetailPage />} />
@@ -137,8 +127,6 @@ export default function App() {
                   <Route path="/billing/reports" element={<BillingReportsPage />} />
                   <Route path="/settings/billing" element={<BillingSettingsPage />} />
                   <Route path="/settings/security" element={<Navigate to="/dashboard" replace />} />
-                </Route>
-                <Route element={<ClinicLayout title="Notifications" />}>
                   <Route path="/notifications" element={<NotificationsPage />} />
                   <Route path="/settings/notifications" element={<NotificationSettingsPage />} />
                 </Route>

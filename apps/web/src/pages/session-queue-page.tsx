@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PauseCircle } from 'lucide-react';
+import { BackButton } from '@/components/action-buttons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -230,6 +231,9 @@ export function SessionQueuePage() {
 
   return (
     <div className="space-y-4">
+      <div>
+        <BackButton to="/sessions" label="Back to sessions" />
+      </div>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold tracking-[0.16em] text-primary uppercase">

@@ -9,15 +9,9 @@ import {
   useReactTable,
   type ColumnDef,
 } from '@tanstack/react-table';
-import { ArrowDown, ArrowUp, ArrowUpDown, MoreHorizontal } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Eye, ListOrdered, Pencil, XCircle } from 'lucide-react';
+import { TableActionButton } from '@/components/action-buttons';
 import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import {
   Select,
   SelectContent,
@@ -191,61 +185,57 @@ export function SessionsDataTable({
       },
       {
         id: 'actions',
-        header: 'Actions',
+        header: () => <div className="text-right">Actions</div>,
         enableSorting: false,
         cell: ({ row }) => {
           const session = row.original;
           const canModify = canModifySession(session.status, session.startAt);
           return (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Actions for ${session.doctorDisplayName}`}
-                >
-                  <MoreHorizontal className="size-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
-                <DropdownMenuItem
-                  onClick={() =>
-                    onSelectSession
-                      ? onSelectSession(session.id, false)
-                      : navigate(`/sessions?detail=${session.id}`)
-                  }
-                >
-                  View details
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => navigate(`/sessions/${session.id}/queue`)}>
-                  Manage queue
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  disabled={!canModify}
-                  onClick={() =>
-                    onSelectSession
-                      ? onSelectSession(session.id, true)
-                      : navigate(`/sessions?detail=${session.id}&edit=1`)
-                  }
-                >
-                  Edit session
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  disabled={!canModify}
-                  className="text-destructive focus:text-destructive"
-                  onClick={() => setCancelTarget(session)}
-                >
-                  Cancel session
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <div
+              className="flex items-center justify-end gap-1.5"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <TableActionButton
+                label="View details"
+                onClick={() =>
+                  onSelectSession
+                    ? onSelectSession(session.id, false)
+                    : navigate(`/sessions?detail=${session.id}`)
+                }
+              >
+                <Eye className="size-3.5" />
+              </TableActionButton>
+              <TableActionButton
+                label="Manage queue"
+                onClick={() => navigate(`/sessions/${session.id}/queue`)}
+              >
+                <ListOrdered className="size-3.5" />
+              </TableActionButton>
+              <TableActionButton
+                label="Edit session"
+                disabled={!canModify}
+                onClick={() =>
+                  onSelectSession
+                    ? onSelectSession(session.id, true)
+                    : navigate(`/sessions?detail=${session.id}&edit=1`)
+                }
+              >
+                <Pencil className="size-3.5" />
+              </TableActionButton>
+              <TableActionButton
+                label="Cancel session"
+                tone="destructive"
+                disabled={!canModify}
+                onClick={() => setCancelTarget(session)}
+              >
+                <XCircle className="size-3.5" />
+              </TableActionButton>
+            </div>
           );
         },
       },
     ],
-    [navigate],
+    [navigate, onSelectSession],
   );
 
   const table = useReactTable({

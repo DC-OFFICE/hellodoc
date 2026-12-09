@@ -6,14 +6,14 @@ import {
   Filter,
   Receipt,
   RefreshCw,
-  RotateCcw,
   Send,
   ShieldCheck,
 } from 'lucide-react';
+import { RefreshButton, ResetButton, TableActionButton } from '@/components/action-buttons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import { DateRangePicker } from '@/components/ui/date-range-picker';
 import {
   Table,
   TableBody,
@@ -241,25 +241,19 @@ export function NotificationsPage() {
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">SMS history & spend</h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">SMS history & spend</h1>
+          <p className="mt-0.5 hidden text-sm text-muted-foreground sm:block">
             Track SMS expenditure, delivery reliability, and patient notifications in real time.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={refreshing || loading}
+          <RefreshButton
+            disabled={loading}
+            refreshing={refreshing}
             onClick={() => void load(true)}
-            className="gap-1.5"
-          >
-            <RefreshCw className={`size-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
+          />
           <Button asChild variant="secondary" size="sm">
             <Link to="/settings/notifications">Notification settings</Link>
           </Button>
@@ -394,48 +388,26 @@ export function NotificationsPage() {
               ))}
             </div>
 
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={handleResetFilters}
-              className="h-8 text-xs text-muted-foreground hover:text-foreground gap-1"
-            >
-              <RotateCcw className="size-3" />
-              Reset filters
-            </Button>
+            <ResetButton onClick={handleResetFilters} />
           </div>
 
-          {/* Granular Filter Row: Date Pickers + Status + Event */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {/* Granular Filter Row: Date Range Picker + Status + Event */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                From Date (Sri Lanka)
+                Date Range (Sri Lanka)
               </label>
-              <Input
-                type="date"
-                value={fromDate}
-                onChange={(e) => {
-                  setFromDate(e.target.value);
+              <DateRangePicker
+                value={{ from: fromDate, to: toDate }}
+                allowClear
+                align="start"
+                className="w-full"
+                onChange={(next) => {
+                  setFromDate(next.from);
+                  setToDate(next.to);
                   setPreset('custom');
                   setOffset(0);
                 }}
-                className="h-9 text-xs"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                To Date (Sri Lanka)
-              </label>
-              <Input
-                type="date"
-                value={toDate}
-                onChange={(e) => {
-                  setToDate(e.target.value);
-                  setPreset('custom');
-                  setOffset(0);
-                }}
-                className="h-9 text-xs"
               />
             </div>
             <div>
@@ -579,28 +551,27 @@ export function NotificationsPage() {
                       </TableCell>
                       <TableCell className="text-right">
                         {row.status === 'FAILED' || row.status === 'UNCERTAIN' ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            disabled={busyId === row.id}
-                            onClick={async () => {
-                              setBusyId(row.id);
-                              try {
-                                await api(`/clinic/notifications/${row.id}/retry`, {
-                                  method: 'POST',
-                                });
-                                await load();
-                              } catch (err) {
-                                setError(err instanceof ApiError ? err.message : 'Retry failed');
-                              } finally {
-                                setBusyId(null);
-                              }
-                            }}
-                            className="h-7 text-xs"
-                          >
-                            Retry
-                          </Button>
+                          <div className="flex items-center justify-end gap-1.5">
+                            <TableActionButton
+                              label="Retry SMS"
+                              disabled={busyId === row.id}
+                              onClick={async () => {
+                                setBusyId(row.id);
+                                try {
+                                  await api(`/clinic/notifications/${row.id}/retry`, {
+                                    method: 'POST',
+                                  });
+                                  await load();
+                                } catch (err) {
+                                  setError(err instanceof ApiError ? err.message : 'Retry failed');
+                                } finally {
+                                  setBusyId(null);
+                                }
+                              }}
+                            >
+                              <RefreshCw className={`size-3.5 ${busyId === row.id ? 'animate-spin' : ''}`} />
+                            </TableActionButton>
+                          </div>
                         ) : (
                           <span className="text-xs text-muted-foreground">-</span>
                         )}

@@ -10,6 +10,8 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
+import { TableActionButton } from '@/components/action-buttons';
+import { ConfirmActionDialog } from '@/components/confirm-action-dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -32,8 +34,11 @@ import {
   type ServiceRecord,
 } from '@/components/service-form-dialog';
 import { api, ApiError } from '@/lib/api';
+import { useClinicAuth } from '@/lib/auth';
 
 export function ServicesPage() {
+  const { user } = useClinicAuth();
+  const canManageServices = user?.role !== 'clinic_cashier';
   const [services, setServices] = useState<ServiceRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +55,8 @@ export function ServicesPage() {
   const [selectedService, setSelectedService] = useState<ServiceRecord | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [serviceToDelete, setServiceToDelete] = useState<ServiceRecord | null>(null);
+  const [serviceToToggle, setServiceToToggle] = useState<ServiceRecord | null>(null);
+  const [toggleBusy, setToggleBusy] = useState(false);
 
   const loadServices = useCallback(async () => {
     setLoading(true);
@@ -115,22 +122,31 @@ export function ServicesPage() {
     [filtered, offset, limit],
   );
 
-  async function handleToggleActive(service: ServiceRecord, e: React.MouseEvent) {
+  function handleToggleActive(service: ServiceRecord, e: React.MouseEvent) {
     e.stopPropagation();
-    const nextActive = !service.active;
+    setServiceToToggle(service);
+  }
+
+  async function confirmToggleActive() {
+    if (!serviceToToggle) return;
+    const nextActive = !serviceToToggle.active;
+    setToggleBusy(true);
     try {
-      await api(`/clinic/billing/services/${service.id}`, {
+      await api(`/clinic/billing/services/${serviceToToggle.id}`, {
         method: 'PATCH',
         json: { active: nextActive },
       });
       setServices((prev) =>
-        prev.map((s) => (s.id === service.id ? { ...s, active: nextActive } : s)),
+        prev.map((s) => (s.id === serviceToToggle.id ? { ...s, active: nextActive } : s)),
       );
       setNotice(
-        `Service "${service.name}" (${service.code}) marked as ${nextActive ? 'Active' : 'Inactive'}.`,
+        `Service "${serviceToToggle.name}" (${serviceToToggle.code}) marked as ${nextActive ? 'Active' : 'Inactive'}.`,
       );
+      setServiceToToggle(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to update service status');
+    } finally {
+      setToggleBusy(false);
     }
   }
 
@@ -149,21 +165,23 @@ export function ServicesPage() {
       {/* Top Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Services & Pricing</h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">Services & Pricing</h1>
+          <p className="mt-0.5 hidden text-sm text-muted-foreground sm:block">
             Manage consultation fees, dispensary charges, procedure rates, and billing catalog items.
           </p>
         </div>
-        <Button
-          onClick={() => {
-            setSelectedService(null);
-            setFormOpen(true);
-          }}
-          className="gap-1.5"
-        >
-          <Plus className="size-4" />
-          Add Service
-        </Button>
+        {canManageServices ? (
+          <Button
+            onClick={() => {
+              setSelectedService(null);
+              setFormOpen(true);
+            }}
+            className="gap-1.5"
+          >
+            <Plus className="size-4" />
+            Add Service
+          </Button>
+        ) : null}
       </div>
 
       {notice && (
@@ -281,20 +299,32 @@ export function ServicesPage() {
                 <TableHead>Service Name & Description</TableHead>
                 <TableHead className="w-[140px] text-right">Price (LKR)</TableHead>
                 <TableHead className="w-[120px] text-center">Status</TableHead>
-                <TableHead className="w-[140px] text-right">Actions</TableHead>
+                {canManageServices ? (
+                  <TableHead className="w-[140px] text-right">Actions</TableHead>
+                ) : null}
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {loading ? (
+            <TableBody
+              className={
+                loading && services.length > 0
+                  ? 'pointer-events-none opacity-60 transition-opacity duration-150'
+                  : 'transition-opacity duration-150'
+              }
+            >
+              {loading && services.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="h-32 text-center text-sm text-muted-foreground">
+                  <TableCell colSpan={canManageServices ? 5 : 4} className="h-32 text-center text-sm text-muted-foreground">
                     Loading billing services…
                   </TableCell>
                 </TableRow>
               ) : filtered.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="h-32 text-center text-sm text-muted-foreground">
-                    {search ? 'No matching services found.' : 'No services registered yet. Click "Add Service" to start.'}
+                  <TableCell colSpan={canManageServices ? 5 : 4} className="h-32 text-center text-sm text-muted-foreground">
+                    {search
+                      ? 'No matching services found.'
+                      : canManageServices
+                        ? 'No services registered yet. Click "Add Service" to start.'
+                        : 'No services registered yet.'}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -321,37 +351,35 @@ export function ServicesPage() {
                         <Badge tone={service.active ? 'active' : 'suspended'}>
                           {service.active ? 'Active' : 'Inactive'}
                         </Badge>
-                        <Switch
-                          checked={service.active}
-                          onCheckedChange={() => {}}
-                          onClick={(e) => handleToggleActive(service, e)}
-                          title={service.active ? 'Click to deactivate' : 'Click to activate'}
-                        />
+                        {canManageServices ? (
+                          <Switch
+                            checked={service.active}
+                            onCheckedChange={() => {}}
+                            onClick={(e) => handleToggleActive(service, e)}
+                            title={service.active ? 'Click to deactivate' : 'Click to activate'}
+                          />
+                        ) : null}
                       </div>
                     </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleEdit(service)}
-                          className="h-8 px-2 text-muted-foreground hover:text-foreground"
-                          title="Edit service details"
-                        >
-                          <Pencil className="size-3.5 mr-1" />
-                          Edit
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDelete(service)}
-                          className="h-8 px-2 text-destructive hover:bg-destructive/10"
-                          title="Delete or archive service"
-                        >
-                          <Trash2 className="size-3.5" />
-                        </Button>
-                      </div>
-                    </TableCell>
+                    {canManageServices ? (
+                      <TableCell className="text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <TableActionButton
+                            label={`Edit ${service.name}`}
+                            onClick={() => handleEdit(service)}
+                          >
+                            <Pencil className="size-3.5" />
+                          </TableActionButton>
+                          <TableActionButton
+                            label={`Delete or archive ${service.name}`}
+                            tone="destructive"
+                            onClick={() => handleDelete(service)}
+                          >
+                            <Trash2 className="size-3.5" />
+                          </TableActionButton>
+                        </div>
+                      </TableCell>
+                    ) : null}
                   </TableRow>
                 ))
               )}
@@ -373,32 +401,58 @@ export function ServicesPage() {
         </CardContent>
       </Card>
 
-      {/* Add / Edit Dialog */}
-      <ServiceFormDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        service={selectedService}
-        existingCodes={services.map((s) => s.code)}
-        onSuccess={() => {
-          setNotice(
-            selectedService
-              ? `Service "${selectedService.name}" updated successfully.`
-              : 'New billing service registered successfully.',
-          );
-          void loadServices();
-        }}
-      />
+      {canManageServices ? (
+        <>
+          {/* Add / Edit Dialog */}
+          <ServiceFormDialog
+            open={formOpen}
+            onOpenChange={setFormOpen}
+            service={selectedService}
+            existingCodes={services.map((s) => s.code)}
+            onSuccess={() => {
+              setNotice(
+                selectedService
+                  ? `Service "${selectedService.name}" updated successfully.`
+                  : 'New billing service registered successfully.',
+              );
+              void loadServices();
+            }}
+          />
 
-      {/* Delete / Archive Confirmation Dialog */}
-      <DeleteServiceDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        service={serviceToDelete}
-        onSuccess={(msg) => {
-          setNotice(msg);
-          void loadServices();
-        }}
-      />
+          {/* Delete / Archive Confirmation Dialog */}
+          <DeleteServiceDialog
+            open={deleteOpen}
+            onOpenChange={setDeleteOpen}
+            service={serviceToDelete}
+            onSuccess={(msg) => {
+              setNotice(msg);
+              void loadServices();
+            }}
+          />
+
+          {/* Toggle Active Confirmation Dialog */}
+          <ConfirmActionDialog
+            open={serviceToToggle !== null}
+            onOpenChange={(open) => {
+              if (!open) setServiceToToggle(null);
+            }}
+            title={
+              serviceToToggle?.active
+                ? `Deactivate "${serviceToToggle.name}"?`
+                : `Activate "${serviceToToggle?.name ?? 'service'}"?`
+            }
+            description={
+              serviceToToggle?.active
+                ? 'This service will be hidden from cashier POS and new invoices.'
+                : 'This service will become available for cashier POS and invoices.'
+            }
+            confirmLabel={serviceToToggle?.active ? 'Deactivate' : 'Activate'}
+            tone={serviceToToggle?.active ? 'destructive' : 'default'}
+            busy={toggleBusy}
+            onConfirm={confirmToggleActive}
+          />
+        </>
+      ) : null}
     </div>
   );
 }

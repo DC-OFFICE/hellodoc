@@ -28,7 +28,12 @@ import {
 } from '@/components/ui/sheet';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { api, ApiError } from '@/lib/api';
-import { isSriLankanMobile, SRI_LANKA_MOBILE_HINT, SRI_LANKA_MOBILE_MESSAGE } from '@/lib/phone';
+import {
+  isSriLankanMobile,
+  sanitizePhoneInput,
+  SRI_LANKA_MOBILE_HINT,
+  SRI_LANKA_MOBILE_MESSAGE,
+} from '@/lib/phone';
 import { notify } from '@/lib/notify';
 import type { Doctor } from '@/lib/clinic-types';
 
@@ -61,6 +66,21 @@ const createSchema = schema.extend({
 
 type FormValues = z.infer<typeof schema>;
 
+function buildDisplayNameSuggestions(fullName: string): string[] {
+  const trimmed = fullName.trim().replace(/\s+/g, ' ');
+  if (!trimmed) return [];
+  const base = trimmed.replace(/^(dr\.?|prof\.?)\s+/i, '').trim();
+  if (!base) return [];
+  const parts = base.split(' ').filter(Boolean);
+  const candidates = [
+    `Dr. ${base}`,
+    parts.length > 2 ? `Dr. ${parts[0]} ${parts[parts.length - 1]}` : '',
+    parts.length > 1 ? `Dr. ${parts[0]}` : '',
+    base,
+  ].filter(Boolean);
+  return Array.from(new Set(candidates));
+}
+
 export function DoctorFormDialog({
   open,
   onOpenChange,
@@ -88,9 +108,11 @@ export function DoctorFormDialog({
   const [createLogin, setCreateLogin] = useState(false);
   const [loginPassword, setLoginPassword] = useState('DoctorPass123!');
   const [loginPasswordError, setLoginPasswordError] = useState<string | null>(null);
+  const [displayNameEdited, setDisplayNameEdited] = useState(false);
 
   const form = useForm<FormValues>({
     resolver: zodResolver(isEdit ? schema : createSchema),
+    mode: 'onChange',
     defaultValues: {
       fullName: '',
       displayName: '',
@@ -112,6 +134,7 @@ export function DoctorFormDialog({
     setCreateLogin(false);
     setLoginPassword('DoctorPass123!');
     setLoginPasswordError(null);
+    setDisplayNameEdited(Boolean(doctorId));
 
     if (!doctorId) {
       setVersion(null);
@@ -301,14 +324,64 @@ export function DoctorFormDialog({
         <>
           <div className="space-y-1.5">
             <Label htmlFor="doctor-fullName">Full name</Label>
-            <Input id="doctor-fullName" {...form.register('fullName')} />
+            <Input
+              id="doctor-fullName"
+              aria-invalid={Boolean(form.formState.errors.fullName)}
+              {...form.register('fullName', {
+                onChange: (e) => {
+                  if (!isEdit && !displayNameEdited) {
+                    const nextSuggestions = buildDisplayNameSuggestions(e.target.value);
+                    form.setValue('displayName', nextSuggestions[0] ?? '', { shouldValidate: true });
+                  }
+                },
+              })}
+            />
             {form.formState.errors.fullName ? (
               <p className="text-xs text-destructive">{form.formState.errors.fullName.message}</p>
             ) : null}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="doctor-displayName">Display name</Label>
-            <Input id="doctor-displayName" {...form.register('displayName')} />
+            <Input
+              id="doctor-displayName"
+              placeholder="e.g. Dr. Kasun Perera"
+              aria-invalid={Boolean(form.formState.errors.displayName)}
+              {...form.register('displayName', {
+                onChange: (e) => {
+                  setDisplayNameEdited(e.target.value.trim().length > 0);
+                },
+              })}
+            />
+            {(() => {
+              const suggestions = buildDisplayNameSuggestions(form.watch('fullName') ?? '');
+              const currentDisplay = (form.watch('displayName') ?? '').trim();
+              if (suggestions.length === 0) return null;
+              return (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="text-[11px] text-muted-foreground">Suggestions:</span>
+                  {suggestions.map((suggestion) => {
+                    const selected = currentDisplay === suggestion;
+                    return (
+                      <button
+                        key={suggestion}
+                        type="button"
+                        onClick={() => {
+                          setDisplayNameEdited(true);
+                          form.setValue('displayName', suggestion, { shouldValidate: true });
+                        }}
+                        className={`cursor-pointer rounded-full border px-2 py-0.5 text-[11px] transition-colors ${
+                          selected
+                            ? 'border-primary bg-primary/10 font-medium text-primary'
+                            : 'border-border bg-muted/40 text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                        }`}
+                      >
+                        {suggestion}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
             {form.formState.errors.displayName ? (
               <p className="text-xs text-destructive">{form.formState.errors.displayName.message}</p>
             ) : null}
@@ -351,8 +424,15 @@ export function DoctorFormDialog({
               <Input
                 id="doctor-phone"
                 type="tel"
+                inputMode="numeric"
+                maxLength={10}
                 placeholder={SRI_LANKA_MOBILE_HINT}
-                {...form.register('contactNumber')}
+                aria-invalid={Boolean(form.formState.errors.contactNumber)}
+                {...form.register('contactNumber', {
+                  onChange: (e) => {
+                    e.target.value = sanitizePhoneInput(e.target.value);
+                  },
+                })}
               />
               {form.formState.errors.contactNumber ? (
                 <p className="text-xs text-destructive">{form.formState.errors.contactNumber.message}</p>
@@ -367,6 +447,7 @@ export function DoctorFormDialog({
                 type="email"
                 readOnly={emailLocked}
                 disabled={emailLocked}
+                aria-invalid={Boolean(form.formState.errors.email)}
                 className={emailLocked ? 'bg-muted/50 cursor-not-allowed' : undefined}
                 {...form.register('email')}
               />

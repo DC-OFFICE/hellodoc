@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { Eye, Pencil } from 'lucide-react';
+import { TableActionButton } from '@/components/action-buttons';
 import { PatientFormDialog } from '@/components/patient-form-dialog';
 import { useClinicAuth } from '@/lib/auth';
 import { Badge } from '@/components/ui/badge';
@@ -138,12 +140,27 @@ function PatientsDirectory() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    setOffset(0);
+    setApplied((prev) => (prev.status === status ? prev : { ...prev, status }));
+  }, [status]);
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      setOffset(0);
+      setApplied((prev) =>
+        prev.q === q && prev.phone === phone ? prev : { ...prev, q, phone },
+      );
+    }, 250);
+    return () => window.clearTimeout(handle);
+  }, [q, phone]);
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-foreground">Patients</h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">Patients</h1>
+          <p className="mt-0.5 hidden text-sm text-muted-foreground sm:block">
             Register, search and manage your clinic&apos;s patient records.
           </p>
         </div>
@@ -177,15 +194,6 @@ function PatientsDirectory() {
           </select>
           <Button
             type="button"
-            onClick={() => {
-              setOffset(0);
-              setApplied({ q, phone, status });
-            }}
-          >
-            Apply
-          </Button>
-          <Button
-            type="button"
             variant="secondary"
             onClick={() => {
               setQ('');
@@ -199,7 +207,7 @@ function PatientsDirectory() {
           </Button>
         </CardHeader>
         <CardContent>
-          {loading ? (
+          {loading && items.length === 0 ? (
             <div className="space-y-2">
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
@@ -225,7 +233,11 @@ function PatientsDirectory() {
             </div>
           ) : null}
           {items.length > 0 ? (
-            <div className="overflow-hidden rounded-lg border border-border/80 bg-card shadow-2xs">
+            <div
+              className={`overflow-hidden rounded-lg border border-border/80 bg-card shadow-2xs transition-opacity duration-150 ${
+                loading ? 'pointer-events-none opacity-60' : ''
+              }`}
+            >
               <Table>
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
@@ -235,7 +247,7 @@ function PatientsDirectory() {
                     <TableHead>Primary Contact</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Registered</TableHead>
-                    <TableHead>Actions</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -266,19 +278,22 @@ function PatientsDirectory() {
                       <TableCell className="text-sm text-muted-foreground">
                         {formatRegisteredDate(patient.createdAt)}
                       </TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-2">
-                          <Button asChild size="sm" variant="ghost">
-                            <Link to={`/patients/${patient.id}`}>View</Link>
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            type="button"
+                      <TableCell className="text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <TableActionButton
+                            asChild
+                            label={`View ${patient.preferredName || patient.fullName}`}
+                          >
+                            <Link to={`/patients/${patient.id}`}>
+                              <Eye className="size-3.5" />
+                            </Link>
+                          </TableActionButton>
+                          <TableActionButton
+                            label={`Edit ${patient.preferredName || patient.fullName}`}
                             onClick={() => openEdit(patient.id)}
                           >
-                            Edit
-                          </Button>
+                            <Pencil className="size-3.5" />
+                          </TableActionButton>
                         </div>
                       </TableCell>
                     </TableRow>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { LayoutGrid, List } from 'lucide-react';
+import { Calendar, CalendarDays, Clock, Eye, LayoutGrid, List, Users } from 'lucide-react';
+import { TableActionButton } from '@/components/action-buttons';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -100,11 +101,14 @@ export function DoctorUpcomingSessionsCard({
   const listRows = showAll ? sessions.slice(offset, offset + limit) : thisWeekSessions;
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
+    <Card className="flex h-full flex-col shadow-none">
+      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2 pb-3">
         <div>
-          <h2 className="font-semibold">Upcoming sessions</h2>
-          <p className="text-xs text-muted-foreground">
+          <div className="flex items-center gap-2">
+            <CalendarDays className="size-4 text-primary" />
+            <h2 className="text-base font-semibold text-foreground">Upcoming sessions</h2>
+          </div>
+          <p className="mt-0.5 text-xs text-muted-foreground">
             {view === 'calendar'
               ? 'Week view · Asia/Colombo'
               : showAll
@@ -136,53 +140,80 @@ export function DoctorUpcomingSessionsCard({
           </Button>
         </div>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent className="flex flex-1 flex-col px-0 pb-0 pt-0">
         {loading ? (
-          <div className="space-y-2">
+          <div className="space-y-2 px-6 pb-6">
             <Skeleton className="h-9 w-full" />
             <Skeleton className="h-9 w-full" />
             <Skeleton className="h-9 w-2/3" />
           </div>
         ) : error ? (
-          <p className="text-sm text-destructive">{error}</p>
+          <p className="px-6 pb-6 text-sm text-destructive">{error}</p>
         ) : view === 'calendar' ? (
-          <SessionsCalendarView
-            sessions={calendarSessions}
-            weekStart={weekStart}
-            onWeekChange={setWeekStart}
-            onSelectSession={(id) => navigate(`/sessions/${id}`)}
-          />
+          <div className="px-6 pb-6">
+            <SessionsCalendarView
+              sessions={calendarSessions}
+              weekStart={weekStart}
+              onWeekChange={setWeekStart}
+              onSelectSession={(id) => navigate(`/sessions/${id}`)}
+            />
+          </div>
         ) : (
           <>
             {listRows.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
+              <p className="px-6 py-8 text-sm text-muted-foreground">
                 {showAll || sessions.length === 0
                   ? 'No upcoming sessions.'
                   : 'No more sessions this week.'}
               </p>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto border-t border-border/70">
                 <Table>
                   <TableHeader>
-                    <TableRow className="hover:bg-transparent">
-                      <TableHead>Date</TableHead>
-                      <TableHead>Time</TableHead>
-                      <TableHead>Capacity</TableHead>
-                      <TableHead>Actions</TableHead>
+                    <TableRow className="bg-muted/40 hover:bg-muted/40">
+                      <TableHead className="pl-6 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        Date
+                      </TableHead>
+                      <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        Time
+                      </TableHead>
+                      <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        Capacity
+                      </TableHead>
+                      <TableHead className="pr-6 text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        Actions
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {listRows.map((session) => (
                       <TableRow key={session.id}>
-                        <TableCell className="font-medium">{formatSessionDate(session.localDate)}</TableCell>
-                        <TableCell>{formatSessionTime(session.startAt, session.endAt, session.timezone)}</TableCell>
-                        <TableCell>{session.capacity}</TableCell>
-                        <TableCell>
-                          <Link to={`/sessions/${session.id}`}>
-                            <Button size="sm" variant="outline" type="button">
-                              View
-                            </Button>
-                          </Link>
+                        <TableCell className="pl-6 font-medium text-foreground">
+                          <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                            <Calendar className="size-3.5 text-muted-foreground" />
+                            {formatSessionDate(session.localDate)}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          <span className="inline-flex items-center gap-2 whitespace-nowrap tabular-nums">
+                            <Clock className="size-3.5 text-muted-foreground" />
+                            {formatSessionTime(session.startAt, session.endAt, session.timezone)}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-foreground">
+                          <span className="inline-flex items-center gap-1.5 tabular-nums">
+                            <Users className="size-3.5 text-muted-foreground" />
+                            {session.capacity}
+                          </span>
+                        </TableCell>
+                        <TableCell className="pr-6 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <TableActionButton asChild label="View session">
+                              <Link to={`/sessions/${session.id}`}>
+                                <Eye className="size-3.5" />
+                              </Link>
+                            </TableActionButton>
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -191,29 +222,32 @@ export function DoctorUpcomingSessionsCard({
               </div>
             )}
             {showAll && sessions.length > 0 ? (
-              <TablePagination
-                total={sessions.length}
-                limit={limit}
-                offset={offset}
-                onPageChange={setOffset}
-                onLimitChange={(next) => {
-                  setLimit(next);
-                  setOffset(0);
-                }}
-              />
+              <div className="border-t border-border/70 bg-muted/20 px-4 py-3">
+                <TablePagination
+                  total={sessions.length}
+                  limit={limit}
+                  offset={offset}
+                  onPageChange={setOffset}
+                  onLimitChange={(next) => {
+                    setLimit(next);
+                    setOffset(0);
+                  }}
+                />
+              </div>
             ) : null}
             {sessions.length > 0 ? (
-              <div className="flex justify-end">
+              <div className="mt-auto flex justify-end border-t border-border/60 px-6 py-2.5">
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
+                  className="cursor-pointer text-xs font-medium text-primary hover:text-primary"
                   onClick={() => {
                     setShowAll((prev) => !prev);
                     setOffset(0);
                   }}
                 >
-                  {showAll ? 'Show this week only' : `View all (${sessions.length})`}
+                  {showAll ? 'Show this week only' : `View all (${sessions.length}) →`}
                 </Button>
               </div>
             ) : null}

@@ -7,6 +7,7 @@ import { CurrentSession, Public, Roles } from '../auth/decorators.js';
 import type { AuthenticatedSession } from '../auth/session.service.js';
 import { SessionService } from '../auth/session.service.js';
 import { LoginDto } from '../platform-auth/dto/login.dto.js';
+import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { ClinicAuthService } from './clinic-auth.service.js';
 
 @Controller('clinic-auth')
@@ -74,5 +75,20 @@ export class ClinicAuthController {
   @Get('me')
   me(@CurrentSession() session: AuthenticatedSession) {
     return this.auth.me(session);
+  }
+
+  @Roles('clinic_manager', 'clinic_doctor', 'clinic_cashier', 'clinic_receptionist')
+  @Post('change-password')
+  @HttpCode(200)
+  changePassword(
+    @CurrentSession() session: AuthenticatedSession,
+    @Body() dto: ChangePasswordDto,
+  ) {
+    return this.auth.changePassword(
+      session.userId,
+      session.activeTenantId,
+      dto.currentPassword,
+      dto.newPassword,
+    );
   }
 }

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Calendar, Check, ChevronDown, RotateCcw, Search, User, Clock } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Calendar, Check, ChevronDown, Search, User, Clock } from 'lucide-react';
+import { ResetButton } from '@/components/action-buttons';
+import { DateRangePicker } from '@/components/ui/date-range-picker';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { formatSessionTime } from '@/features/sessions/utils/session-formatters';
@@ -193,15 +193,13 @@ export function DashboardFilterBar({
     return result;
   }, [sessions, doctorSelected, filters.doctorId]);
 
-  const handleDateChange = (field: 'from' | 'to', value: string) => {
-    const nextFrom = field === 'from' ? value : filters.from;
-    const nextTo = field === 'to' ? value : filters.to;
-    const patch: Partial<DashboardFilters> = { [field]: value };
+  const handleDateRangeChange = (next: { from: string; to: string }) => {
+    const patch: Partial<DashboardFilters> = { from: next.from, to: next.to };
 
     if (filters.sessionId !== 'all') {
       const selectedSession = sessionOptions.find((s) => s.id === filters.sessionId);
       const [rangeFrom, rangeTo] =
-        nextFrom && nextTo && nextFrom > nextTo ? [nextTo, nextFrom] : [nextFrom, nextTo];
+        next.from && next.to && next.from > next.to ? [next.to, next.from] : [next.from, next.to];
       if (
         !selectedSession ||
         (rangeFrom && selectedSession.localDate < rangeFrom) ||
@@ -270,45 +268,27 @@ export function DashboardFilterBar({
         </div>
 
         {/* Right: date range and reset */}
-        <div className="flex items-end gap-2 sm:gap-3">
-          <div className="min-w-0 flex-1 lg:w-36 lg:flex-none">
+        <div className="flex items-end gap-2">
+          <div className="min-w-0 flex-1 sm:w-64 sm:flex-none">
             <Label className="mb-1.5 flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
               <Calendar className="size-3.5" />
-              From Date
+              Date Range
             </Label>
-            <Input
-              type="date"
-              className="h-9 text-xs"
-              value={filters.from}
-              onChange={(e) => handleDateChange('from', e.target.value)}
+            <DateRangePicker
+              value={{ from: filters.from, to: filters.to }}
+              onChange={handleDateRangeChange}
+              disabled={loading}
+              align="end"
             />
           </div>
 
-          <div className="min-w-0 flex-1 lg:w-36 lg:flex-none">
-            <Label className="mb-1.5 flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
-              <Calendar className="size-3.5" />
-              To Date
-            </Label>
-            <Input
-              type="date"
-              className="h-9 text-xs"
-              value={filters.to}
-              onChange={(e) => handleDateChange('to', e.target.value)}
-            />
-          </div>
-
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="text-muted-foreground hover:text-foreground cursor-pointer"
+          <ResetButton
             onClick={onReset}
             disabled={loading}
             title="Reset filters"
             aria-label="Reset filters"
-          >
-            <RotateCcw className="size-4" />
-          </Button>
+            className="h-9"
+          />
         </div>
       </div>
     </div>

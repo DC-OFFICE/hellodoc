@@ -4,6 +4,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { hashToken } from '../common/crypto.util.js';
 import { generateSessionToken } from '../common/crypto.util.js';
 import { normalizeEmail } from '../common/identifiers.js';
+import { validatePasswordStrength } from '../common/password-policy.js';
 import { PasswordService } from '../common/password.service.js';
 import { openSecret, sealSecret } from '../common/secret-box.js';
 import { generateTotpSecret, otpauthUrl, base32Decode, acceptedTotpStep } from '../common/totp.js';
@@ -90,6 +91,7 @@ export class ClinicAuthService {
         role: publicRole(membership.role),
         tenantId: membership.tenantId,
         clinicName: membership.tenant.clinicName,
+        mustChangePassword: user!.mustChangePassword,
       },
     };
   }
@@ -115,7 +117,49 @@ export class ClinicAuthService {
       role: publicRole(membership.role),
       tenantId: membership.tenantId,
       clinicName: membership.tenant.clinicName,
+      mustChangePassword: membership.user.mustChangePassword,
     };
+  }
+
+  async changePassword(
+    userId: string,
+    tenantId: string | null,
+    currentPassword: string,
+    newPassword: string,
+  ) {
+    const user = await this.prisma.platformUser.findUnique({ where: { id: userId } });
+    if (!user || !user.active) {
+      throw new UnauthorizedException('Authentication required');
+    }
+
+    const ok = await this.passwords.verify(user.passwordHash, currentPassword);
+    if (!ok) {
+      throw new BadRequestException('Current password is incorrect');
+    }
+
+    if (currentPassword === newPassword) {
+      throw new BadRequestException('New password must be different from your current password');
+    }
+
+    const weakness = validatePasswordStrength(newPassword);
+    if (weakness) {
+      throw new BadRequestException(weakness);
+    }
+
+    const passwordHash = await this.passwords.hash(newPassword);
+    await this.prisma.platformUser.update({
+      where: { id: user.id },
+      data: { passwordHash, mustChangePassword: false },
+    });
+
+    await this.audit.record({
+      actorId: user.id,
+      action: 'clinic.password_changed',
+      targetType: tenantId ? 'tenant' : 'platform_user',
+      targetId: tenantId ?? user.id,
+    });
+
+    return { ok: true };
   }
 
   async enrollMfa(userId: string, email: string) {

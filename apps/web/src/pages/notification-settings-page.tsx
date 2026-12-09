@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { BackButton } from '@/components/action-buttons';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -54,8 +55,11 @@ export function NotificationSettingsPage() {
   return (
     <div className="mx-auto max-w-xl space-y-5">
       <div>
-        <h1 className="text-2xl font-semibold text-foreground">SMS notifications</h1>
-        <p className="text-sm text-muted-foreground">
+        <BackButton to="/notifications" label="Back to notifications" />
+      </div>
+      <div>
+        <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">SMS notifications</h1>
+        <p className="mt-0.5 hidden text-sm text-muted-foreground sm:block">
           Control which appointment events send SMS. Gateway credentials are managed by the platform.
         </p>
       </div>

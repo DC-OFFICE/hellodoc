@@ -1,4 +1,5 @@
 import { CalendarPlus } from 'lucide-react';
+import { ResetButton } from '@/components/action-buttons';
 import { Button } from '@/components/ui/button';
 
 export function SessionEmptyState({
@@ -17,11 +18,7 @@ export function SessionEmptyState({
         <p className="text-sm text-muted-foreground">
           Try adjusting search, doctor, dates or status.
         </p>
-        {onReset ? (
-          <Button type="button" variant="secondary" onClick={onReset}>
-            Reset filters
-          </Button>
-        ) : null}
+        {onReset ? <ResetButton onClick={onReset} /> : null}
       </div>
     );
   }
