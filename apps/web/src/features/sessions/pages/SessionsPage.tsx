@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, ApiError } from '@/lib/api';
+import { cn } from '@/lib/utils';
 import type { ConsultationSession, Doctor } from '@/lib/clinic-types';
 import {
   CreateSessionDialog,
@@ -186,7 +187,7 @@ export function SessionsPage() {
     const from = days ? days[0]! : weekStart;
     const to = days ? days[days.length - 1]! : addDaysIso(weekStart, 6);
     const today = clinicTodayIso();
-    if (filters.from === today && filters.to === addDaysIso(today, 90)) return { from, to };
+    if (filters.from === today && filters.to === today) return { from, to };
     return {
       from: filters.from > from ? filters.from : from,
       to: filters.to && filters.to < to ? filters.to : to,
@@ -282,6 +283,12 @@ export function SessionsPage() {
     return calendarItems.filter((s) => (s.doctorDisplayName ?? '').toLowerCase().includes(q));
   }, [calendarItems, filters.q]);
 
+  const handleReset = useCallback(() => {
+    setCalendarDate(clinicTodayIso());
+    setCalendarMode('month');
+    reset();
+  }, [reset]);
+
   const pageIndex = Math.max(0, filters.page - 1);
 
   return (
@@ -302,9 +309,8 @@ export function SessionsPage() {
           <SessionsToolbar
             filters={filters}
             doctors={doctors.filter((d) => d.status === 'ACTIVE' || d.id === filters.doctorId)}
-            onChange={(next) => patch(next)}
-            onApply={() => void load()}
-            onReset={reset}
+            onChange={patch}
+            onReset={handleReset}
           />
 
           {error ? (
@@ -320,7 +326,7 @@ export function SessionsPage() {
             </Alert>
           ) : null}
 
-          {loading ? (
+          {loading && !hasEverLoaded ? (
             <div className="space-y-3 py-2">
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
@@ -329,90 +335,99 @@ export function SessionsPage() {
             </div>
           ) : null}
 
-          {!loading && !error && filters.view === 'list' && filteredRows.length === 0 ? (
-            <SessionEmptyState
-              variant={hasEverLoaded && items.length === 0 && !filters.q ? 'empty' : 'filtered'}
-              onReset={reset}
-              onCreate={() => openCreate()}
-            />
-          ) : null}
+          {hasEverLoaded ? (
+            <div
+              className={cn(
+                'transition-opacity duration-150',
+                loading && 'pointer-events-none opacity-60',
+              )}
+            >
+              {!error && filters.view === 'list' && filteredRows.length === 0 ? (
+                <SessionEmptyState
+                  variant={items.length === 0 && !filters.q ? 'empty' : 'filtered'}
+                  onReset={handleReset}
+                  onCreate={() => openCreate()}
+                />
+              ) : null}
 
-          {!loading && !error && filteredRows.length > 0 && filters.view === 'list' && filters.status === 'OPEN' ? (
-            <OpenSessionsPanel
-              sessions={filteredRows}
-              onSelectSession={(id) => openSessionDetail(id, false)}
-            />
-          ) : null}
-
-          {!loading && !error && filteredRows.length > 0 && filters.view === 'list' && filters.status !== 'OPEN' ? (
-            <SessionsDataTable
-              data={filteredRows}
-              pageIndex={pageIndex}
-              pageSize={filters.pageSize}
-              onPageChange={(page) => patch({ page }, { resetPage: false })}
-              onPageSizeChange={(pageSize) => patch({ pageSize, page: 1 })}
-              onCreate={() => openCreate()}
-              onSelectSession={(id, edit) => openSessionDetail(id, edit)}
-              onCancel={async (sessionId, reason) => {
-                await api(`/clinic/sessions/${sessionId}/cancel`, {
-                  method: 'POST',
-                  json: { reason },
-                });
-                await load();
-              }}
-            />
-          ) : null}
-
-          {!loading && !error && filters.view === 'calendar' ? (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between gap-3">
-                <div
-                  className="inline-flex items-center rounded-md border border-border bg-muted/40 p-0.5"
-                  role="group"
-                  aria-label="Calendar period"
-                >
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={calendarMode === 'month' ? 'default' : 'ghost'}
-                    aria-pressed={calendarMode === 'month'}
-                    onClick={() => setCalendarMode('month')}
-                  >
-                    Month View
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={calendarMode === 'week' ? 'default' : 'ghost'}
-                    aria-pressed={calendarMode === 'week'}
-                    onClick={() => setCalendarMode('week')}
-                  >
-                    Week View
-                  </Button>
-                </div>
-                {calendarLoading ? <Skeleton className="h-4 w-24" /> : null}
-              </div>
-              {calendarMode === 'month' ? (
-                <SessionsMonthView
-                  sessions={calendarSessions}
-                  anchorDate={calendarDate}
-                  onAnchorChange={setCalendarDate}
-                  onCreateDate={(date) => openCreate({ date })}
+              {!error && filteredRows.length > 0 && filters.view === 'list' && filters.status === 'OPEN' ? (
+                <OpenSessionsPanel
+                  sessions={filteredRows}
                   onSelectSession={(id) => openSessionDetail(id, false)}
-                  onOpenWeek={(date) => {
-                    setCalendarDate(date);
-                    setCalendarMode('week');
+                />
+              ) : null}
+
+              {!error && filteredRows.length > 0 && filters.view === 'list' && filters.status !== 'OPEN' ? (
+                <SessionsDataTable
+                  data={filteredRows}
+                  pageIndex={pageIndex}
+                  pageSize={filters.pageSize}
+                  onPageChange={(page) => patch({ page }, { resetPage: false })}
+                  onPageSizeChange={(pageSize) => patch({ pageSize, page: 1 })}
+                  onCreate={() => openCreate()}
+                  onSelectSession={(id, edit) => openSessionDetail(id, edit)}
+                  onCancel={async (sessionId, reason) => {
+                    await api(`/clinic/sessions/${sessionId}/cancel`, {
+                      method: 'POST',
+                      json: { reason },
+                    });
+                    await load();
                   }}
                 />
-              ) : (
-                <SessionsCalendarView
-                  sessions={calendarSessions}
-                  weekStart={weekStart}
-                  onWeekChange={setCalendarDate}
-                  onCreateDate={(date) => openCreate({ date })}
-                  onSelectSession={(id) => openSessionDetail(id, false)}
-                />
-              )}
+              ) : null}
+
+              {!error && filters.view === 'calendar' ? (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div
+                      className="inline-flex items-center rounded-md border border-border bg-muted/40 p-0.5"
+                      role="group"
+                      aria-label="Calendar period"
+                    >
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={calendarMode === 'month' ? 'default' : 'ghost'}
+                        aria-pressed={calendarMode === 'month'}
+                        onClick={() => setCalendarMode('month')}
+                      >
+                        Month View
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={calendarMode === 'week' ? 'default' : 'ghost'}
+                        aria-pressed={calendarMode === 'week'}
+                        onClick={() => setCalendarMode('week')}
+                      >
+                        Week View
+                      </Button>
+                    </div>
+                    {calendarLoading ? <Skeleton className="h-4 w-24" /> : null}
+                  </div>
+                  {calendarMode === 'month' ? (
+                    <SessionsMonthView
+                      sessions={calendarSessions}
+                      anchorDate={calendarDate}
+                      onAnchorChange={setCalendarDate}
+                      onCreateDate={(date) => openCreate({ date })}
+                      onSelectSession={(id) => openSessionDetail(id, false)}
+                      onOpenWeek={(date) => {
+                        setCalendarDate(date);
+                        setCalendarMode('week');
+                      }}
+                    />
+                  ) : (
+                    <SessionsCalendarView
+                      sessions={calendarSessions}
+                      weekStart={weekStart}
+                      onWeekChange={setCalendarDate}
+                      onCreateDate={(date) => openCreate({ date })}
+                      onSelectSession={(id) => openSessionDetail(id, false)}
+                    />
+                  )}
+                </div>
+              ) : null}
             </div>
           ) : null}
         </CardContent>

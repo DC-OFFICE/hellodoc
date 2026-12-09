@@ -15,6 +15,8 @@ import {
   User,
   Users,
 } from 'lucide-react';
+import { BackButton } from '@/components/action-buttons';
+import { ConfirmActionDialog } from '@/components/confirm-action-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -217,6 +219,7 @@ export function PatientDetailPage() {
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState('');
   const [showDeactivate, setShowDeactivate] = useState(false);
+  const [confirmReactivate, setConfirmReactivate] = useState(false);
 
   const load = async () => {
     if (!id) return;
@@ -392,15 +395,15 @@ export function PatientDetailPage() {
               Deactivate
             </Button>
           ) : (
-            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void onReactivate()}>
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setConfirmReactivate(true)}>
               Reactivate
             </Button>
           )}
-          <Link to={isDoctor ? '/doctor/worklist' : '/patients'}>
-            <Button type="button" size="sm" variant="ghost">
-              {isDoctor ? 'Back to worklist' : 'Back to directory'}
-            </Button>
-          </Link>
+          <BackButton
+            to={isDoctor ? '/doctor/worklist' : '/patients'}
+            label={isDoctor ? 'Back to worklist' : 'Back to directory'}
+            className="ml-0"
+          />
         </div>
       </div>
 
@@ -1125,6 +1128,18 @@ export function PatientDetailPage() {
           </Card>
         </TabsContent>
       </Tabs>
+      <ConfirmActionDialog
+        open={confirmReactivate}
+        onOpenChange={setConfirmReactivate}
+        title="Reactivate patient?"
+        description="This patient record will be marked active again for appointments and billing."
+        confirmLabel="Reactivate"
+        busy={busy}
+        onConfirm={async () => {
+          await onReactivate();
+          setConfirmReactivate(false);
+        }}
+      />
     </div>
   );
 }

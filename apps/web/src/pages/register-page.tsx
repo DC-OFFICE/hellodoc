@@ -11,7 +11,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
-import { isSriLankanMobile, SRI_LANKA_MOBILE_HINT, SRI_LANKA_MOBILE_MESSAGE } from '@/lib/phone';
+import {
+  isSriLankanMobile,
+  sanitizePhoneInput,
+  SRI_LANKA_MOBILE_HINT,
+  SRI_LANKA_MOBILE_MESSAGE,
+} from '@/lib/phone';
 
 const schema = z
   .object({
@@ -42,6 +47,7 @@ export function RegisterPage() {
   const [serverError, setServerError] = useState<string | null>(null);
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
+    mode: 'onChange',
     defaultValues: {
       clinicName: '',
       ownerName: '',
@@ -107,7 +113,13 @@ export function RegisterPage() {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <Label htmlFor="email">Email</Label>
-                    <Input id="email" type="email" autoComplete="email" {...form.register('email')} />
+                    <Input
+                      id="email"
+                      type="email"
+                      autoComplete="email"
+                      aria-invalid={Boolean(form.formState.errors.email)}
+                      {...form.register('email')}
+                    />
                     <p className="mt-1 text-xs text-red-700">{form.formState.errors.email?.message}</p>
                   </div>
                   <div>
@@ -115,11 +127,16 @@ export function RegisterPage() {
                     <Input
                       id="mobile"
                       type="tel"
-                      inputMode="tel"
+                      inputMode="numeric"
+                      maxLength={10}
                       autoComplete="tel"
                       placeholder="0771234567"
                       aria-invalid={Boolean(form.formState.errors.mobile)}
-                      {...form.register('mobile')}
+                      {...form.register('mobile', {
+                        onChange: (e) => {
+                          e.target.value = sanitizePhoneInput(e.target.value);
+                        },
+                      })}
                     />
                     {form.formState.errors.mobile ? (
                       <p className="mt-1 text-xs text-red-700">{form.formState.errors.mobile.message}</p>

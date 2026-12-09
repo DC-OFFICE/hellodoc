@@ -5,12 +5,11 @@ import {
   CalendarClock,
   LayoutGrid,
   Plus,
-  RefreshCw,
   SlidersHorizontal,
-  Sparkles,
   TrendingUp,
   UserPlus,
 } from 'lucide-react';
+import { RefreshButton } from '@/components/action-buttons';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -209,33 +208,15 @@ export function DashboardPage() {
       {/* Top Welcome & Actions Header */}
       <div className="flex flex-col gap-3 md:gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">
-              {clinicName || "Clinic Workspace"}
-            </h1>
-            <span className="inline-flex items-center gap-1 rounded-full bg-teal-500/10 px-2.5 py-0.5 text-[11px] sm:text-xs font-semibold text-teal-700 dark:text-teal-300">
-              <Sparkles className="size-3" />
-              Live Clinic Operations
-            </span>
-          </div>
-          <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
+          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">
+            {clinicName || "Clinic Workspace"}
+          </h1>
+          <p className="mt-0.5 hidden text-sm text-muted-foreground sm:block">
             Real-time patient throughput, consultation queues, and revenue.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-8 sm:h-9 cursor-pointer text-xs sm:text-sm"
-            onClick={() => void loadMetrics(true)}
-            disabled={loading || refreshing}
-          >
-            <RefreshCw className={`mr-1.5 size-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
-
           <Button
             type="button"
             variant="outline"
@@ -260,6 +241,12 @@ export function DashboardPage() {
               New Session
             </Link>
           </Button>
+
+          <RefreshButton
+            onClick={() => void loadMetrics(true)}
+            refreshing={refreshing}
+            disabled={loading}
+          />
         </div>
       </div>
 

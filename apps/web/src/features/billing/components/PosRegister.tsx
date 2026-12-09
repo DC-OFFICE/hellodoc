@@ -995,8 +995,8 @@ export function PosRegister({
               </div>
             ) : null}
 
-            {/* Independently scrollable order slip items */}
-            <div className="min-h-0 flex-1 overflow-y-auto pr-1 max-h-72 lg:max-h-none">
+            {/* Fixed standard fees + independently scrollable additional services */}
+            <div className="flex min-h-0 flex-1 flex-col">
               {cart.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-8 text-center text-muted-foreground">
                   <Receipt className="size-8 opacity-40 mb-1" />
@@ -1004,9 +1004,9 @@ export function PosRegister({
                   <p className="text-[11px]">Click items from the catalog to add them.</p>
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div className="flex min-h-0 flex-1 flex-col gap-3">
                   {standardLines.length > 0 ? (
-                    <div className="divide-y divide-border/60">
+                    <div className="shrink-0 divide-y divide-border/60">
                       {standardLines.map((item) => (
                         <CartLine
                           key={item.clientId}
@@ -1017,8 +1017,8 @@ export function PosRegister({
                       ))}
                     </div>
                   ) : null}
-                  <div className="space-y-1 border-t border-border pt-2.5">
-                    <p className="text-xs font-medium text-muted-foreground">
+                  <div className="flex min-h-0 flex-1 flex-col space-y-1 border-t border-border pt-2.5">
+                    <p className="shrink-0 text-xs font-medium text-muted-foreground">
                       Additional services &amp; items
                       {additionalLines.length > 0 ? ` (${additionalLines.length})` : ''}
                     </p>
@@ -1027,7 +1027,7 @@ export function PosRegister({
                         Add services or items from the catalog.
                       </p>
                     ) : (
-                      <div className="divide-y divide-border/60">
+                      <div className="min-h-0 flex-1 overflow-y-auto pr-1 max-h-56 lg:max-h-none divide-y divide-border/60">
                         {additionalLines.map((item) => (
                           <CartLine
                             key={item.clientId}

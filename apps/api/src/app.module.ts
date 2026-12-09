@@ -20,6 +20,7 @@ import { ClinicRegistrationModule } from './clinic-registration/clinic-registrat
 import { ClinicSchedulesModule } from './clinic-schedules/clinic-schedules.module.js';
 import { ClinicSessionsModule } from './clinic-sessions/clinic-sessions.module.js';
 import { HealthModule } from './health/health.module.js';
+import { MailModule } from './mail/mail.module.js';
 import { PlatformAuthModule } from './platform-auth/platform-auth.module.js';
 import { PlatformCatalogsModule } from './platform-catalogs/platform-catalogs.module.js';
 import { PlatformSmsModule } from './platform-sms/platform-sms.module.js';
@@ -37,6 +38,7 @@ import { TenantProvisioningModule } from './tenant-provisioning/tenant-provision
       },
     ]),
     PrismaPlatformModule,
+    MailModule,
     AuditModule,
     AuthModule,
     ClinicContextModule,

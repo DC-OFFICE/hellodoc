@@ -12,6 +12,7 @@ import {
   Stethoscope,
   Users,
 } from 'lucide-react';
+import { RefreshButton } from '@/components/action-buttons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -119,7 +120,6 @@ function getRecordBadge(status: string | null) {
 export function DoctorWorklistPage() {
   const navigate = useNavigate();
   const [items, setItems] = useState<WorklistItem[]>([]);
-  const [clinicName, setClinicName] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -136,7 +136,6 @@ export function DoctorWorklistPage() {
     try {
       const data = await api<WorklistResponse>('/doctor/worklist');
       setItems(data.items ?? []);
-      setClinicName(data.clinicName ?? '');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to load doctor worklist');
     } finally {
@@ -213,32 +212,20 @@ export function DoctorWorklistPage() {
       {/* Header Banner */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <Badge tone="active" className="px-2 py-0.5 text-xs font-semibold uppercase tracking-wider">
-              Doctor Consultation Portal
-            </Badge>
-            <span className="text-xs text-muted-foreground">· Live Clinical Queue</span>
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground mt-1">
+          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">
             Today&apos;s Worklist
           </h1>
-          <p className="text-sm text-muted-foreground">
-            {clinicName || 'Clinic'} · Assigned consultation queue and clinical encounters for today.
+          <p className="mt-0.5 hidden text-sm text-muted-foreground sm:block">
+            Assigned consultation queue and clinical encounters for today.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={refreshing || loading}
+          <RefreshButton
+            disabled={loading}
+            refreshing={refreshing}
             onClick={() => void load(true)}
-            className="gap-1.5 cursor-pointer text-xs"
-          >
-            <RefreshCw className={`size-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh Queue
-          </Button>
+          />
         </div>
       </div>
 

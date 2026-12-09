@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import { Check, FolderOpen, Pencil, Plus, Power, SearchX, X } from 'lucide-react';
+import { TableActionButton } from '@/components/action-buttons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -53,7 +54,7 @@ export function CatalogTableView({
   onClearFilters,
   onAddClick,
 }: CatalogTableViewProps) {
-  if (loading) {
+  if (loading && items.length === 0) {
     return (
       <Card className="overflow-hidden shadow-xs">
         <CardContent className="p-6 text-center text-sm text-muted-foreground">
@@ -106,7 +107,11 @@ export function CatalogTableView({
   }
 
   return (
-    <Card className="overflow-hidden shadow-xs">
+    <Card
+      className={`overflow-hidden shadow-xs transition-opacity duration-150 ${
+        loading ? 'pointer-events-none opacity-60' : ''
+      }`}
+    >
       <CardContent className="p-0">
         <Table>
           <TableHeader>
@@ -190,32 +195,20 @@ export function CatalogTableView({
                         </>
                       ) : (
                         <>
-                          <Button
-                            size="icon-sm"
-                            variant="outline"
-                            type="button"
-                            title={`Edit ${singular.toLowerCase()}`}
-                            aria-label={`Edit ${item.name}`}
+                          <TableActionButton
+                            label={`Edit ${item.name}`}
                             onClick={() => onStartEdit(item)}
                           >
                             <Pencil className="size-3.5" />
-                          </Button>
-                          <Button
-                            size="icon-sm"
-                            variant="outline"
-                            type="button"
+                          </TableActionButton>
+                          <TableActionButton
+                            label={item.active ? `Deactivate ${item.name}` : `Activate ${item.name}`}
+                            tone={item.active ? 'destructive' : 'success'}
                             disabled={busy}
-                            className={
-                              item.active
-                                ? 'text-destructive hover:bg-destructive/10 hover:text-destructive'
-                                : 'text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-600 dark:text-emerald-400'
-                            }
-                            title={item.active ? `Deactivate ${singular.toLowerCase()}` : `Activate ${singular.toLowerCase()}`}
-                            aria-label={item.active ? `Deactivate ${item.name}` : `Activate ${item.name}`}
                             onClick={() => onToggleStatus(item)}
                           >
                             <Power className="size-3.5" />
-                          </Button>
+                          </TableActionButton>
                         </>
                       )}
                     </div>

@@ -9,6 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { DateRangePicker } from '@/components/ui/date-range-picker';
 import {
   Dialog,
   DialogContent,
@@ -23,7 +24,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   Table,
@@ -294,15 +294,15 @@ export function BillingReportsPage() {
 
   const collectionRows: Array<[string, string]> = collections
     ? [
-        ['Cash collected', `LKR ${collections.cash}`],
-        ['Card recorded', `LKR ${collections.cardExternal}`],
-        ['Bank transfers recorded', `LKR ${collections.bankTransfer}`],
-        ['Total collections', `LKR ${collections.collections}`],
-        ['Net collections', `LKR ${collections.netCollections}`],
-        ['Outstanding balances', `LKR ${collections.outstanding}`],
-        ['Invoices issued', String(collections.invoicesIssued)],
-        ['Payments recorded', String(collections.paymentsRecorded)],
-      ]
+      ['Cash collected', `LKR ${collections.cash}`],
+      ['Card recorded', `LKR ${collections.cardExternal}`],
+      ['Bank transfers recorded', `LKR ${collections.bankTransfer}`],
+      ['Total collections', `LKR ${collections.collections}`],
+      ['Net collections', `LKR ${collections.netCollections}`],
+      ['Outstanding balances', `LKR ${collections.outstanding}`],
+      ['Invoices issued', String(collections.invoicesIssued)],
+      ['Payments recorded', String(collections.paymentsRecorded)],
+    ]
     : [];
 
   const shownReport = categoryReport && categoryReport.category === category ? categoryReport : null;
@@ -310,9 +310,9 @@ export function BillingReportsPage() {
   return (
     // Dark mode: lighter secondary text on this page so report details stay readable.
     <div className="space-y-6 dark:[--muted-foreground:#d4d4d4]">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Billing reports</h1>
-        <p className="text-sm text-muted-foreground">
+      <div>
+        <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">Billing reports</h1>
+        <p className="mt-0.5 hidden text-sm text-muted-foreground sm:block">
           Choose a report, set the date range, then export to PDF, Excel or CSV.
         </p>
       </div>
@@ -342,24 +342,20 @@ export function BillingReportsPage() {
             </CardTitle>
             <CardDescription>{active.description}</CardDescription>
           </div>
-          <form
-            className="flex flex-wrap items-end gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void load();
-            }}
-          >
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">From</Label>
-              <Input type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-56 space-y-1">
+              <Label className="text-xs text-muted-foreground">Date Range</Label>
+              <DateRangePicker
+                value={{ from, to }}
+                align="end"
+                disabled={loading}
+                onChange={(next) => {
+                  setFrom(next.from);
+                  setTo(next.to);
+                  void load(category, next.from, next.to);
+                }}
+              />
             </div>
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">To</Label>
-              <Input type="date" value={to} onChange={(event) => setTo(event.target.value)} />
-            </div>
-            <Button type="submit" disabled={loading}>
-              {loading ? 'Loading…' : 'Apply'}
-            </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -387,7 +383,7 @@ export function BillingReportsPage() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-          </form>
+          </div>
         </CardHeader>
         <CardContent className="px-0 pt-0 pb-0">
           {error ? <p className="px-6 py-4 text-sm text-destructive">{error}</p> : null}

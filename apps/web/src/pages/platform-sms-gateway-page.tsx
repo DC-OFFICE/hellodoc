@@ -21,11 +21,11 @@ import {
   DollarSign,
   TrendingUp,
   Building2,
-  RotateCcw,
   ChevronLeft,
   ChevronRight,
   Loader2,
 } from 'lucide-react';
+import { ResetButton } from '@/components/action-buttons';
 
 type ClinicUsageItem = {
   clinicId: string;
@@ -450,16 +450,7 @@ export function PlatformSmsGatewayPage() {
               ))}
             </div>
 
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-8 text-xs text-muted-foreground"
-              onClick={resetFilters}
-            >
-              <RotateCcw className="mr-1 size-3" />
-              Reset filters
-            </Button>
+            <ResetButton onClick={resetFilters} />
           </div>
 
           {/* Secondary Row: Custom Date Range, Search & Entitlement filter */}
@@ -543,8 +534,12 @@ export function PlatformSmsGatewayPage() {
                 <th scope="col" className="px-4 py-3">Last Sent</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border/60">
-              {loadingUsage ? (
+            <tbody
+              className={`divide-y divide-border/60 transition-opacity duration-150 ${
+                loadingUsage && usageData ? 'pointer-events-none opacity-60' : ''
+              }`}
+            >
+              {loadingUsage && !usageData ? (
                 <tr>
                   <td colSpan={7} className="h-32 text-center text-muted-foreground">
                     <div className="flex items-center justify-center gap-2">
