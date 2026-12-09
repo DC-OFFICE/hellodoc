@@ -132,15 +132,15 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
 
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader>
+      <SidebarHeader className="h-14 justify-center border-b border-sidebar-border/60 px-2">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" className="pointer-events-none">
-              <div className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
                 <HeartPulse className="size-4" />
               </div>
               <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-semibold">HelloDoc</span>
+                <span className="truncate font-semibold tracking-tight">HelloDoc</span>
                 <span className="truncate text-xs text-muted-foreground">{displayClinic}</span>
               </div>
             </SidebarMenuButton>
@@ -148,11 +148,13 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
         </SidebarMenu>
       </SidebarHeader>
 
-      <SidebarContent>
+      <SidebarContent className="py-2">
         <SidebarGroup>
-          <SidebarGroupLabel>Clinic</SidebarGroupLabel>
+          <SidebarGroupLabel className="text-[11px] font-semibold tracking-wider uppercase text-muted-foreground/80">
+            Clinic
+          </SidebarGroupLabel>
           <SidebarGroupContent>
-            <SidebarMenu>
+            <SidebarMenu className="gap-1">
               {navItems.map((item) => {
                 const active =
                   item.enabled &&
@@ -186,8 +188,8 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
                     <CollapsibleTrigger asChild>
                       <SidebarMenuButton
                         tooltip="Settings"
-                        isActive={isSettingsActive}
-                        className="cursor-pointer"
+                        isActive={isSettingsActive && !settingsOpen}
+                        className={isSettingsActive ? 'cursor-pointer font-medium' : 'cursor-pointer'}
                       >
                         <Settings className="size-4" />
                         <span>Settings</span>
@@ -221,7 +223,7 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
         </SidebarGroup>
       </SidebarContent>
 
-      <SidebarFooter>
+      <SidebarFooter className="border-t border-sidebar-border/60 p-2">
         <SidebarMenu>
           <SidebarMenuItem>
             <DropdownMenu>
@@ -231,7 +233,7 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
                   className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
                 >
                   <Avatar className="size-8 rounded-lg">
-                    <AvatarFallback className="rounded-lg bg-primary/15 text-primary">
+                    <AvatarFallback className="rounded-lg bg-primary/12 font-semibold text-primary">
                       {initials(user?.name ?? 'U')}
                     </AvatarFallback>
                   </Avatar>
@@ -239,7 +241,7 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
                     <span className="truncate font-medium">{user?.name}</span>
                     <span className="truncate text-xs text-muted-foreground">{user?.email}</span>
                   </div>
-                  <ChevronsUpDown className="ml-auto size-4" />
+                  <ChevronsUpDown className="ml-auto size-4 text-muted-foreground" />
                 </SidebarMenuButton>
               </DropdownMenuTrigger>
               <DropdownMenuContent
@@ -251,7 +253,7 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
                 <DropdownMenuLabel className="p-0 font-normal">
                   <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
                     <Avatar className="size-8 rounded-lg">
-                      <AvatarFallback className="rounded-lg bg-primary/15 text-primary">
+                      <AvatarFallback className="rounded-lg bg-primary/12 font-semibold text-primary">
                         {initials(user?.name ?? 'U')}
                       </AvatarFallback>
                     </Avatar>
@@ -263,6 +265,7 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
+                  className="text-destructive focus:text-destructive"
                   onClick={async () => {
                     await logout();
                     navigate('/login', { replace: true });

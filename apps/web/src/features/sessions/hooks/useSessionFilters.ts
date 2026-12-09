@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { addDaysIso, clinicTodayIso } from '../utils/session-formatters';
+import { clinicTodayIso } from '../utils/session-formatters';
 
 export type SessionViewMode = 'list' | 'calendar';
 /** OPEN covers sessions in progress (open or paused). */
@@ -36,7 +36,7 @@ export function useSessionFilters() {
       doctorId: params.get('doctorId') ?? '',
       status: ['SCHEDULED', 'OPEN', 'CLOSED', 'CANCELLED', 'ALL'].includes(status) ? status : 'SCHEDULED',
       from: params.get('from') ?? today,
-      to: params.get('to') ?? addDaysIso(today, 90),
+      to: params.get('to') ?? today,
       view: view === 'calendar' ? 'calendar' : 'list',
       page: parsePositiveInt(params.get('page'), 1),
       pageSize: parsePositiveInt(params.get('pageSize'), DEFAULT_PAGE_SIZE),
@@ -70,7 +70,7 @@ export function useSessionFilters() {
       {
         status: 'SCHEDULED',
         from: t,
-        to: addDaysIso(t, 90),
+        to: t,
         view: filters.view,
         page: '1',
         pageSize: String(DEFAULT_PAGE_SIZE),

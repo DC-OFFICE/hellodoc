@@ -4,10 +4,13 @@ import {
   AppointmentBookingDialog,
   type AppointmentBookingDefaults,
 } from '@/components/appointment-booking-dialog';
+import { Eye } from 'lucide-react';
+import { ResetButton, TableActionButton } from '@/components/action-buttons';
 import { AppointmentSessionPicker } from '@/components/appointment-session-picker';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { DateRangePicker } from '@/components/ui/date-range-picker';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -154,12 +157,38 @@ export function AppointmentsPage() {
   }, []);
 
 
+  useEffect(() => {
+    setOffset(0);
+    setApplied((prev) => {
+      if (prev.doctorId !== doctorId) {
+        setSelectedSession(null);
+      }
+      if (
+        prev.from === from &&
+        prev.to === to &&
+        prev.doctorId === doctorId &&
+        prev.status === status
+      ) {
+        return prev;
+      }
+      return { ...prev, from, to, doctorId, status };
+    });
+  }, [from, to, doctorId, status]);
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      setOffset(0);
+      setApplied((prev) => (prev.q === q ? prev : { ...prev, q }));
+    }, 250);
+    return () => window.clearTimeout(handle);
+  }, [q]);
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-foreground">Appointments</h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">Appointments</h1>
+          <p className="mt-0.5 hidden text-sm text-muted-foreground sm:block">
             Book patients into consultation sessions and manage queue numbers.
           </p>
         </div>
@@ -170,24 +199,17 @@ export function AppointmentsPage() {
 
       <Card>
         <CardHeader className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end">
-          <div>
-            <label className="mb-1 block text-xs text-muted-foreground">From</label>
-            <Input
-              type="date"
-              value={from}
+          <div className="min-w-56">
+            <label className="mb-1 block text-xs text-muted-foreground">Date Range</label>
+            <DateRangePicker
+              value={{ from, to }}
               disabled={Boolean(doctorId)}
               title={doctorId ? 'With a doctor selected, pick a session below instead' : undefined}
-              onChange={(e) => setFrom(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-muted-foreground">To</label>
-            <Input
-              type="date"
-              value={to}
-              disabled={Boolean(doctorId)}
-              title={doctorId ? 'With a doctor selected, pick a session below instead' : undefined}
-              onChange={(e) => setTo(e.target.value)}
+              align="start"
+              onChange={(next) => {
+                setFrom(next.from);
+                setTo(next.to);
+              }}
             />
           </div>
           <div>
@@ -224,19 +246,8 @@ export function AppointmentsPage() {
             onChange={(e) => setQ(e.target.value)}
             className="lg:max-w-xs"
           />
-          <Button
-            type="button"
-            onClick={() => {
-              setOffset(0);
-              if (doctorId !== applied.doctorId) setSelectedSession(null);
-              setApplied({ from, to, doctorId, status, q });
-            }}
-          >
-            Apply
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
+          <ResetButton
+            className="h-9"
             onClick={() => {
               setFrom(today);
               setTo(today);
@@ -247,9 +258,7 @@ export function AppointmentsPage() {
               setSelectedSession(null);
               setApplied({ from: today, to: today, doctorId: '', status: 'CONFIRMED', q: '' });
             }}
-          >
-            Reset
-          </Button>
+          />
         </CardHeader>
         <CardContent className="space-y-4">
           {sessionMode ? (
@@ -299,7 +308,7 @@ export function AppointmentsPage() {
               </div>
             </div>
           ) : null}
-          {sessionMode && !selectedSession ? null : loading ? (
+          {sessionMode && !selectedSession ? null : loading && items.length === 0 ? (
             <div className="space-y-2">
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
@@ -327,7 +336,11 @@ export function AppointmentsPage() {
             </div>
           ) : null}
           {items.length > 0 ? (
-            <div className="overflow-hidden rounded-lg border border-border/80 bg-card shadow-2xs">
+            <div
+              className={`overflow-hidden rounded-lg border border-border/80 bg-card shadow-2xs transition-opacity duration-150 ${
+                loading ? 'pointer-events-none opacity-60' : ''
+              }`}
+            >
               <Table>
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
@@ -349,7 +362,7 @@ export function AppointmentsPage() {
                     ) : null}
                     <TableHead>Source</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead>Actions</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -396,10 +409,14 @@ export function AppointmentsPage() {
                           {appointmentDisplayStatus(item)}
                         </Badge>
                       </TableCell>
-                      <TableCell>
-                        <Button asChild size="sm" variant="ghost">
-                          <Link to={`/appointments/${item.id}`}>View</Link>
-                        </Button>
+                      <TableCell className="text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <TableActionButton asChild label={`View appointment ${item.queueDisplay}`}>
+                            <Link to={`/appointments/${item.id}`}>
+                              <Eye className="size-3.5" />
+                            </Link>
+                          </TableActionButton>
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}

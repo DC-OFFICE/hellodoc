@@ -10,6 +10,8 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
+import { TableActionButton } from '@/components/action-buttons';
+import { ConfirmActionDialog } from '@/components/confirm-action-dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -53,6 +55,8 @@ export function ServicesPage() {
   const [selectedService, setSelectedService] = useState<ServiceRecord | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [serviceToDelete, setServiceToDelete] = useState<ServiceRecord | null>(null);
+  const [serviceToToggle, setServiceToToggle] = useState<ServiceRecord | null>(null);
+  const [toggleBusy, setToggleBusy] = useState(false);
 
   const loadServices = useCallback(async () => {
     setLoading(true);
@@ -118,22 +122,31 @@ export function ServicesPage() {
     [filtered, offset, limit],
   );
 
-  async function handleToggleActive(service: ServiceRecord, e: React.MouseEvent) {
+  function handleToggleActive(service: ServiceRecord, e: React.MouseEvent) {
     e.stopPropagation();
-    const nextActive = !service.active;
+    setServiceToToggle(service);
+  }
+
+  async function confirmToggleActive() {
+    if (!serviceToToggle) return;
+    const nextActive = !serviceToToggle.active;
+    setToggleBusy(true);
     try {
-      await api(`/clinic/billing/services/${service.id}`, {
+      await api(`/clinic/billing/services/${serviceToToggle.id}`, {
         method: 'PATCH',
         json: { active: nextActive },
       });
       setServices((prev) =>
-        prev.map((s) => (s.id === service.id ? { ...s, active: nextActive } : s)),
+        prev.map((s) => (s.id === serviceToToggle.id ? { ...s, active: nextActive } : s)),
       );
       setNotice(
-        `Service "${service.name}" (${service.code}) marked as ${nextActive ? 'Active' : 'Inactive'}.`,
+        `Service "${serviceToToggle.name}" (${serviceToToggle.code}) marked as ${nextActive ? 'Active' : 'Inactive'}.`,
       );
+      setServiceToToggle(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to update service status');
+    } finally {
+      setToggleBusy(false);
     }
   }
 
@@ -152,8 +165,8 @@ export function ServicesPage() {
       {/* Top Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Services & Pricing</h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">Services & Pricing</h1>
+          <p className="mt-0.5 hidden text-sm text-muted-foreground sm:block">
             Manage consultation fees, dispensary charges, procedure rates, and billing catalog items.
           </p>
         </div>
@@ -291,8 +304,14 @@ export function ServicesPage() {
                 ) : null}
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {loading ? (
+            <TableBody
+              className={
+                loading && services.length > 0
+                  ? 'pointer-events-none opacity-60 transition-opacity duration-150'
+                  : 'transition-opacity duration-150'
+              }
+            >
+              {loading && services.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={canManageServices ? 5 : 4} className="h-32 text-center text-sm text-muted-foreground">
                     Loading billing services…
@@ -344,26 +363,20 @@ export function ServicesPage() {
                     </TableCell>
                     {canManageServices ? (
                       <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
+                        <div className="flex items-center justify-end gap-1.5">
+                          <TableActionButton
+                            label={`Edit ${service.name}`}
                             onClick={() => handleEdit(service)}
-                            className="h-8 px-2 text-muted-foreground hover:text-foreground"
-                            title="Edit service details"
                           >
-                            <Pencil className="size-3.5 mr-1" />
-                            Edit
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
+                            <Pencil className="size-3.5" />
+                          </TableActionButton>
+                          <TableActionButton
+                            label={`Delete or archive ${service.name}`}
+                            tone="destructive"
                             onClick={() => handleDelete(service)}
-                            className="h-8 px-2 text-destructive hover:bg-destructive/10"
-                            title="Delete or archive service"
                           >
                             <Trash2 className="size-3.5" />
-                          </Button>
+                          </TableActionButton>
                         </div>
                       </TableCell>
                     ) : null}
@@ -415,6 +428,28 @@ export function ServicesPage() {
               setNotice(msg);
               void loadServices();
             }}
+          />
+
+          {/* Toggle Active Confirmation Dialog */}
+          <ConfirmActionDialog
+            open={serviceToToggle !== null}
+            onOpenChange={(open) => {
+              if (!open) setServiceToToggle(null);
+            }}
+            title={
+              serviceToToggle?.active
+                ? `Deactivate "${serviceToToggle.name}"?`
+                : `Activate "${serviceToToggle?.name ?? 'service'}"?`
+            }
+            description={
+              serviceToToggle?.active
+                ? 'This service will be hidden from cashier POS and new invoices.'
+                : 'This service will become available for cashier POS and invoices.'
+            }
+            confirmLabel={serviceToToggle?.active ? 'Deactivate' : 'Activate'}
+            tone={serviceToToggle?.active ? 'destructive' : 'default'}
+            busy={toggleBusy}
+            onConfirm={confirmToggleActive}
           />
         </>
       ) : null}

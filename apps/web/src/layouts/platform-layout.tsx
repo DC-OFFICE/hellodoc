@@ -54,6 +54,7 @@ export function PlatformLayout() {
   const title = titleFromPath(location.pathname, clinicName);
   const form = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
+    mode: 'onChange',
     defaultValues: { email: '', password: '' },
   });
 
@@ -113,7 +114,16 @@ export function PlatformLayout() {
               <form className="space-y-4" onSubmit={onLogin} noValidate>
                 <div className="space-y-1.5">
                   <Label htmlFor="email">Email</Label>
-                  <Input id="email" type="email" autoComplete="username" {...form.register('email')} />
+                  <Input
+                    id="email"
+                    type="email"
+                    autoComplete="username"
+                    aria-invalid={Boolean(form.formState.errors.email)}
+                    {...form.register('email')}
+                  />
+                  {form.formState.errors.email ? (
+                    <p className="text-xs text-destructive">{form.formState.errors.email.message}</p>
+                  ) : null}
                 </div>
                 <PasswordField
                   id="password"
@@ -159,8 +169,10 @@ export function PlatformLayout() {
             <ModeToggle />
           </div>
         </header>
-        <main className="flex flex-1 flex-col gap-6 bg-muted/50 p-4 md:p-6 animate-rise">
-          <Outlet />
+        <main className="flex flex-1 flex-col bg-muted/50 px-4 py-3 md:px-6 md:py-4">
+          <div key={location.pathname} className="animate-page-enter flex flex-1 flex-col gap-6">
+            <Outlet />
+          </div>
         </main>
       </SidebarInset>
     </SidebarProvider>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { BackButton } from '@/components/action-buttons';
 import { Badge } from '@/components/ui/badge';
 import { AppointmentTimingsCard } from '@/components/appointment-timings-card';
 import {
@@ -209,11 +210,7 @@ export function AppointmentDetailPage() {
               </Button>
             </>
           ) : null}
-          <Link to="/appointments">
-            <Button type="button" variant="outline">
-              Back
-            </Button>
-          </Link>
+          <BackButton to="/appointments" label="Back" className="ml-0" />
         </div>
       </div>
 

@@ -5,7 +5,7 @@ const tones: Record<string, string> = {
   pending:
     'border-transparent bg-amber-500/10 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
   active:
-    'border-transparent bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+    'border-transparent bg-success/12 text-success dark:bg-success/15 dark:text-success',
   suspended:
     'border-transparent bg-muted text-muted-foreground',
   failed:

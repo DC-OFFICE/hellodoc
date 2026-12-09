@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { AlertCircle, Check, ChevronsUpDown, Search, UserPlus } from 'lucide-react';
+import { AlertCircle, Check, ChevronsUpDown, Search, UserPlus, X } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,7 +18,7 @@ import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
-import { isSriLankanMobile, SRI_LANKA_MOBILE_MESSAGE } from '@/lib/phone';
+import { isSriLankanMobile, sanitizePhoneInput, SRI_LANKA_MOBILE_MESSAGE } from '@/lib/phone';
 import type { Patient, PatientDuplicateMatch } from '@/lib/clinic-types';
 import { cn } from '@/lib/utils';
 
@@ -208,7 +208,24 @@ function RelationshipCombobox({
           <span className={cn('truncate', !value && 'text-muted-foreground')}>
             {value || 'Select relationship (optional)'}
           </span>
-          <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground opacity-50" />
+          <span className="flex items-center gap-1 shrink-0">
+            {value ? (
+              <span
+                role="button"
+                tabIndex={-1}
+                aria-label="Clear relationship"
+                title="Clear relationship"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onChange('');
+                }}
+                className="cursor-pointer rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </span>
+            ) : null}
+            <ChevronsUpDown className="size-4 text-muted-foreground opacity-50" />
+          </span>
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-[--radix-popover-trigger-width] p-2" align="start">
@@ -218,9 +235,20 @@ function RelationshipCombobox({
             placeholder="Search relationship…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="h-8 pl-7 text-xs"
+            className={cn('h-8 pl-7 text-xs', search && 'pr-7')}
             autoFocus
           />
+          {search ? (
+            <button
+              type="button"
+              aria-label="Clear search"
+              title="Clear search"
+              onClick={() => setSearch('')}
+              className="absolute top-1/2 right-1.5 -translate-y-1/2 cursor-pointer rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <X className="size-3.5" />
+            </button>
+          ) : null}
         </div>
         <div className="max-h-48 overflow-y-auto space-y-0.5">
           {filtered.map((item) => (
@@ -307,6 +335,7 @@ export function PatientFormDialog({
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
+    mode: 'onChange',
     defaultValues: {
       fullName: '',
       preferredName: '',
@@ -667,8 +696,16 @@ export function PatientFormDialog({
                 <Label htmlFor="primaryPhone">Primary Phone</Label>
                 <Input
                   id="primaryPhone"
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
                   placeholder="0771234567"
-                  {...form.register('primaryPhone')}
+                  aria-invalid={Boolean(form.formState.errors.primaryPhone)}
+                  {...form.register('primaryPhone', {
+                    onChange: (e) => {
+                      e.target.value = sanitizePhoneInput(e.target.value);
+                    },
+                  })}
                 />
                 {form.formState.errors.primaryPhone ? (
                   <p className="text-xs text-destructive">
@@ -681,8 +718,16 @@ export function PatientFormDialog({
                 <Label htmlFor="secondaryPhone">Secondary Phone</Label>
                 <Input
                   id="secondaryPhone"
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
                   placeholder="Optional secondary"
-                  {...form.register('secondaryPhone')}
+                  aria-invalid={Boolean(form.formState.errors.secondaryPhone)}
+                  {...form.register('secondaryPhone', {
+                    onChange: (e) => {
+                      e.target.value = sanitizePhoneInput(e.target.value);
+                    },
+                  })}
                 />
                 {form.formState.errors.secondaryPhone ? (
                   <p className="text-xs text-destructive">
@@ -712,8 +757,16 @@ export function PatientFormDialog({
                 <Label htmlFor="guardianPhone">Guardian Phone</Label>
                 <Input
                   id="guardianPhone"
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
                   placeholder="0771234567"
-                  {...form.register('guardianPhone')}
+                  aria-invalid={Boolean(form.formState.errors.guardianPhone)}
+                  {...form.register('guardianPhone', {
+                    onChange: (e) => {
+                      e.target.value = sanitizePhoneInput(e.target.value);
+                    },
+                  })}
                 />
                 {form.formState.errors.guardianPhone ? (
                   <p className="text-xs text-destructive">

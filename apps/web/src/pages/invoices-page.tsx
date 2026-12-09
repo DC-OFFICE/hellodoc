@@ -6,10 +6,10 @@ import {
   Eye,
   FileText,
   Plus,
-  RotateCcw,
   Search,
   Store,
 } from 'lucide-react';
+import { ResetButton, TableActionButton } from '@/components/action-buttons';
 import { InvoiceFormDialog } from '@/components/invoice-form-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { DateRangePicker } from '@/components/ui/date-range-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -184,10 +185,10 @@ export function InvoicesPage() {
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">Invoicing & POS</h1>
-          <p className="text-sm text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">Invoicing & POS</h1>
+          <p className="mt-0.5 hidden text-sm text-muted-foreground sm:block">
             Review clinic invoices, track settlements, or process rapid front-desk point-of-sale checkouts.
           </p>
         </div>
@@ -252,62 +253,37 @@ export function InvoicesPage() {
                   <CardTitle className="text-base font-semibold">Invoice list</CardTitle>
                   <CardDescription>Search by invoice number, patient name, or ID.</CardDescription>
                 </div>
-                <form
-                  className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    setPage(1);
-                    void load({ pageNum: 1 });
-                  }}
-                >
-                  <div className="relative sm:w-64">
-                    <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      value={q}
-                      onChange={(event) => {
-                        setQ(event.target.value);
-                        setPage(1);
-                      }}
-                      placeholder="Invoice, patient name, or ID"
-                      className="h-9 pl-8 text-xs"
-                    />
-                  </div>
-                  <Button type="submit" variant="secondary" size="sm" className="h-9 cursor-pointer text-xs">
-                    Search
-                  </Button>
-                </form>
+                <div className="relative sm:w-64">
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    value={q}
+                    onChange={(event) => {
+                      setQ(event.target.value);
+                      setPage(1);
+                    }}
+                    placeholder="Invoice, patient name, or ID"
+                    className="h-9 pl-8 text-xs"
+                  />
+                </div>
               </div>
 
               {/* Date range, Payment Method, and Status filters */}
-              <div className="grid grid-cols-1 gap-3 border-t border-border/60 pt-3 sm:grid-cols-2 lg:grid-cols-5 lg:items-end">
+              <div className="grid grid-cols-1 gap-3 border-t border-border/60 pt-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
                 <div className="space-y-1">
-                  <Label htmlFor="inv-from-date" className="text-xs text-muted-foreground">
-                    From Date
+                  <Label htmlFor="inv-date-range" className="text-xs text-muted-foreground">
+                    Date Range
                   </Label>
-                  <Input
-                    id="inv-from-date"
-                    type="date"
-                    value={fromDate}
-                    onChange={(e) => {
-                      setFromDate(e.target.value);
+                  <DateRangePicker
+                    id="inv-date-range"
+                    value={{ from: fromDate, to: toDate }}
+                    allowClear
+                    align="start"
+                    className="w-full"
+                    onChange={(next) => {
+                      setFromDate(next.from);
+                      setToDate(next.to);
                       setPage(1);
                     }}
-                    className="h-9 text-xs"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="inv-to-date" className="text-xs text-muted-foreground">
-                    To Date
-                  </Label>
-                  <Input
-                    id="inv-to-date"
-                    type="date"
-                    value={toDate}
-                    onChange={(e) => {
-                      setToDate(e.target.value);
-                      setPage(1);
-                    }}
-                    className="h-9 text-xs"
                   />
                 </div>
                 <div className="space-y-1">
@@ -351,17 +327,11 @@ export function InvoicesPage() {
                   </select>
                 </div>
                 <div className="flex items-end gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
+                  <ResetButton
                     onClick={handleResetFilters}
-                    className="h-9 gap-1.5 cursor-pointer text-xs"
+                    className="h-9"
                     title="Reset filters to today"
-                  >
-                    <RotateCcw className="size-3.5" />
-                    Reset
-                  </Button>
+                  />
                 </div>
               </div>
             </CardHeader>
@@ -430,18 +400,16 @@ export function InvoicesPage() {
                             )}
                           </TableCell>
                           <TableCell className="text-right">
-                            <Button
-                              asChild
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="size-7 text-muted-foreground hover:text-foreground"
-                              title="View / Print invoice"
-                            >
-                              <Link to={`/billing/invoices/${item.id}`} aria-label={`View ${item.invoiceNumber ?? 'draft invoice'}`}>
-                                <Eye className="size-3.5" />
-                              </Link>
-                            </Button>
+                            <div className="flex items-center justify-end gap-1.5">
+                              <TableActionButton
+                                asChild
+                                label={`View / Print ${item.invoiceNumber ?? 'draft invoice'}`}
+                              >
+                                <Link to={`/billing/invoices/${item.id}`}>
+                                  <Eye className="size-3.5" />
+                                </Link>
+                              </TableActionButton>
+                            </div>
                           </TableCell>
                         </TableRow>
                       );

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Calendar, CreditCard, FileText, HeartPulse, Receipt, User } from 'lucide-react';
+import { useParams } from 'react-router-dom';
+import { Calendar, CreditCard, FileText, HeartPulse, Receipt, User } from 'lucide-react';
+import { BackButton } from '@/components/action-buttons';
 import { PrintDocumentButton } from '@/components/print-document-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -169,12 +170,7 @@ export function InvoiceDetailPage() {
   return (
     <div className="space-y-4">
       <div>
-        <Button asChild variant="ghost" size="sm" className="-ml-2 h-8 gap-1.5 text-xs text-muted-foreground">
-          <Link to="/billing/invoices?tab=invoices">
-            <ArrowLeft className="size-3.5" />
-            Back to Invoices
-          </Link>
-        </Button>
+        <BackButton to="/billing/invoices?tab=invoices" label="Back to Invoices" />
       </div>
 
       <div className={needsPayment ? 'grid gap-6 lg:grid-cols-[2fr_1fr]' : 'mx-auto max-w-3xl'}>

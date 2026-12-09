@@ -26,6 +26,7 @@ export function LoginPage() {
   const [serverError, setServerError] = useState<string | null>(null);
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
+    mode: 'onChange',
     defaultValues: { email: '', password: '' },
   });
 
@@ -98,7 +99,16 @@ export function LoginPage() {
             <form className="space-y-4" onSubmit={onSubmit} noValidate>
               <div className="space-y-1.5">
                 <Label htmlFor="email">Email</Label>
-                <Input id="email" type="email" autoComplete="username" {...form.register('email')} />
+                <Input
+                  id="email"
+                  type="email"
+                  autoComplete="username"
+                  aria-invalid={Boolean(form.formState.errors.email)}
+                  {...form.register('email')}
+                />
+                {form.formState.errors.email ? (
+                  <p className="text-xs text-destructive">{form.formState.errors.email.message}</p>
+                ) : null}
               </div>
               <PasswordField
                 id="password"

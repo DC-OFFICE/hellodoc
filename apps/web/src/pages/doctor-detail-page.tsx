@@ -1,5 +1,28 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import {
+  CalendarDays,
+  CalendarPlus,
+  Check,
+  CheckCircle2,
+  GraduationCap,
+  Hash,
+  Layers,
+  Mail,
+  PauseCircle,
+  Pencil,
+  Phone,
+  Plus,
+  Power,
+  ShieldCheck,
+  SlidersHorizontal,
+  Stethoscope,
+  UserRound,
+  XCircle,
+} from 'lucide-react';
+import { BackButton, TableActionButton } from '@/components/action-buttons';
+import { ConfirmActionDialog } from '@/components/confirm-action-dialog';
+import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -19,6 +42,14 @@ import {
 import { api, ApiError } from '@/lib/api';
 import type { Doctor, ScheduleTemplate } from '@/lib/clinic-types';
 import { WEEKDAYS } from '@/lib/clinic-types';
+
+function getDoctorInitials(name: string): string {
+  const cleaned = name.replace(/^(dr\.?|prof\.?)\s+/i, '').trim();
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'DR';
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0] ?? ''}${parts[1]![0] ?? ''}`.toUpperCase();
+}
 
 function timeToMinutes(hhmm: string): number {
   const [h, m] = hhmm.split(':').map(Number);
@@ -74,6 +105,9 @@ export function DoctorDetailPage() {
   const [saving, setSaving] = useState(false);
   const [deactivatingTemplate, setDeactivatingTemplate] = useState<ScheduleTemplate | null>(null);
   const [bulkUpdatingTemplate, setBulkUpdatingTemplate] = useState<ScheduleTemplate | null>(null);
+  const [activatingTemplate, setActivatingTemplate] = useState<ScheduleTemplate | null>(null);
+  const [activatingBusy, setActivatingBusy] = useState(false);
+  const [confirmSigningAction, setConfirmSigningAction] = useState<'VERIFIED' | 'SUSPENDED' | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
 
@@ -122,113 +156,191 @@ export function DoctorDetailPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">{doctor.displayName}</h1>
-          <p className="text-sm text-muted-foreground">{doctor.fullName}</p>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <Badge tone={doctor.status === 'ACTIVE' ? 'active' : 'suspended'}>{doctor.status}</Badge>
-            <Badge
-              tone={
-                doctor.credentialReviewStatus === 'VERIFIED'
-                  ? 'active'
-                  : doctor.credentialReviewStatus === 'SUSPENDED'
-                    ? 'suspended'
-                    : 'pending'
-              }
-            >
-              {doctor.credentialReviewStatus === 'VERIFIED'
-                ? 'Verified to sign'
-                : doctor.credentialReviewStatus === 'SUSPENDED'
-                  ? 'Signing suspended'
-                  : 'Pending verification'}
-            </Badge>
-            {doctor.credentialReviewStatus === 'VERIFIED' ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={reviewing}
-                onClick={() => void reviewCredentials('SUSPENDED')}
-              >
-                Suspend signing
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                size="sm"
-                disabled={reviewing}
-                onClick={() => void reviewCredentials('VERIFIED')}
-              >
-                Verify for signing
-              </Button>
-            )}
+      <div>
+        <BackButton to="/doctors" label="Back to doctors" />
+      </div>
+
+      {/* Doctor Profile Header */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3.5 sm:items-center">
+          <div className="flex size-14 shrink-0 items-center justify-center rounded-full bg-primary/12 text-lg font-bold text-primary sm:size-16 sm:text-xl">
+            {getDoctorInitials(doctor.displayName)}
           </div>
-          {reviewError ? <p className="mt-2 text-sm text-destructive">{reviewError}</p> : null}
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+              {doctor.displayName}
+            </h1>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              {[doctor.specialization, doctor.qualifications].filter(Boolean).join(' · ') || doctor.fullName}
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Badge
+                tone={doctor.status === 'ACTIVE' ? 'active' : 'suspended'}
+                className="gap-1 font-medium"
+              >
+                {doctor.status === 'ACTIVE' ? (
+                  <CheckCircle2 className="size-3" />
+                ) : (
+                  <XCircle className="size-3" />
+                )}
+                {doctor.status === 'ACTIVE' ? 'Active' : 'Inactive'}
+              </Badge>
+              <Badge
+                tone={
+                  doctor.credentialReviewStatus === 'VERIFIED'
+                    ? 'active'
+                    : doctor.credentialReviewStatus === 'SUSPENDED'
+                      ? 'suspended'
+                      : 'pending'
+                }
+                className="gap-1 font-medium"
+              >
+                <ShieldCheck className="size-3" />
+                {doctor.credentialReviewStatus === 'VERIFIED'
+                  ? 'Verified to sign'
+                  : doctor.credentialReviewStatus === 'SUSPENDED'
+                    ? 'Signing suspended'
+                    : 'Pending verification'}
+              </Badge>
+              {doctor.credentialReviewStatus === 'VERIFIED' ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={reviewing}
+                  onClick={() => setConfirmSigningAction('SUSPENDED')}
+                  className="h-7 cursor-pointer gap-1.5 text-xs"
+                >
+                  <PauseCircle className="size-3.5" />
+                  Suspend signing
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={reviewing}
+                  onClick={() => setConfirmSigningAction('VERIFIED')}
+                  className="h-7 cursor-pointer gap-1.5 text-xs"
+                >
+                  <Check className="size-3.5" />
+                  Verify for signing
+                </Button>
+              )}
+            </div>
+            {reviewError ? <p className="mt-2 text-sm text-destructive">{reviewError}</p> : null}
+          </div>
         </div>
-        <div className="flex gap-2">
+
+        <div className="flex flex-wrap items-center gap-2">
           <Link to={`/doctors?edit=${doctor.id}`}>
-            <Button type="button" variant="secondary">Edit Profile</Button>
+            <Button type="button" variant="secondary" size="sm" className="h-9 cursor-pointer gap-1.5">
+              <Pencil className="size-3.5" />
+              Edit Profile
+            </Button>
           </Link>
           <Link to={`/sessions?create=1&doctorId=${doctor.id}`}>
-            <Button type="button">Create Session</Button>
+            <Button type="button" size="sm" className="h-9 cursor-pointer gap-1.5">
+              <Plus className="size-4" />
+              Create Session
+            </Button>
           </Link>
         </div>
       </div>
 
-      <div className="grid items-start gap-4 lg:grid-cols-3">
-        <Card>
-          <CardHeader><h2 className="font-semibold">Profile</h2></CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <p><span className="text-muted-foreground">Registration:</span> {doctor.registrationNumber ?? '—'}</p>
-            <p><span className="text-muted-foreground">Specialization:</span> {doctor.specialization ?? '—'}</p>
-            <p><span className="text-muted-foreground">Qualifications:</span> {doctor.qualifications ?? '—'}</p>
-            <p><span className="text-muted-foreground">Phone:</span> {doctor.contactNumber ?? '—'}</p>
-            <p><span className="text-muted-foreground">Email:</span> {doctor.email ?? '—'}</p>
+      {/* Profile Summary + Upcoming Sessions */}
+      <div className="grid items-stretch gap-4 lg:grid-cols-3">
+        <Card className="h-full shadow-none">
+          <CardHeader className="pb-3">
+            <div className="flex items-center gap-2">
+              <UserRound className="size-4 text-primary" />
+              <h2 className="text-base font-semibold text-foreground">Profile</h2>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            {[
+              { icon: Hash, label: 'Registration', value: doctor.registrationNumber ?? '—', mono: true },
+              { icon: Stethoscope, label: 'Specialization', value: doctor.specialization ?? '—' },
+              { icon: GraduationCap, label: 'Qualifications', value: doctor.qualifications ?? '—' },
+              { icon: Phone, label: 'Phone', value: doctor.contactNumber ?? '—', mono: true },
+              { icon: Mail, label: 'Email', value: doctor.email ?? '—' },
+            ].map(({ icon: Icon, label, value, mono }) => (
+              <div key={label} className="grid grid-cols-[120px_1fr] items-center gap-2">
+                <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Icon className="size-3.5 shrink-0" />
+                  {label}
+                </span>
+                <span
+                  className={cn(
+                    'truncate font-medium text-foreground',
+                    mono && 'font-mono text-xs',
+                  )}
+                  title={value}
+                >
+                  {value}
+                </span>
+              </div>
+            ))}
           </CardContent>
         </Card>
 
-        <div className="lg:col-span-2">
+        <div className="h-full lg:col-span-2">
           <DoctorUpcomingSessionsCard doctorId={doctor.id} refreshKey={sessionsRefreshKey} />
         </div>
       </div>
 
-      <Card>
-        <CardHeader>
-          <h2 className="font-semibold">Manage weekly schedule</h2>
-          <p className="text-sm text-slate-600">
+      {/* Manage Weekly Schedule */}
+      <Card className="shadow-none">
+        <CardHeader className="pb-4">
+          <div className="flex items-center gap-2">
+            <CalendarDays className="size-4 text-primary" />
+            <h2 className="text-base font-semibold text-foreground">Manage weekly schedule</h2>
+          </div>
+          <p className="text-xs text-muted-foreground sm:text-sm">
             Save weekdays and generate consultation sessions for the period you choose.
           </p>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex flex-wrap gap-3">
-            {WEEKDAYS.map((day) => (
-              <label key={day.value} className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={selectedDays.includes(day.value)}
-                  onChange={(e) => {
-                    setSelectedDays((prev) =>
-                      e.target.checked
-                        ? [...prev, day.value]
-                        : prev.filter((v) => v !== day.value),
-                    );
-                  }}
-                />
-                {day.label}
-              </label>
-            ))}
+        <CardContent className="space-y-5">
+          <div className="flex flex-wrap gap-2">
+            {WEEKDAYS.map((day) => {
+              const checked = selectedDays.includes(day.value);
+              return (
+                <label
+                  key={day.value}
+                  className={cn(
+                    'flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm transition-colors select-none',
+                    checked
+                      ? 'border-primary/40 bg-primary/10 font-medium text-primary'
+                      : 'border-border bg-background text-muted-foreground hover:bg-muted/40 hover:text-foreground',
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    className="accent-primary size-3.5 cursor-pointer"
+                    checked={checked}
+                    onChange={(e) => {
+                      setSelectedDays((prev) =>
+                        e.target.checked
+                          ? [...prev, day.value]
+                          : prev.filter((v) => v !== day.value),
+                      );
+                    }}
+                  />
+                  {day.label}
+                </label>
+              );
+            })}
           </div>
-          <div className="grid gap-4 sm:grid-cols-4">
-            <div>
+
+          <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-6">
+            <div className="space-y-1.5">
               <Label>Start</Label>
               <Input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
             </div>
-            <div>
+            <div className="space-y-1.5">
               <Label>End</Label>
               <Input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
             </div>
-            <div>
+            <div className="space-y-1.5">
               <Label>Capacity</Label>
               <Input
                 type="number"
@@ -239,7 +351,7 @@ export function DoctorDetailPage() {
                 onChange={(e) => setCapacity(e.target.value === '' ? Number.NaN : Number(e.target.value))}
               />
             </div>
-            <div>
+            <div className="space-y-1.5">
               <Label>Duration (min)</Label>
               <Input
                 type="number"
@@ -250,9 +362,7 @@ export function DoctorDetailPage() {
                 onChange={(e) => setDuration(e.target.value === '' ? Number.NaN : Number(e.target.value))}
               />
             </div>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-4">
-            <div>
+            <div className="space-y-1.5">
               <Label htmlFor="schedule-horizon">Generate sessions for</Label>
               <select
                 id="schedule-horizon"
@@ -267,7 +377,7 @@ export function DoctorDetailPage() {
               </select>
             </div>
             {horizonOption === 'custom' ? (
-              <div>
+              <div className="space-y-1.5">
                 <Label htmlFor="schedule-horizon-days">Number of days (1–365)</Label>
                 <Input
                   id="schedule-horizon-days"
@@ -282,70 +392,92 @@ export function DoctorDetailPage() {
                 />
               </div>
             ) : null}
+            <div className={horizonOption === 'custom' ? 'sm:col-span-2 lg:col-span-6' : 'sm:col-span-2 lg:col-span-1'}>
+              <Button
+                type="button"
+                className="w-full cursor-pointer gap-1.5"
+                disabled={saving || selectedDays.length === 0 || doctor.status !== 'ACTIVE'}
+                onClick={async () => {
+                  setScheduleMsg(null);
+                  const validationError = horizonValid
+                    ? validateSchedule(startTime, endTime, capacity, duration)
+                    : 'Generation period must be a whole number of days between 1 and 365';
+                  setScheduleError(validationError);
+                  if (validationError) return;
+                  setSaving(true);
+                  try {
+                    const today = new Date().toISOString().slice(0, 10);
+                    const result = await api<{
+                      templates: ScheduleTemplate[];
+                      materialize: { created: number; skippedExisting: number; skippedConflicts: number };
+                    }>(`/clinic/doctors/${doctor.id}/schedule-templates`, {
+                      method: 'POST',
+                      json: {
+                        slots: selectedDays.map((weekday) => ({
+                          weekday,
+                          localStartTime: startTime,
+                          localEndTime: endTime,
+                        })),
+                        effectiveFrom: today,
+                        defaultCapacity: capacity,
+                        expectedDurationMinutes: duration,
+                        timezone: 'Asia/Colombo',
+                        materialize: true,
+                        horizonDays,
+                      },
+                    });
+                    setScheduleMsg(
+                      `Saved ${result.templates.length} template(s). Generated ${result.materialize?.created ?? 0} sessions` +
+                        ` (${result.materialize?.skippedExisting ?? 0} existing, ${result.materialize?.skippedConflicts ?? 0} conflicts).`,
+                    );
+                    await load();
+                  } catch (err) {
+                    setScheduleError(err instanceof ApiError ? err.message : 'Failed to save schedule');
+                  } finally {
+                    setSaving(false);
+                  }
+                }}
+              >
+                <CalendarPlus className="size-4 shrink-0" />
+                <span className="truncate">
+                  {saving
+                    ? 'Saving…'
+                    : `Save & generate ${horizonValid ? horizonDays : '…'}d`}
+                </span>
+              </Button>
+            </div>
           </div>
+
           {scheduleError ? <p className="text-sm text-destructive">{scheduleError}</p> : null}
           {scheduleMsg ? <p className="text-sm text-primary">{scheduleMsg}</p> : null}
-          <Button
-            type="button"
-            disabled={saving || selectedDays.length === 0 || doctor.status !== 'ACTIVE'}
-            onClick={async () => {
-              setScheduleMsg(null);
-              const validationError = horizonValid
-                ? validateSchedule(startTime, endTime, capacity, duration)
-                : 'Generation period must be a whole number of days between 1 and 365';
-              setScheduleError(validationError);
-              if (validationError) return;
-              setSaving(true);
-              try {
-                const today = new Date().toISOString().slice(0, 10);
-                const result = await api<{
-                  templates: ScheduleTemplate[];
-                  materialize: { created: number; skippedExisting: number; skippedConflicts: number };
-                }>(`/clinic/doctors/${doctor.id}/schedule-templates`, {
-                  method: 'POST',
-                  json: {
-                    slots: selectedDays.map((weekday) => ({
-                      weekday,
-                      localStartTime: startTime,
-                      localEndTime: endTime,
-                    })),
-                    effectiveFrom: today,
-                    defaultCapacity: capacity,
-                    expectedDurationMinutes: duration,
-                    timezone: 'Asia/Colombo',
-                    materialize: true,
-                    horizonDays,
-                  },
-                });
-                setScheduleMsg(
-                  `Saved ${result.templates.length} template(s). Generated ${result.materialize?.created ?? 0} sessions` +
-                    ` (${result.materialize?.skippedExisting ?? 0} existing, ${result.materialize?.skippedConflicts ?? 0} conflicts).`,
-                );
-                await load();
-              } catch (err) {
-                setScheduleError(err instanceof ApiError ? err.message : 'Failed to save schedule');
-              } finally {
-                setSaving(false);
-              }
-            }}
-          >
-            {saving
-              ? 'Saving…'
-              : `Save schedule & generate ${horizonValid ? horizonDays : '…'} days`}
-          </Button>
 
           {templates.length > 0 ? (
-            <div className="space-y-3">
-              <h3 className="font-medium">Current templates</h3>
+            <div className="space-y-3 border-t border-border/70 pt-4">
+              <div className="flex items-center gap-2">
+                <Layers className="size-4 text-primary" />
+                <h3 className="text-sm font-semibold text-foreground">Current templates</h3>
+              </div>
               <Table>
                 <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead>Weekday</TableHead>
-                    <TableHead>Time</TableHead>
-                    <TableHead>Capacity</TableHead>
-                    <TableHead>Duration</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Actions</TableHead>
+                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                    <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Weekday
+                    </TableHead>
+                    <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Time
+                    </TableHead>
+                    <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Capacity
+                    </TableHead>
+                    <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Duration
+                    </TableHead>
+                    <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Status
+                    </TableHead>
+                    <TableHead className="text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Actions
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -360,17 +492,23 @@ export function DoctorDetailPage() {
                       <TableCell>{t.defaultCapacity}</TableCell>
                       <TableCell>{t.expectedDurationMinutes} min</TableCell>
                       <TableCell>
-                        <Badge tone={t.isActive ? 'active' : 'suspended'}>
-                          {t.isActive ? 'ACTIVE' : 'INACTIVE'}
+                        <Badge
+                          tone={t.isActive ? 'active' : 'suspended'}
+                          className="gap-1 font-medium"
+                        >
+                          {t.isActive ? (
+                            <CheckCircle2 className="size-3" />
+                          ) : (
+                            <XCircle className="size-3" />
+                          )}
+                          {t.isActive ? 'Active' : 'Inactive'}
                         </Badge>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="text-right">
                         {t.isActive ? (
-                          <div className="flex flex-wrap gap-2">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              type="button"
+                          <div className="flex items-center justify-end gap-1.5">
+                            <TableActionButton
+                              label="Extend upcoming sessions"
                               onClick={async () => {
                                 setScheduleError(null);
                                 try {
@@ -399,60 +537,42 @@ export function DoctorDetailPage() {
                                 }
                               }}
                             >
-                              Extend upcoming
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              type="button"
+                              <CalendarPlus className="size-3.5" />
+                            </TableActionButton>
+                            <TableActionButton
+                              label="Bulk update sessions"
                               onClick={() => {
                                 setScheduleError(null);
                                 setBulkUpdatingTemplate(t);
                               }}
                             >
-                              Bulk update
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              type="button"
+                              <SlidersHorizontal className="size-3.5" />
+                            </TableActionButton>
+                            <TableActionButton
+                              label="Deactivate schedule"
+                              tone="destructive"
                               onClick={() => {
                                 setScheduleError(null);
                                 setDeactivatingTemplate(t);
                               }}
                             >
-                              Deactivate
-                            </Button>
+                              <Power className="size-3.5" />
+                            </TableActionButton>
                           </div>
                         ) : (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            type="button"
-                            disabled={doctor.status !== 'ACTIVE'}
-                            onClick={async () => {
-                              setScheduleError(null);
-                              try {
-                                const result = await api<{
-                                  materialize: { created: number; skippedConflicts: number };
-                                }>(`/clinic/schedule-templates/${t.id}/activate`, {
-                                  method: 'POST',
-                                  json: {},
-                                });
-                                setScheduleMsg(
-                                  `Template activated. Generated ${result.materialize?.created ?? 0} session(s)` +
-                                    (result.materialize?.skippedConflicts
-                                      ? ` (${result.materialize.skippedConflicts} skipped because they overlap existing sessions).`
-                                      : '.'),
-                                );
-                                await load();
-                              } catch (err) {
-                                setScheduleError(err instanceof ApiError ? err.message : 'Failed to activate template');
-                              }
-                            }}
-                          >
-                            Activate
-                          </Button>
+                          <div className="flex items-center justify-end gap-1.5">
+                            <TableActionButton
+                              label="Activate schedule"
+                              tone="success"
+                              disabled={doctor.status !== 'ACTIVE'}
+                              onClick={() => {
+                                setScheduleError(null);
+                                setActivatingTemplate(t);
+                              }}
+                            >
+                              <Power className="size-3.5" />
+                            </TableActionButton>
+                          </div>
                         )}
                       </TableCell>
                     </TableRow>
@@ -521,6 +641,69 @@ export function DoctorDetailPage() {
                 : ''),
           );
           await load();
+        }}
+      />
+      <ConfirmActionDialog
+        open={confirmSigningAction !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmSigningAction(null);
+        }}
+        title={
+          confirmSigningAction === 'SUSPENDED'
+            ? `Suspend signing for ${doctor.displayName}?`
+            : `Verify ${doctor.displayName} for signing?`
+        }
+        description={
+          confirmSigningAction === 'SUSPENDED'
+            ? 'This doctor will no longer be able to sign clinical notes or prescriptions until re-verified.'
+            : 'This doctor will be authorized to sign clinical notes and prescriptions.'
+        }
+        confirmLabel={confirmSigningAction === 'SUSPENDED' ? 'Suspend signing' : 'Verify for signing'}
+        tone={confirmSigningAction === 'SUSPENDED' ? 'destructive' : 'default'}
+        busy={reviewing}
+        onConfirm={async () => {
+          if (!confirmSigningAction) return;
+          await reviewCredentials(confirmSigningAction);
+          setConfirmSigningAction(null);
+        }}
+      />
+
+      <ConfirmActionDialog
+        open={activatingTemplate !== null}
+        onOpenChange={(open) => {
+          if (!open) setActivatingTemplate(null);
+        }}
+        title="Activate weekly schedule?"
+        description={
+          activatingTemplate
+            ? `Activate the ${WEEKDAYS.find((d) => d.value === activatingTemplate.weekday)?.label ?? ''} (${activatingTemplate.localStartTime}–${activatingTemplate.localEndTime}) schedule and generate upcoming sessions?`
+            : ''
+        }
+        confirmLabel="Activate"
+        busy={activatingBusy}
+        onConfirm={async () => {
+          if (!activatingTemplate) return;
+          setActivatingBusy(true);
+          try {
+            const result = await api<{
+              materialize: { created: number; skippedConflicts: number };
+            }>(`/clinic/schedule-templates/${activatingTemplate.id}/activate`, {
+              method: 'POST',
+              json: {},
+            });
+            setScheduleMsg(
+              `Template activated. Generated ${result.materialize?.created ?? 0} session(s)` +
+                (result.materialize?.skippedConflicts
+                  ? ` (${result.materialize.skippedConflicts} skipped because they overlap existing sessions).`
+                  : '.'),
+            );
+            setActivatingTemplate(null);
+            await load();
+          } catch (err) {
+            setScheduleError(err instanceof ApiError ? err.message : 'Failed to activate template');
+          } finally {
+            setActivatingBusy(false);
+          }
         }}
       />
     </div>

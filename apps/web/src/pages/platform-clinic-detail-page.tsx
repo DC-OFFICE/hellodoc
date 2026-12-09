@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
+import { BackButton, RefreshButton } from '@/components/action-buttons';
+import { ConfirmActionDialog } from '@/components/confirm-action-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -67,10 +69,14 @@ export function PlatformClinicDetailPage() {
   const [clinic, setClinic] = useState<ClinicDetail | null>(null);
   const [items, setItems] = useState<NotificationRow[]>([]);
   const [smsTotal, setSmsTotal] = useState(0);
+  const [smsRefreshing, setSmsRefreshing] = useState(false);
   const [smsLimit, setSmsLimit] = useState(10);
   const [smsOffset, setSmsOffset] = useState(0);
   const [status, setStatus] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<
+    { kind: 'suspend' | 'reactivate' } | { kind: 'sms'; enabled: boolean } | null
+  >(null);
   const [busy, setBusy] = useState(false);
 
   const loadClinic = useCallback(async () => {
@@ -98,6 +104,18 @@ export function PlatformClinicDetailPage() {
       .then(() => setError(null))
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to load clinic'));
   }, [loadClinic, loadSms]);
+
+  async function handleRefreshSms() {
+    setSmsRefreshing(true);
+    try {
+      await loadSms();
+      setError(null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to refresh SMS logs');
+    } finally {
+      setSmsRefreshing(false);
+    }
+  }
 
   async function setClinicStatus(action: 'suspend' | 'reactivate') {
     if (!clinic) return;
@@ -147,16 +165,14 @@ export function PlatformClinicDetailPage() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button asChild variant="secondary">
-            <Link to="/platform-admin">Back to clinics</Link>
-          </Button>
+          <BackButton to="/platform-admin" label="Back to clinics" className="ml-0" />
           {clinic?.status === 'ACTIVE' ? (
-            <Button type="button" variant="destructive" disabled={busy} onClick={() => void setClinicStatus('suspend')}>
+            <Button type="button" variant="destructive" disabled={busy} onClick={() => setConfirmAction({ kind: 'suspend' })}>
               Suspend
             </Button>
           ) : null}
           {clinic?.status === 'SUSPENDED' ? (
-            <Button type="button" variant="secondary" disabled={busy} onClick={() => void setClinicStatus('reactivate')}>
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => setConfirmAction({ kind: 'reactivate' })}>
               Reactivate
             </Button>
           ) : null}
@@ -189,7 +205,7 @@ export function PlatformClinicDetailPage() {
                 id="clinic-sms-switch"
                 checked={clinic.smsEnabled}
                 disabled={busy}
-                onCheckedChange={(val) => void toggleSms(val)}
+                onCheckedChange={(val) => setConfirmAction({ kind: 'sms', enabled: val })}
               />
               <Label htmlFor="clinic-sms-switch" className="cursor-pointer text-sm font-semibold">
                 {clinic.smsEnabled ? 'Enabled' : 'Disabled'}
@@ -274,9 +290,10 @@ export function PlatformClinicDetailPage() {
               <option value="SKIPPED">SKIPPED</option>
               <option value="CANCELLED">CANCELLED</option>
             </select>
-            <Button type="button" variant="secondary" onClick={() => void loadSms()}>
-              Refresh
-            </Button>
+            <RefreshButton
+              refreshing={smsRefreshing}
+              onClick={() => void handleRefreshSms()}
+            />
           </div>
         </CardHeader>
         <CardContent>
@@ -329,6 +346,55 @@ export function PlatformClinicDetailPage() {
           ) : null}
         </CardContent>
       </Card>
+
+      <ConfirmActionDialog
+        open={confirmAction !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmAction(null);
+        }}
+        title={
+          confirmAction?.kind === 'suspend'
+            ? `Suspend ${clinic?.clinicName ?? 'clinic'}?`
+            : confirmAction?.kind === 'reactivate'
+              ? `Reactivate ${clinic?.clinicName ?? 'clinic'}?`
+              : confirmAction?.kind === 'sms' && confirmAction.enabled
+                ? `Enable SMS Gateway for ${clinic?.clinicName ?? 'clinic'}?`
+                : `Disable SMS Gateway for ${clinic?.clinicName ?? 'clinic'}?`
+        }
+        description={
+          confirmAction?.kind === 'suspend'
+            ? 'Clinic users will be blocked from signing in until the clinic is reactivated.'
+            : confirmAction?.kind === 'reactivate'
+              ? 'Clinic users will regain access to their workspace.'
+              : confirmAction?.kind === 'sms' && confirmAction.enabled
+                ? 'This clinic will be able to send automated patient SMS notifications.'
+                : 'Automated outbound SMS notifications will be disabled for this clinic.'
+        }
+        confirmLabel={
+          confirmAction?.kind === 'suspend'
+            ? 'Suspend'
+            : confirmAction?.kind === 'reactivate'
+              ? 'Reactivate'
+              : confirmAction?.kind === 'sms' && confirmAction.enabled
+                ? 'Enable SMS'
+                : 'Disable SMS'
+        }
+        tone={
+          confirmAction?.kind === 'suspend' || (confirmAction?.kind === 'sms' && !confirmAction.enabled)
+            ? 'destructive'
+            : 'default'
+        }
+        busy={busy}
+        onConfirm={async () => {
+          if (!confirmAction) return;
+          if (confirmAction.kind === 'sms') {
+            await toggleSms(confirmAction.enabled);
+          } else {
+            await setClinicStatus(confirmAction.kind);
+          }
+          setConfirmAction(null);
+        }}
+      />
     </div>
   );
 }

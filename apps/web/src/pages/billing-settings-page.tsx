@@ -47,7 +47,7 @@ export function BillingSettingsPage() {
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <Card className="shadow-none">
-        <CardHeader><h1 className="text-xl font-semibold">Billing settings</h1></CardHeader>
+        <CardHeader><h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">Billing settings</h1></CardHeader>
         <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">{settings.accountantNote}</p>
           <Label>Display name</Label>
