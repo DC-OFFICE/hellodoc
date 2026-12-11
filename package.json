@@ -10,10 +10,10 @@
     "node": ">=22.22.3"
   },
   "scripts": {
-    "dev": "node init && concurrently --kill-others -n API,WEB -c blue,green \"npm run dev -w @hellodoc/api\" \"npm run dev -w @hellodoc/web\"",
-    "dev:api": "node init && npm run dev -w @hellodoc/api",
-    "dev:web": "node init && npm run dev -w @hellodoc/web",
-    "build": "node init && npm run build -w @hellodoc/api && npm run build -w @hellodoc/web",
+    "dev": "concurrently --kill-others -n API,WEB -c blue,green \"npm run dev -w @hellodoc/api\" \"npm run dev -w @hellodoc/web\"",
+    "dev:api": "npm run dev -w @hellodoc/api",
+    "dev:web": "npm run dev -w @hellodoc/web",
+    "build": "npm run build -w @hellodoc/api && npm run build -w @hellodoc/web",
     "typecheck": "npm run typecheck -w @hellodoc/api && npm run typecheck -w @hellodoc/web",
     "test": "npm run test -w @hellodoc/api",
     "test:integration": "npm run test:integration -w @hellodoc/api",
