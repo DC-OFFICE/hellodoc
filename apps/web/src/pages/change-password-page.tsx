@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BackButton } from '@/components/action-buttons';
 import { PasswordField } from '@/components/password-field';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -58,11 +57,6 @@ export function ChangePasswordPage() {
 
   return (
     <div className="mx-auto w-full max-w-md space-y-3 py-6">
-      {!user?.mustChangePassword ? (
-        <div>
-          <BackButton to={homePath} label="Back" />
-        </div>
-      ) : null}
       <Card className="shadow-none">
         <CardHeader>
           <h1 className="text-xl font-semibold">Change password</h1>

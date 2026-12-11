@@ -1,26 +1,48 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
+  Ban,
   Calendar,
-  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Eye,
   FileText,
+  Heart,
+  HeartPulse,
+  IdCard,
   Link2,
   MapPin,
   MessageSquare,
+  Pencil,
   Phone,
+  Pill,
   Plus,
+  Printer,
   Receipt,
+  Search,
   Shield,
+  ShieldAlert,
   Stethoscope,
+  Thermometer,
   User,
   Users,
 } from 'lucide-react';
-import { BackButton } from '@/components/action-buttons';
+import { AppointmentBookingDialog } from '@/components/appointment-booking-dialog';
 import { ConfirmActionDialog } from '@/components/confirm-action-dialog';
+import { PatientAvatar } from '@/components/patient-avatar';
+import { PatientFormDialog } from '@/components/patient-form-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -40,7 +62,8 @@ import { PrintDocumentButton } from '@/components/print-document-button';
 import { api, ApiError, openProtectedDocument } from '@/lib/api';
 import { notify } from '@/lib/notify';
 import { useClinicAuth } from '@/lib/auth';
-import type { Patient } from '@/lib/clinic-types';
+import type { Appointment, Patient } from '@/lib/clinic-types';
+import { appointmentDisplayStatus, appointmentDisplayStatusTone } from '@/lib/clinic-types';
 
 type AuditItem = {
   id: string;
@@ -57,18 +80,6 @@ type SmsRow = {
   status: string;
   errorCategory: string | null;
   createdAt: string;
-};
-
-type AppointmentRow = {
-  id: string;
-  bookingReference: string;
-  doctorName: string;
-  doctorSpecialization?: string | null;
-  sessionDate: string;
-  sessionStartAt: string;
-  queueNumber: number;
-  queueDisplay: string;
-  status: string;
 };
 
 type InvoiceRow = {
@@ -154,11 +165,14 @@ type RelatedPatient = {
   contactPersonName: string | null;
 };
 
-function DetailRow({ label, value }: { label: string; value: ReactNode }) {
+function DetailRow({ label, value, icon }: { label: string; value: ReactNode; icon?: ReactNode }) {
   return (
-    <div className="grid gap-1 border-b border-border/60 py-2.5 last:border-b-0 sm:grid-cols-[140px_1fr] sm:gap-4">
-      <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</dt>
-      <dd className="text-sm text-foreground">{value || '—'}</dd>
+    <div className="grid gap-1 py-1.5 sm:grid-cols-[150px_1fr] sm:items-center sm:gap-4">
+      <dt className="flex items-center gap-2.5 text-sm font-normal text-muted-foreground">
+        {icon ? <span className="shrink-0 text-muted-foreground/80">{icon}</span> : null}
+        <span>{label}</span>
+      </dt>
+      <dd className="text-sm font-medium text-foreground">{value || '—'}</dd>
     </div>
   );
 }
@@ -192,13 +206,22 @@ function noteField(label: string, value: string | null | undefined) {
 
 function statusTone(status: string) {
   const s = status.toUpperCase();
-  if (s === 'ACTIVE' || s === 'CONFIRMED' || s === 'PAID' || s === 'SETTLED' || s === 'COMPLETED') {
+  if (s === 'ACTIVE' || s === 'PAID' || s === 'SETTLED' || s === 'COMPLETED' || s === 'SIGNED') {
     return 'active' as const;
+  }
+  if (s === 'CONFIRMED') {
+    return 'info' as const;
+  }
+  if (s === 'IN SERVICE' || s === 'IN_SERVICE') {
+    return 'violet' as const;
   }
   if (s === 'SCHEDULED' || s === 'PENDING' || s === 'PARTIAL' || s === 'CALLED') {
     return 'pending' as const;
   }
-  if (s === 'CANCELLED' || s === 'VOID' || s === 'INACTIVE' || s === 'SUSPENDED') {
+  if (s === 'CANCELLED' || s === 'CANCELLED SESSION' || s === 'VOID' || s === 'FAILED') {
+    return 'failed' as const;
+  }
+  if (s === 'RESCHEDULED' || s === 'INACTIVE' || s === 'SUSPENDED') {
     return 'suspended' as const;
   }
   return 'default' as const;
@@ -211,7 +234,16 @@ export function PatientDetailPage() {
   const [patient, setPatient] = useState<Patient | null>(null);
   const [audit, setAudit] = useState<AuditItem[]>([]);
   const [sms, setSms] = useState<SmsRow[]>([]);
-  const [appointments, setAppointments] = useState<AppointmentRow[]>([]);
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [visitStatusFilter, setVisitStatusFilter] = useState<
+    'ALL' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED' | 'RESCHEDULED'
+  >('ALL');
+  const [medSearch, setMedSearch] = useState('');
+  const [medTimeFilter, setMedTimeFilter] = useState<'ALL' | '30D' | '6M'>('ALL');
+  const [medDoctorFilter, setMedDoctorFilter] = useState('ALL');
+  const [medPage, setMedPage] = useState(1);
+  const [selectedEncounterId, setSelectedEncounterId] = useState<string | null>(null);
+  const [medDetailTab, setMedDetailTab] = useState<'details' | 'addenda' | 'background'>('details');
   const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
   const [clinical, setClinical] = useState<ClinicalHistory | null>(null);
   const [related, setRelated] = useState<RelatedPatient[]>([]);
@@ -220,6 +252,8 @@ export function PatientDetailPage() {
   const [reason, setReason] = useState('');
   const [showDeactivate, setShowDeactivate] = useState(false);
   const [confirmReactivate, setConfirmReactivate] = useState(false);
+  const [showBookAppointment, setShowBookAppointment] = useState(false);
+  const [showEditPatient, setShowEditPatient] = useState(false);
 
   const load = async () => {
     if (!id) return;
@@ -236,8 +270,8 @@ export function PatientDetailPage() {
           ? { items: [] as SmsRow[] }
           : api<{ items: SmsRow[] }>(`/clinic/patients/${id}/notifications`, { toast: false }).catch(() => none),
         isDoctor
-          ? { items: [] as AppointmentRow[] }
-          : api<{ items: AppointmentRow[] }>(`/clinic/appointments?patientId=${id}&limit=50`, { toast: false }).catch(
+          ? { items: [] as Appointment[] }
+          : api<{ items: Appointment[] }>(`/clinic/appointments?patientId=${id}&limit=50`, { toast: false }).catch(
               () => none,
             ),
         isDoctor
@@ -270,49 +304,101 @@ export function PatientDetailPage() {
     void load();
   }, [id]);
 
-  const visitsByDate = useMemo(() => {
-    const groups = new Map<
-      string,
-      {
-        date: string;
-        sessions: Map<
-          string,
-          {
-            sessionId: string;
-            doctorName: string;
-            doctorSpecialization: string | null;
-            startAt: string;
-            endAt: string;
-            encounters: EncounterRow[];
-          }
-        >;
-      }
-    >();
+  const filteredAppointments = useMemo(() => {
+    if (visitStatusFilter === 'ALL') return appointments;
+    return appointments.filter((appt) => {
+      const display = appointmentDisplayStatus(appt);
+      if (visitStatusFilter === 'COMPLETED') return display === 'COMPLETED';
+      if (visitStatusFilter === 'CONFIRMED') return appt.status === 'CONFIRMED' && display !== 'COMPLETED';
+      return appt.status === visitStatusFilter;
+    });
+  }, [appointments, visitStatusFilter]);
 
-    for (const encounter of clinical?.encounters ?? []) {
-      const dateKey = String(encounter.session_date).slice(0, 10);
-      if (!groups.has(dateKey)) {
-        groups.set(dateKey, { date: dateKey, sessions: new Map() });
-      }
-      const day = groups.get(dateKey)!;
-      if (!day.sessions.has(encounter.session_id)) {
-        day.sessions.set(encounter.session_id, {
-          sessionId: encounter.session_id,
-          doctorName: encounter.doctor_name,
-          doctorSpecialization: encounter.doctor_specialization,
-          startAt: encounter.session_start_at,
-          endAt: encounter.session_end_at,
-          encounters: [],
-        });
-      }
-      day.sessions.get(encounter.session_id)!.encounters.push(encounter);
-    }
-
-    return [...groups.values()].map((day) => ({
-      date: day.date,
-      sessions: [...day.sessions.values()],
-    }));
+  const medicalStats = useMemo(() => {
+    const encounters = clinical?.encounters ?? [];
+    const prescriptions = encounters.filter((e) => Boolean(e.prescription)).length;
+    const withNotes = encounters.filter(
+      (e) =>
+        Boolean(
+          e.chief_complaint?.trim() ||
+            e.history_present_illness?.trim() ||
+            e.examination_findings?.trim() ||
+            e.assessment?.trim() ||
+            e.treatment_plan?.trim() ||
+            e.follow_up_instructions?.trim(),
+        ),
+    ).length;
+    const doctors = Array.from(new Set(encounters.map((e) => e.doctor_name).filter(Boolean)));
+    return {
+      totalVisits: encounters.length,
+      prescriptions,
+      withNotes,
+      doctors,
+    };
   }, [clinical?.encounters]);
+
+  const filteredEncounters = useMemo(() => {
+    const encounters = clinical?.encounters ?? [];
+    const q = medSearch.trim().toLowerCase();
+    const now = Date.now();
+    const cutoffMs =
+      medTimeFilter === '30D'
+        ? now - 30 * 24 * 60 * 60 * 1000
+        : medTimeFilter === '6M'
+          ? now - 183 * 24 * 60 * 60 * 1000
+          : 0;
+
+    return encounters.filter((e) => {
+      if (medDoctorFilter !== 'ALL' && e.doctor_name !== medDoctorFilter) return false;
+      if (cutoffMs > 0) {
+        const dt = new Date(e.session_start_at || e.created_at).getTime();
+        if (!Number.isNaN(dt) && dt < cutoffMs) return false;
+      }
+      if (!q) return true;
+      const queueLabel = `queue ${e.queue_display || String(e.queue_number).padStart(3, '0')}`;
+      return (
+        queueLabel.toLowerCase().includes(q) ||
+        e.booking_reference.toLowerCase().includes(q) ||
+        e.doctor_name.toLowerCase().includes(q) ||
+        (e.chief_complaint ?? '').toLowerCase().includes(q) ||
+        (e.assessment ?? '').toLowerCase().includes(q) ||
+        (e.treatment_plan ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [clinical?.encounters, medSearch, medTimeFilter, medDoctorFilter]);
+
+  const MED_PAGE_SIZE = 5;
+  const medTotalPages = Math.max(1, Math.ceil(filteredEncounters.length / MED_PAGE_SIZE));
+  const safeMedPage = Math.min(medPage, medTotalPages);
+  const pagedEncounters = useMemo(() => {
+    const start = (safeMedPage - 1) * MED_PAGE_SIZE;
+    return filteredEncounters.slice(start, start + MED_PAGE_SIZE);
+  }, [filteredEncounters, safeMedPage]);
+
+  const pagedEncountersByDate = useMemo(() => {
+    const groups = new Map<string, EncounterRow[]>();
+    for (const encounter of pagedEncounters) {
+      const dateKey = String(encounter.session_date).slice(0, 10);
+      const list = groups.get(dateKey) ?? [];
+      list.push(encounter);
+      groups.set(dateKey, list);
+    }
+    return [...groups.entries()].map(([date, encounters]) => ({ date, encounters }));
+  }, [pagedEncounters]);
+
+  const selectedEncounter = useMemo(() => {
+    if (filteredEncounters.length === 0) return null;
+    return (
+      filteredEncounters.find((e) => e.id === selectedEncounterId) ??
+      pagedEncounters[0] ??
+      filteredEncounters[0] ??
+      null
+    );
+  }, [filteredEncounters, pagedEncounters, selectedEncounterId]);
+
+  useEffect(() => {
+    setMedPage(1);
+  }, [medSearch, medTimeFilter, medDoctorFilter]);
 
   if (error) return <p className="text-sm text-destructive">{error}</p>;
   if (!patient) return <p className="text-sm text-muted-foreground">Loading patient record…</p>;
@@ -328,9 +414,12 @@ export function PatientDetailPage() {
       setPatient(updated);
       setShowDeactivate(false);
       setReason('');
+      notify.success('Patient record deactivated');
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Deactivate failed');
+      const message = err instanceof ApiError ? err.message : 'Deactivate failed';
+      setError(message);
+      notify.error(message);
     } finally {
       setBusy(false);
     }
@@ -344,9 +433,12 @@ export function PatientDetailPage() {
         json: {},
       });
       setPatient(updated);
+      notify.success('Patient record reactivated');
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Reactivate failed');
+      const message = err instanceof ApiError ? err.message : 'Reactivate failed';
+      setError(message);
+      notify.error(message);
     } finally {
       setBusy(false);
     }
@@ -355,112 +447,113 @@ export function PatientDetailPage() {
   return (
     <div className="space-y-6">
       {/* Header bar */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <span className="font-mono text-xs tracking-wider text-muted-foreground uppercase">{patient.patientNumber}</span>
-            <Badge tone={statusTone(patient.status)}>{patient.status}</Badge>
+            <Badge tone="suspended" className="rounded-full font-mono text-[11px] font-semibold">
+              {patient.patientNumber}
+            </Badge>
+            <Badge tone={statusTone(patient.status)} className="gap-1.5 rounded-full">
+              <span
+                className={
+                  patient.status === 'ACTIVE'
+                    ? 'size-1.5 rounded-full bg-success'
+                    : 'size-1.5 rounded-full bg-current opacity-70'
+                }
+              />
+              {patient.status}
+            </Badge>
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground mt-1">
-            {patient.preferredName || patient.fullName}
-          </h1>
-          {patient.preferredName ? (
-            <p className="text-sm text-muted-foreground">Official: {patient.fullName}</p>
-          ) : null}
+          <div className="mt-2.5 flex items-center gap-3.5">
+            <PatientAvatar
+              patientId={patient.id}
+              displayName={patient.preferredName || patient.fullName}
+              status={patient.status}
+              size="xl"
+            />
+            <div>
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                {patient.preferredName || patient.fullName}
+              </h1>
+              {patient.preferredName ? (
+                <p className="text-sm text-muted-foreground">Official: {patient.fullName}</p>
+              ) : null}
+            </div>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           {/* Doctors review history only; patient management stays with front desk and managers. */}
           {!isDoctor && patient.status === 'ACTIVE' ? (
-            <Link to={`/appointments/new?patientId=${patient.id}`}>
-              <Button type="button" size="sm">
-                <Plus className="size-3.5 mr-1" /> Book Appointment
-              </Button>
-            </Link>
+            <Button type="button" size="sm" onClick={() => setShowBookAppointment(true)}>
+              <Plus className="mr-1.5 size-3.5" /> Book Appointment
+            </Button>
           ) : null}
           {!isDoctor ? (
-            <Link to={`/patients/${patient.id}/edit`}>
-              <Button type="button" size="sm" variant="secondary">
-                Edit Patient
-              </Button>
-            </Link>
+            <Button type="button" size="sm" variant="outline" onClick={() => setShowEditPatient(true)}>
+              <Pencil className="mr-1.5 size-3.5" /> Edit Patient
+            </Button>
           ) : null}
           {isDoctor ? null : patient.status === 'ACTIVE' ? (
             <Button
               type="button"
               size="sm"
               variant="outline"
+              className="border-destructive/30 text-destructive hover:bg-destructive/5 hover:text-destructive"
               disabled={busy}
               onClick={() => setShowDeactivate(true)}
             >
-              Deactivate
+              <Ban className="mr-1.5 size-3.5" /> Deactivate
             </Button>
           ) : (
             <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setConfirmReactivate(true)}>
               Reactivate
             </Button>
           )}
-          <BackButton
-            to={isDoctor ? '/doctor/worklist' : '/patients'}
-            label={isDoctor ? 'Back to worklist' : 'Back to directory'}
-            className="ml-0"
-          />
         </div>
       </div>
-
-      {showDeactivate ? (
-        <Card className="border-destructive/40 bg-destructive/5">
-          <CardHeader>
-            <CardTitle className="text-base text-destructive">Confirm deactivation</CardTitle>
-            <CardDescription>
-              The patient record and number will be preserved. Please provide a reason for the audit trail.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div>
-              <Label htmlFor="reason">Reason</Label>
-              <Input
-                id="reason"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder="e.g. Duplicate entry / patient moved away"
-              />
-            </div>
-            <div className="flex gap-2">
-              <Button type="button" variant="destructive" disabled={busy || reason.trim().length < 3} onClick={() => void onDeactivate()}>
-                Confirm deactivate
-              </Button>
-              <Button type="button" variant="outline" onClick={() => setShowDeactivate(false)}>
-                Cancel
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      ) : null}
 
       {/* Registry Tabs */}
       <Tabs defaultValue="overview" className="space-y-4">
         <TabsList className="flex flex-wrap h-auto gap-1 p-1 bg-muted/60">
-          <TabsTrigger value="overview" className="gap-1.5 text-xs sm:text-sm">
+          <TabsTrigger
+            value="overview"
+            className="gap-1.5 text-xs sm:text-sm data-[state=active]:border-primary/35 data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none"
+          >
             <User className="size-3.5" /> Overview
           </TabsTrigger>
           {/* Doctors see clinical information only; visits, billing, SMS and audit stay with clinic staff. */}
           {!isDoctor ? (
-            <TabsTrigger value="visits" className="gap-1.5 text-xs sm:text-sm">
+            <TabsTrigger
+              value="visits"
+              className="gap-1.5 text-xs sm:text-sm data-[state=active]:border-primary/35 data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none"
+            >
               <Calendar className="size-3.5" /> Visits ({appointments.length})
             </TabsTrigger>
           ) : null}
-          <TabsTrigger value="medical" className="gap-1.5 text-xs sm:text-sm">
+          <TabsTrigger
+            value="medical"
+            className="gap-1.5 text-xs sm:text-sm data-[state=active]:border-primary/35 data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none"
+          >
             <Stethoscope className="size-3.5" /> Medical History
           </TabsTrigger>
           {!isDoctor ? (
             <>
-              <TabsTrigger value="billing" className="gap-1.5 text-xs sm:text-sm">
+              <TabsTrigger
+                value="billing"
+                className="gap-1.5 text-xs sm:text-sm data-[state=active]:border-primary/35 data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none"
+              >
                 <Receipt className="size-3.5" /> Invoices ({invoices.length})
               </TabsTrigger>
-              <TabsTrigger value="sms" className="gap-1.5 text-xs sm:text-sm">
+              <TabsTrigger
+                value="sms"
+                className="gap-1.5 text-xs sm:text-sm data-[state=active]:border-primary/35 data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none"
+              >
                 <MessageSquare className="size-3.5" /> SMS Logs ({sms.length})
               </TabsTrigger>
-              <TabsTrigger value="audit" className="gap-1.5 text-xs sm:text-sm">
+              <TabsTrigger
+                value="audit"
+                className="gap-1.5 text-xs sm:text-sm data-[state=active]:border-primary/35 data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none"
+              >
                 <Shield className="size-3.5" /> Audit Trail
               </TabsTrigger>
             </>
@@ -469,11 +562,11 @@ export function PatientDetailPage() {
 
         {/* TAB 1: OVERVIEW */}
         <TabsContent value="overview" className="space-y-4">
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-            <Card>
-              <CardHeader className="pb-3">
-                <div className="flex items-center gap-2">
-                  <div className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+            <Card className="flex h-full flex-col">
+              <CardHeader className="pb-2">
+                <div className="flex items-center gap-3">
+                  <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <User className="size-4" />
                   </div>
                   <div>
@@ -482,120 +575,172 @@ export function PatientDetailPage() {
                   </div>
                 </div>
               </CardHeader>
-              <CardContent>
-                <dl>
-                  <DetailRow label="Full name" value={patient.fullName} />
-                  <DetailRow label="Preferred name" value={patient.preferredName ?? '—'} />
-                  <DetailRow label="Age / DOB" value={displayPatientAge(patient)} />
-                  <DetailRow label="Sex" value={patient.sex ?? '—'} />
+              <CardContent className="flex flex-1 flex-col">
+                <dl className="flex flex-1 flex-col justify-between py-1">
+                  <DetailRow label="Full name" value={patient.fullName} icon={<User className="size-4" />} />
                   <DetailRow
-                    label="Address"
-                    value={
-                      patient.address ? (
-                        <span className="inline-flex items-start gap-1.5">
-                          <MapPin className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-                          {patient.address}
-                        </span>
-                      ) : (
-                        '—'
-                      )
-                    }
+                    label="Preferred name"
+                    value={patient.preferredName ?? '—'}
+                    icon={<IdCard className="size-4" />}
                   />
+                  <DetailRow label="Age / DOB" value={displayPatientAge(patient)} icon={<Calendar className="size-4" />} />
+                  <DetailRow label="Sex" value={patient.sex ?? '—'} icon={<Users className="size-4" />} />
+                  <DetailRow label="Address" value={patient.address ?? '—'} icon={<MapPin className="size-4" />} />
                 </dl>
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader className="pb-3">
-                <div className="flex items-center gap-2">
-                  <div className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                    <Phone className="size-4" />
-                  </div>
-                  <div>
-                    <CardTitle className="text-base">Contact information</CardTitle>
-                    <CardDescription>Phones and guardians used for booking and SMS.</CardDescription>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {patient.contacts.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-border bg-muted/30 px-3 py-4 text-sm text-muted-foreground">
-                    No phone on file.
-                    {patient.contactExceptionReason
-                      ? ` Exception: ${patient.contactExceptionReason}`
-                      : ''}
-                  </div>
-                ) : (
-                  patient.contacts.map((c) => (
-                    <div
-                      key={c.id}
-                      className="rounded-xl border border-border bg-muted/20 px-3 py-3"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <Badge tone={c.isPrimary ? 'active' : 'default'}>{c.contactType}</Badge>
-                          {c.isPrimary ? (
-                            <span className="text-[11px] font-medium uppercase tracking-wide text-primary">
-                              Primary
-                            </span>
-                          ) : null}
-                        </div>
-                        <span className="font-mono text-sm font-semibold text-foreground">
-                          {c.displayValue}
-                        </span>
-                      </div>
-                      {c.contactPersonName || c.relationship ? (
-                        <p className="mt-2 text-xs text-muted-foreground">
-                          {c.contactPersonName ?? 'Contact person'}
-                          {c.relationship ? ` · ${c.relationship}` : ''}
-                        </p>
-                      ) : null}
+            <div className="space-y-4">
+              <Card>
+                <CardHeader className="pb-2">
+                  <div className="flex items-center gap-3">
+                    <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                      <Phone className="size-4" />
                     </div>
-                  ))
-                )}
-              </CardContent>
-            </Card>
+                    <div>
+                      <CardTitle className="text-base">Contact information</CardTitle>
+                      <CardDescription>Phones and guardians used for booking and SMS.</CardDescription>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-2.5">
+                  {patient.contacts.length === 0 ? (
+                    <div className="rounded-lg border border-dashed border-border bg-muted/30 px-3 py-3 text-sm text-muted-foreground">
+                      No phone on file.
+                      {patient.contactExceptionReason
+                        ? ` Exception: ${patient.contactExceptionReason}`
+                        : ''}
+                    </div>
+                  ) : (
+                    patient.contacts.map((c) => (
+                      <div
+                        key={c.id}
+                        className="rounded-xl border border-border bg-muted/20 px-3.5 py-2.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Badge tone={c.isPrimary ? 'active' : 'default'} className="gap-1">
+                              <Phone className="size-3" />
+                              {c.contactType}
+                            </Badge>
+                            {c.isPrimary ? (
+                              <Badge tone="default" className="rounded-md">
+                                Primary
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <span className="font-mono text-sm font-semibold text-foreground">
+                            {c.displayValue}
+                          </span>
+                        </div>
+                        {c.contactPersonName || c.relationship ? (
+                          <p className="mt-1.5 text-xs text-muted-foreground">
+                            {c.contactPersonName ?? 'Contact person'}
+                            {c.relationship ? ` · ${c.relationship}` : ''}
+                          </p>
+                        ) : null}
+                      </div>
+                    ))
+                  )}
+                </CardContent>
+              </Card>
+
+              {!isDoctor ? (
+                <Card>
+                  <CardHeader className="pb-2">
+                    <div className="flex items-center gap-3">
+                      <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                        <FileText className="size-4" />
+                      </div>
+                      <div>
+                        <CardTitle className="text-base">Administrative details</CardTitle>
+                        <CardDescription>System and record management information.</CardDescription>
+                      </div>
+                    </div>
+                  </CardHeader>
+                  <CardContent>
+                    <dl className="grid gap-y-2 sm:grid-cols-2 sm:divide-x sm:divide-border">
+                      <div className="flex items-center gap-2.5 sm:pr-4">
+                        <Calendar className="size-4 shrink-0 text-muted-foreground" />
+                        <div className="min-w-0">
+                          <dt className="text-xs text-muted-foreground">Registered on</dt>
+                          <dd className="text-sm font-medium text-foreground">
+                            {formatRegisteredDate(patient.createdAt)}
+                          </dd>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2.5 sm:pl-4">
+                        <Clock className="size-4 shrink-0 text-muted-foreground" />
+                        <div className="min-w-0">
+                          <dt className="text-xs text-muted-foreground">Last updated</dt>
+                          <dd className="text-sm font-medium text-foreground">
+                            {formatRegisteredDate(patient.updatedAt)}
+                          </dd>
+                        </div>
+                      </div>
+                    </dl>
+                    {patient.deactivationReason ? (
+                      <div className="mt-2.5 border-t border-border pt-2.5">
+                        <DetailRow
+                          label="Deactivation"
+                          icon={<Ban className="size-4 text-destructive" />}
+                          value={<span className="text-destructive">{patient.deactivationReason}</span>}
+                        />
+                      </div>
+                    ) : null}
+                  </CardContent>
+                </Card>
+              ) : null}
+            </div>
           </div>
 
           {!isDoctor ? (
-            <>
-              <Card>
-                <CardHeader className="pb-3">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <div className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                        <Users className="size-4" />
-                      </div>
-                      <div>
-                        <CardTitle className="text-base">Related patients</CardTitle>
-                        <CardDescription>
-                          Other patient records linked by the same phone number or guardian contact.
-                        </CardDescription>
-                      </div>
+            <Card>
+              <CardHeader className="pb-2">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                      <Users className="size-4" />
                     </div>
-                    <Badge tone={related.length > 0 ? 'pending' : 'default'}>
-                      {related.length} linked
-                    </Badge>
+                    <div>
+                      <CardTitle className="text-base">Related patients</CardTitle>
+                      <CardDescription>
+                        Other patient records linked by the same phone number or guardian contact.
+                      </CardDescription>
+                    </div>
                   </div>
-                </CardHeader>
-                <CardContent>
-                  {related.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-border bg-muted/20 px-4 py-6 text-center">
-                      <Link2 className="mx-auto size-5 text-muted-foreground" />
-                      <p className="mt-2 text-sm font-medium text-foreground">No shared-contact relationships</p>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        When another patient uses the same mobile or guardian number, they will appear here.
-                      </p>
+                  <Badge tone={related.length > 0 ? 'pending' : 'default'} className="gap-1.5 rounded-full">
+                    <Link2 className="size-3" />
+                    {related.length} linked
+                  </Badge>
+                </div>
+              </CardHeader>
+              <CardContent>
+                {related.length === 0 ? (
+                  <div className="flex items-center gap-3 rounded-xl border border-dashed border-border bg-muted/20 px-4 py-3">
+                    <Link2 className="size-4 shrink-0 text-muted-foreground" />
+                    <div className="text-xs">
+                      <span className="font-medium text-foreground">No shared-contact relationships</span>
+                      <span className="text-muted-foreground">
+                        {' '}— When another patient uses the same mobile or guardian number, they will appear here.
+                      </span>
                     </div>
-                  ) : (
-                    <div className="grid gap-3 md:grid-cols-2">
-                      {related.map((item) => (
-                        <Link
-                          key={`${item.id}-${item.sharedContact.normalizedValue}`}
-                          to={`/patients/${item.id}`}
-                          className="rounded-xl border border-border bg-card p-4 transition-colors hover:border-primary/40 hover:bg-muted/30"
-                        >
-                          <div className="flex items-start justify-between gap-2">
+                  </div>
+                ) : (
+                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                    {related.map((item) => (
+                      <Link
+                        key={`${item.id}-${item.sharedContact.normalizedValue}`}
+                        to={`/patients/${item.id}`}
+                        className="rounded-xl border border-border bg-card p-3.5 transition-colors hover:border-primary/40 hover:bg-muted/30"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <PatientAvatar
+                              patientId={item.id}
+                              displayName={item.preferredName || item.fullName}
+                              size="default"
+                            />
                             <div className="min-w-0">
                               <p className="truncate font-semibold text-foreground">
                                 {item.preferredName || item.fullName}
@@ -604,72 +749,70 @@ export function PatientDetailPage() {
                                 {item.patientNumber}
                               </p>
                             </div>
-                            <Badge tone={statusTone(item.status)}>{item.status}</Badge>
                           </div>
-                          <div className="mt-3 space-y-1.5 text-xs">
-                            <p className="font-medium text-primary">{item.relationshipLabel}</p>
-                            <p className="text-muted-foreground">
-                              Shared {item.sharedContact.contactType.toLowerCase()}:{' '}
-                              <span className="font-mono text-foreground">
-                                {item.sharedContact.displayValue}
-                              </span>
-                            </p>
-                            {item.contactPersonName ? (
-                              <p className="text-muted-foreground">Contact person: {item.contactPersonName}</p>
-                            ) : null}
-                            <p className="text-muted-foreground">
-                              Age:{' '}
-                              {displayPatientAge({
-                                dateOfBirth: item.dateOfBirth,
-                                approximateAgeYears: item.approximateAgeYears,
-                                ageRecordedOn: null,
-                              })}
-                            </p>
-                          </div>
-                        </Link>
-                      ))}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-base">Administrative details</CardTitle>
-                  <CardDescription>Registry timestamps and record status.</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <dl className="grid gap-x-6 sm:grid-cols-2">
-                    <DetailRow label="Registered on" value={formatRegisteredDate(patient.createdAt)} />
-                    <DetailRow label="Last updated" value={formatRegisteredDate(patient.updatedAt)} />
-                    {patient.deactivationReason ? (
-                      <div className="sm:col-span-2">
-                        <DetailRow
-                          label="Deactivation"
-                          value={<span className="text-destructive">{patient.deactivationReason}</span>}
-                        />
-                      </div>
-                    ) : null}
-                  </dl>
-                </CardContent>
-              </Card>
-            </>
+                          <Badge tone={statusTone(item.status)}>{item.status}</Badge>
+                        </div>
+                        <div className="mt-2.5 space-y-1 text-xs">
+                          <p className="font-medium text-primary">{item.relationshipLabel}</p>
+                          <p className="text-muted-foreground">
+                            Shared {item.sharedContact.contactType.toLowerCase()}:{' '}
+                            <span className="font-mono text-foreground">
+                              {item.sharedContact.displayValue}
+                            </span>
+                          </p>
+                          {item.contactPersonName ? (
+                            <p className="text-muted-foreground">Contact person: {item.contactPersonName}</p>
+                          ) : null}
+                          <p className="text-muted-foreground">
+                            Age:{' '}
+                            {displayPatientAge({
+                              dateOfBirth: item.dateOfBirth,
+                              approximateAgeYears: item.approximateAgeYears,
+                              ageRecordedOn: null,
+                            })}
+                          </p>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           ) : null}
         </TabsContent>
 
         {/* TAB 2: VISITS & APPOINTMENTS */}
         <TabsContent value="visits">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <CardHeader className="flex flex-col gap-3 pb-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <CardTitle className="text-base">Appointment & Visit History</CardTitle>
                 <CardDescription>All clinical sessions and queue tokens for this patient.</CardDescription>
               </div>
-              <Link to={`/appointments/new?patientId=${patient.id}`}>
-                <Button size="sm">
-                  <Plus className="size-3.5 mr-1" /> New Appointment
-                </Button>
-              </Link>
+              <div className="flex flex-wrap gap-1 rounded-lg bg-muted/60 p-1">
+                {(
+                  [
+                    { key: 'ALL', label: 'All' },
+                    { key: 'CONFIRMED', label: 'Upcoming' },
+                    { key: 'COMPLETED', label: 'Completed' },
+                    { key: 'CANCELLED', label: 'Cancelled' },
+                    { key: 'RESCHEDULED', label: 'Rescheduled' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setVisitStatusFilter(opt.key)}
+                    className={
+                      visitStatusFilter === opt.key
+                        ? 'rounded-md bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs'
+                        : 'rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
+                    }
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </CardHeader>
             <CardContent className="px-0">
               <Table>
@@ -683,28 +826,43 @@ export function PatientDetailPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {appointments.length === 0 ? (
+                  {filteredAppointments.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
-                        No appointments recorded for this patient yet.
+                        {appointments.length === 0
+                          ? 'No appointments recorded for this patient yet.'
+                          : 'No appointments match the selected filter.'}
                       </TableCell>
                     </TableRow>
                   ) : (
-                    appointments.map((appt) => (
+                    filteredAppointments.map((appt) => (
                       <TableRow key={appt.id}>
                         <TableCell className="font-semibold text-foreground">
                           {appt.queueDisplay || String(appt.queueNumber).padStart(3, '0')}
                         </TableCell>
-                        <TableCell className="font-mono text-xs">{appt.bookingReference}</TableCell>
-                        <TableCell>{appt.sessionDate} {appt.sessionStartAt ? `(${appt.sessionStartAt})` : ''}</TableCell>
+                        <TableCell className="font-mono text-xs">
+                          <Link to={`/appointments/${appt.id}`} className="text-primary hover:underline">
+                            {appt.bookingReference}
+                          </Link>
+                        </TableCell>
                         <TableCell>
-                          <span className="font-medium">{appt.doctorName}</span>
-                          {appt.doctorSpecialization ? (
-                            <span className="text-xs text-muted-foreground block">{appt.doctorSpecialization}</span>
+                          <span className="block font-medium text-foreground">
+                            {appt.localDate ? formatSessionDate(appt.localDate) : '—'}
+                          </span>
+                          {appt.startAt ? (
+                            <span className="block text-xs text-muted-foreground">
+                              {formatSessionTime(appt.startAt)}
+                              {appt.endAt ? ` – ${formatSessionTime(appt.endAt)}` : ''}
+                            </span>
                           ) : null}
                         </TableCell>
                         <TableCell>
-                          <Badge tone={statusTone(appt.status)}>{appt.status}</Badge>
+                          <span className="font-medium text-foreground">{appt.doctorDisplayName || '—'}</span>
+                        </TableCell>
+                        <TableCell>
+                          <Badge tone={appointmentDisplayStatusTone(appt)}>
+                            {appointmentDisplayStatus(appt)}
+                          </Badge>
                         </TableCell>
                       </TableRow>
                     ))
@@ -717,295 +875,556 @@ export function PatientDetailPage() {
 
         {/* TAB 3: MEDICAL HISTORY */}
         <TabsContent value="medical" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Allergy Status</CardTitle>
-            </CardHeader>
-            <CardContent className="text-sm">
-              <p className="font-medium">
-                Status:{' '}
-                <Badge tone={clinical?.allergies.status === 'NO_KNOWN_ALLERGIES' ? 'active' : 'pending'}>
-                  {clinical?.allergies.status ?? 'UNKNOWN'}
-                </Badge>
-              </p>
-              {clinical?.allergies.items && clinical.allergies.items.length > 0 ? (
-                <div className="mt-3 space-y-1">
+          {clinical?.allergies.items && clinical.allergies.items.length > 0 ? (
+            <Card className="border-amber-200 bg-amber-50/50 dark:border-amber-500/30 dark:bg-amber-500/5">
+              <CardContent className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                    <ShieldAlert className="size-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold text-foreground">Recorded Allergies</h3>
+                    <p className="text-xs text-muted-foreground">Known drug or food allergies for this patient.</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
                   {clinical.allergies.items.map((item, idx) => (
                     <div
                       key={idx}
-                      className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+                      className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
                     >
                       <strong>{item.substance}</strong>: {item.reaction ?? 'Reaction unspecified'}
                     </div>
                   ))}
                 </div>
-              ) : (
-                <p className="mt-2 text-xs text-muted-foreground">
-                  No known specific drug or food allergies recorded.
-                </p>
-              )}
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
+          ) : null}
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Visit medical history</CardTitle>
-              <CardDescription>
-                Consultations grouped by date, appointment session, and attending doctor. Expand a visit to review the clinical note.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {visitsByDate.length === 0 ? (
-                <p className="py-6 text-center text-sm text-muted-foreground">
-                  No consultations recorded for this patient yet.
-                </p>
-              ) : (
-                visitsByDate.map((day) => (
-                  <div key={day.date} className="space-y-3">
-                    <div className="flex items-center gap-2">
-                      <Calendar className="size-4 text-primary" />
-                      <h3 className="text-sm font-semibold text-foreground">{formatSessionDate(day.date)}</h3>
+          {/* 4 Summary Stat Cards */}
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <Card className="bg-sky-500/[0.03]">
+              <CardContent className="flex items-center gap-3.5 py-4">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                  <Calendar className="size-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-medium text-muted-foreground">Clinical Consultations</p>
+                  <div className="flex items-baseline gap-1.5">
+                    <p className="text-xl font-bold text-foreground">{medicalStats.totalVisits}</p>
+                    {!isDoctor && appointments.length > medicalStats.totalVisits ? (
                       <span className="text-xs text-muted-foreground">
-                        {day.sessions.reduce((count, session) => count + session.encounters.length, 0)} visit
-                        {day.sessions.reduce((count, session) => count + session.encounters.length, 0) === 1 ? '' : 's'}
+                        of {appointments.length} visits
                       </span>
-                    </div>
+                    ) : null}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="bg-emerald-500/[0.03]">
+              <CardContent className="flex items-center gap-3.5 py-4">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-300">
+                  <Pill className="size-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-medium text-muted-foreground">Prescriptions</p>
+                  <p className="text-xl font-bold text-foreground">{medicalStats.prescriptions}</p>
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="bg-violet-500/[0.03]">
+              <CardContent className="flex items-center gap-3.5 py-4">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-violet-500/10 text-violet-600 dark:text-violet-300">
+                  <FileText className="size-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-medium text-muted-foreground">With Clinical Notes</p>
+                  <p className="text-xl font-bold text-foreground">{medicalStats.withNotes}</p>
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="bg-amber-500/[0.04]">
+              <CardContent className="flex items-center gap-3.5 py-4">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                  <ShieldAlert className="size-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-medium text-muted-foreground">Allergies</p>
+                  <p className="text-base font-bold text-amber-700 dark:text-amber-300">
+                    {clinical?.allergies.items && clinical.allergies.items.length > 0
+                      ? `${clinical.allergies.items.length} Recorded`
+                      : clinical?.allergies.status === 'NO_KNOWN_ALLERGIES'
+                        ? 'None Known'
+                        : 'Unknown'}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
 
-                    {day.sessions.map((session) => (
-                      <div key={session.sessionId} className="overflow-hidden rounded-xl border border-border bg-card">
-                        <div className="border-b border-border bg-muted/40 px-4 py-3">
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div>
-                              <p className="font-medium text-foreground">{session.doctorName}</p>
-                              <p className="text-xs text-muted-foreground">
-                                {session.doctorSpecialization ? `${session.doctorSpecialization} · ` : ''}
-                                Session {formatSessionTime(session.startAt)} – {formatSessionTime(session.endAt)}
-                              </p>
-                            </div>
-                            <Badge tone="default">Appointment session</Badge>
-                          </div>
+          {/* Master-Detail Visit History */}
+          <div className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[360px_minmax(0,1fr)]">
+            {/* Left Sidebar: Visit History List */}
+            <Card className="flex flex-col">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Visit History</CardTitle>
+                <CardDescription>All consultation records for this patient.</CardDescription>
+                <div className="mt-2 space-y-2">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+                    <Input
+                      value={medSearch}
+                      onChange={(e) => setMedSearch(e.target.value)}
+                      placeholder="Search by queue #, notes, or ref..."
+                      className="pl-8 text-xs sm:text-sm"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      aria-label="Filter by time"
+                      value={medTimeFilter}
+                      onChange={(e) => setMedTimeFilter(e.target.value as 'ALL' | '30D' | '6M')}
+                      className="h-9 rounded-md border border-input bg-background px-2.5 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring"
+                    >
+                      <option value="ALL">All Time</option>
+                      <option value="30D">Last 30 Days</option>
+                      <option value="6M">Last 6 Months</option>
+                    </select>
+                    <select
+                      aria-label="Filter by doctor"
+                      value={medDoctorFilter}
+                      onChange={(e) => setMedDoctorFilter(e.target.value)}
+                      className="h-9 rounded-md border border-input bg-background px-2.5 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring"
+                    >
+                      <option value="ALL">All Doctors</option>
+                      {medicalStats.doctors.map((doc) => (
+                        <option key={doc} value={doc}>
+                          {doc}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="flex flex-1 flex-col justify-between space-y-4">
+                {pagedEncountersByDate.length === 0 ? (
+                  <p className="py-8 text-center text-sm text-muted-foreground">
+                    {clinical?.encounters?.length
+                      ? 'No consultations match your filters.'
+                      : 'No consultations recorded for this patient yet.'}
+                  </p>
+                ) : (
+                  <div className="space-y-4">
+                    {pagedEncountersByDate.map((day) => (
+                      <div key={day.date} className="space-y-2">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                          <Calendar className="size-3.5 text-primary" />
+                          <span>{formatSessionDate(day.date)}</span>
                         </div>
-
-                        <div className="divide-y divide-border">
-                          {session.encounters.map((encounter, index) => (
-                            <Collapsible key={encounter.id} defaultOpen={day.date === visitsByDate[0]?.date && index === 0}>
-                              <CollapsibleTrigger className="group flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted/30">
-                                <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+                        <div className="space-y-2">
+                          {day.encounters.map((enc) => {
+                            const isSelected = selectedEncounter?.id === enc.id;
+                            return (
+                              <button
+                                key={enc.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedEncounterId(enc.id);
+                                  setMedDetailTab('details');
+                                }}
+                                className={
+                                  isSelected
+                                    ? 'flex w-full items-center gap-3 rounded-xl border border-primary/40 bg-primary/8 px-3 py-2.5 text-left transition-colors'
+                                    : 'flex w-full items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 text-left transition-colors hover:bg-muted/40'
+                                }
+                              >
+                                <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                                  <Calendar className="size-4" />
+                                </div>
                                 <div className="min-w-0 flex-1">
-                                  <div className="flex flex-wrap items-center gap-2">
+                                  <div className="flex flex-wrap items-center gap-1.5">
                                     <span className="text-sm font-semibold text-foreground">
-                                      Queue {encounter.queue_display || String(encounter.queue_number).padStart(3, '0')}
+                                      Queue {enc.queue_display || String(enc.queue_number).padStart(3, '0')}
                                     </span>
-                                    <Badge tone={statusTone(encounter.status)}>{encounter.status}</Badge>
-                                    {encounter.prescription ? (
-                                      <Badge tone={encounter.prescription.status === 'SIGNED' ? 'active' : 'pending'}>
-                                        Rx {encounter.prescription.status}
+                                    <Badge tone={statusTone(enc.status)}>{enc.status}</Badge>
+                                    {enc.prescription ? (
+                                      <Badge tone={enc.prescription.status === 'SIGNED' ? 'active' : 'pending'}>
+                                        Rx {enc.prescription.status}
                                       </Badge>
                                     ) : null}
                                   </div>
                                   <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                                    {encounter.booking_reference}
-                                    {encounter.chief_complaint ? ` · ${encounter.chief_complaint}` : ' · No chief complaint recorded'}
+                                    {enc.doctor_name}
+                                    {enc.doctor_specialization ? ` · ${enc.doctor_specialization}` : ''}
+                                    {enc.session_start_at
+                                      ? ` · ${formatSessionTime(enc.session_start_at)} – ${formatSessionTime(enc.session_end_at)}`
+                                      : ''}
                                   </p>
                                 </div>
-                                <span className="shrink-0 text-xs text-muted-foreground">
-                                  {encounter.signed_at
-                                    ? new Date(encounter.signed_at).toLocaleString()
-                                    : new Date(encounter.created_at).toLocaleString()}
-                                </span>
-                              </CollapsibleTrigger>
-
-                              <CollapsibleContent>
-                                <div className="space-y-3 border-t border-border bg-muted/10 px-4 py-4">
-                                  <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                                    <span className="rounded-md border border-border bg-background px-2 py-1">
-                                      Doctor: {encounter.doctor_name}
-                                    </span>
-                                    <span className="rounded-md border border-border bg-background px-2 py-1">
-                                      Date: {formatSessionDate(String(encounter.session_date).slice(0, 10))}
-                                    </span>
-                                    <span className="rounded-md border border-border bg-background px-2 py-1">
-                                      Appointment: {encounter.appointment_status}
-                                    </span>
-                                  </div>
-
-                                  {encounter.latest_vitals ? (
-                                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                                      <div className="rounded-lg border border-border bg-background px-3 py-2 text-center">
-                                        <p className="text-[11px] uppercase tracking-wide text-muted-foreground">BP</p>
-                                        <p className="text-sm font-semibold">
-                                          {encounter.latest_vitals.systolic_mmhg ?? '—'}/
-                                          {encounter.latest_vitals.diastolic_mmhg ?? '—'}
-                                        </p>
-                                      </div>
-                                      <div className="rounded-lg border border-border bg-background px-3 py-2 text-center">
-                                        <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Pulse</p>
-                                        <p className="text-sm font-semibold">{encounter.latest_vitals.pulse_bpm ?? '—'}</p>
-                                      </div>
-                                      <div className="rounded-lg border border-border bg-background px-3 py-2 text-center">
-                                        <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Temp</p>
-                                        <p className="text-sm font-semibold">{encounter.latest_vitals.temperature_c ?? '—'}</p>
-                                      </div>
-                                      <div className="rounded-lg border border-border bg-background px-3 py-2 text-center">
-                                        <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Recorded</p>
-                                        <p className="text-xs font-medium">
-                                          {new Date(encounter.latest_vitals.recorded_at).toLocaleTimeString([], {
-                                            hour: '2-digit',
-                                            minute: '2-digit',
-                                          })}
-                                        </p>
-                                      </div>
-                                    </div>
-                                  ) : null}
-
-                                  {(encounter.chief_complaint ||
-                                    encounter.history_present_illness ||
-                                    encounter.examination_findings ||
-                                    encounter.assessment ||
-                                    encounter.treatment_plan ||
-                                    encounter.follow_up_instructions) ? (
-                                    <div className="space-y-2">
-                                      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                        Clinical Notes &amp; Consultation Narrative
-                                      </p>
-                                      <div className="grid gap-3 md:grid-cols-2">
-                                        {noteField('Chief complaint', encounter.chief_complaint)}
-                                        {noteField('History of present illness', encounter.history_present_illness)}
-                                        {noteField('Examination findings', encounter.examination_findings)}
-                                        {noteField('Assessment / diagnosis', encounter.assessment)}
-                                        {noteField('Treatment plan', encounter.treatment_plan)}
-                                        {noteField('Follow-up', encounter.follow_up_instructions)}
-                                      </div>
-                                    </div>
-                                  ) : (
-                                    <p className="text-sm text-muted-foreground">No clinical notes were recorded for this visit.</p>
-                                  )}
-
-                                  {encounter.addenda && encounter.addenda.length > 0 ? (
-                                    <div className="space-y-2 rounded-lg border border-border bg-background px-3 py-2.5">
-                                      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                        Clinical Addenda
-                                      </p>
-                                      <div className="divide-y divide-border">
-                                        {encounter.addenda.map((ad) => (
-                                          <div key={ad.id} className="py-2 first:pt-0 last:pb-0">
-                                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                                              <span className="font-medium text-foreground">{ad.reason}</span>
-                                              <span>{new Date(ad.created_at).toLocaleString()}</span>
-                                            </div>
-                                            <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">{ad.body}</p>
-                                          </div>
-                                        ))}
-                                      </div>
-                                    </div>
-                                  ) : null}
-
-                                  {encounter.prescription?.status === 'SIGNED' && encounter.prescription.items?.length ? (
-                                    <div className="rounded-lg border border-border bg-background px-3 py-2">
-                                      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                                        Prescription
-                                      </p>
-                                      <div className="mt-1.5 divide-y divide-border">
-                                        {encounter.prescription.items.map((item, itemIndex) => (
-                                          <div
-                                            key={`${item.medicine_name}-${itemIndex}`}
-                                            className="grid gap-1 py-1.5 text-sm sm:grid-cols-4"
-                                          >
-                                            <p className="font-medium text-foreground">{item.medicine_name}</p>
-                                            <p className="text-muted-foreground">{item.dose}</p>
-                                            <p className="text-muted-foreground">{item.frequency}</p>
-                                            <p className="text-muted-foreground">{item.instructions || '—'}</p>
-                                          </div>
-                                        ))}
-                                      </div>
-                                      {encounter.prescription.clinical_instructions ? (
-                                        <p className="mt-1.5 whitespace-pre-wrap text-sm text-muted-foreground">
-                                          <span className="font-medium text-foreground">Additional notes:</span>{' '}
-                                          {encounter.prescription.clinical_instructions}
-                                        </p>
-                                      ) : null}
-                                    </div>
-                                  ) : null}
-
-                                  <div className="flex flex-wrap gap-2 pt-1">
-                                    {user?.role === 'clinic_doctor' &&
-                                    (encounter.status === 'SIGNED' || encounter.status === 'DRAFT') ? (
-                                      <Button asChild size="sm" variant="outline">
-                                        <Link to={`/consultations/${encounter.id}`}>
-                                          <FileText className="mr-1.5 size-3.5" />
-                                          Open consultation
-                                        </Link>
-                                      </Button>
-                                    ) : null}
-                                    {encounter.prescription?.status === 'SIGNED' ? (
-                                      <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="secondary"
-                                        onClick={() =>
-                                          void openProtectedDocument(
-                                            `/clinic/prescriptions/${encounter.prescription!.id}/print`,
-                                            { autoPrint: true },
-                                          ).catch((err) => {
-                                            const message =
-                                              err instanceof ApiError
-                                                ? err.message
-                                                : err instanceof Error
-                                                  ? err.message
-                                                  : 'Unable to open prescription';
-                                            setError(message);
-                                            notify.error(message);
-                                          })
-                                        }
-                                      >
-                                        Print prescription PDF
-                                      </Button>
-                                    ) : null}
-                                  </div>
-                                </div>
-                              </CollapsibleContent>
-                            </Collapsible>
-                          ))}
+                                <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
                     ))}
                   </div>
-                ))
-              )}
+                )}
 
-              {clinical?.history && clinical.history.length > 0 ? (
-                <div className="space-y-2 border-t border-border pt-4">
-                  <h3 className="text-sm font-semibold text-foreground">Background medical notes</h3>
-                  {clinical.history.map((item) => (
-                    <div key={item.id} className="rounded-lg border border-border px-3 py-2 text-sm">
-                      <div className="flex items-center justify-between gap-2">
-                        <Badge tone="default">{item.category}</Badge>
-                        <span className="text-xs text-muted-foreground">
-                          {new Date(item.created_at).toLocaleDateString()}
-                        </span>
+                {medTotalPages > 1 ? (
+                  <div className="flex items-center justify-center gap-1 border-t border-border pt-3">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="size-8 p-0"
+                      disabled={safeMedPage <= 1}
+                      onClick={() => setMedPage((p) => Math.max(1, p - 1))}
+                    >
+                      <ChevronLeft className="size-4" />
+                    </Button>
+                    {Array.from({ length: medTotalPages }, (_, i) => i + 1).map((pageNum) => (
+                      <Button
+                        key={pageNum}
+                        type="button"
+                        size="sm"
+                        variant={safeMedPage === pageNum ? 'default' : 'outline'}
+                        className="size-8 p-0 text-xs"
+                        onClick={() => setMedPage(pageNum)}
+                      >
+                        {pageNum}
+                      </Button>
+                    ))}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="size-8 p-0"
+                      disabled={safeMedPage >= medTotalPages}
+                      onClick={() => setMedPage((p) => Math.min(medTotalPages, p + 1))}
+                    >
+                      <ChevronRight className="size-4" />
+                    </Button>
+                  </div>
+                ) : null}
+              </CardContent>
+            </Card>
+
+            {/* Right Panel: Selected Encounter Details */}
+            <Card>
+              {!selectedEncounter ? (
+                <CardContent className="flex min-h-[340px] flex-col items-center justify-center py-12 text-center">
+                  <Stethoscope className="size-8 text-muted-foreground/60" />
+                  <p className="mt-3 text-sm font-medium text-foreground">No consultation selected</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Select a visit from the left panel to review vitals, clinical notes, and prescriptions.
+                  </p>
+                </CardContent>
+              ) : (
+                <>
+                  <CardHeader className="space-y-3 pb-0">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                          <Calendar className="size-5" />
+                        </div>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <CardTitle className="text-base">
+                              Queue{' '}
+                              {selectedEncounter.queue_display ||
+                                String(selectedEncounter.queue_number).padStart(3, '0')}
+                            </CardTitle>
+                            <Badge tone={statusTone(selectedEncounter.status)}>
+                              {selectedEncounter.status}
+                            </Badge>
+                            {selectedEncounter.prescription ? (
+                              <Badge
+                                tone={selectedEncounter.prescription.status === 'SIGNED' ? 'active' : 'pending'}
+                              >
+                                Rx {selectedEncounter.prescription.status}
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <CardDescription className="mt-0.5">
+                            {selectedEncounter.booking_reference} ·{' '}
+                            {selectedEncounter.chief_complaint || 'No chief complaint recorded'}
+                          </CardDescription>
+                        </div>
                       </div>
-                      <p className="mt-1 text-foreground">{item.summary}</p>
+                      <span className="text-xs text-muted-foreground">
+                        {selectedEncounter.signed_at
+                          ? new Date(selectedEncounter.signed_at).toLocaleString()
+                          : new Date(selectedEncounter.created_at).toLocaleString()}
+                      </span>
                     </div>
-                  ))}
-                </div>
-              ) : null}
-            </CardContent>
-          </Card>
+
+                    <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                      <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/30 px-2.5 py-1">
+                        <User className="size-3.5" /> Doctor: {selectedEncounter.doctor_name}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/30 px-2.5 py-1">
+                        <Clock className="size-3.5" /> Session:{' '}
+                        {selectedEncounter.doctor_specialization
+                          ? `${selectedEncounter.doctor_specialization} `
+                          : ''}
+                        ({formatSessionTime(selectedEncounter.session_start_at)} –{' '}
+                        {formatSessionTime(selectedEncounter.session_end_at)})
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/30 px-2.5 py-1">
+                        <Calendar className="size-3.5" /> Appointment: {selectedEncounter.appointment_status}
+                      </span>
+                    </div>
+
+                    {/* Sub-tabs */}
+                    <div className="flex flex-wrap gap-1 border-b border-border pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setMedDetailTab('details')}
+                        className={
+                          medDetailTab === 'details'
+                            ? 'border-b-2 border-primary px-3 py-2 text-xs font-semibold text-primary sm:text-sm'
+                            : 'px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground sm:text-sm'
+                        }
+                      >
+                        Consultation Details
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMedDetailTab('addenda')}
+                        className={
+                          medDetailTab === 'addenda'
+                            ? 'border-b-2 border-primary px-3 py-2 text-xs font-semibold text-primary sm:text-sm'
+                            : 'px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground sm:text-sm'
+                        }
+                      >
+                        Follow-up Notes ({selectedEncounter.addenda?.length ?? 0})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMedDetailTab('background')}
+                        className={
+                          medDetailTab === 'background'
+                            ? 'border-b-2 border-primary px-3 py-2 text-xs font-semibold text-primary sm:text-sm'
+                            : 'px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground sm:text-sm'
+                        }
+                      >
+                        Background Notes ({clinical?.history?.length ?? 0})
+                      </button>
+                    </div>
+                  </CardHeader>
+
+                  <CardContent className="space-y-4 pt-4">
+                    {medDetailTab === 'details' ? (
+                      <>
+                        {selectedEncounter.latest_vitals ? (
+                          <div className="space-y-2">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                              <HeartPulse className="size-4 text-primary" />
+                              <span>Latest Vitals</span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                              <div className="rounded-xl border border-sky-200/70 bg-sky-50/70 px-3 py-2.5 dark:border-sky-500/20 dark:bg-sky-500/10">
+                                <p className="flex items-center gap-1 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                                  <HeartPulse className="size-3.5" /> BP
+                                </p>
+                                <p className="mt-1 text-base font-bold text-foreground">
+                                  {selectedEncounter.latest_vitals.systolic_mmhg ?? '—'}/
+                                  {selectedEncounter.latest_vitals.diastolic_mmhg ?? '—'}
+                                </p>
+                                <p className="text-[10px] text-muted-foreground">mmHg</p>
+                              </div>
+                              <div className="rounded-xl border border-rose-200/70 bg-rose-50/70 px-3 py-2.5 dark:border-rose-500/20 dark:bg-rose-500/10">
+                                <p className="flex items-center gap-1 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                                  <Heart className="size-3.5" /> Pulse
+                                </p>
+                                <p className="mt-1 text-base font-bold text-foreground">
+                                  {selectedEncounter.latest_vitals.pulse_bpm ?? '—'}
+                                </p>
+                                <p className="text-[10px] text-muted-foreground">bpm</p>
+                              </div>
+                              <div className="rounded-xl border border-indigo-200/70 bg-indigo-50/70 px-3 py-2.5 dark:border-indigo-500/20 dark:bg-indigo-500/10">
+                                <p className="flex items-center gap-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
+                                  <Thermometer className="size-3.5" /> Temp
+                                </p>
+                                <p className="mt-1 text-base font-bold text-foreground">
+                                  {selectedEncounter.latest_vitals.temperature_c ?? '—'}
+                                </p>
+                                <p className="text-[10px] text-muted-foreground">°C</p>
+                              </div>
+                              <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/70 px-3 py-2.5 dark:border-emerald-500/20 dark:bg-emerald-500/10">
+                                <p className="flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                                  <Clock className="size-3.5" /> Recorded
+                                </p>
+                                <p className="mt-1 text-xs font-semibold text-foreground">
+                                  {new Date(selectedEncounter.latest_vitals.recorded_at).toLocaleString([], {
+                                    month: 'short',
+                                    day: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {(selectedEncounter.chief_complaint ||
+                          selectedEncounter.history_present_illness ||
+                          selectedEncounter.examination_findings ||
+                          selectedEncounter.assessment ||
+                          selectedEncounter.treatment_plan ||
+                          selectedEncounter.follow_up_instructions) ? (
+                          <div className="space-y-2">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                              <FileText className="size-4 text-primary" />
+                              <span>Clinical Notes &amp; Consultation Narrative</span>
+                            </div>
+                            <div className="grid gap-2.5 md:grid-cols-2">
+                              {noteField('Chief complaint', selectedEncounter.chief_complaint)}
+                              {noteField('History of present illness', selectedEncounter.history_present_illness)}
+                              {noteField('Examination findings', selectedEncounter.examination_findings)}
+                              {noteField('Assessment / diagnosis', selectedEncounter.assessment)}
+                              {noteField('Treatment plan', selectedEncounter.treatment_plan)}
+                              {noteField('Follow-up', selectedEncounter.follow_up_instructions)}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="rounded-lg border border-dashed border-border px-4 py-5 text-center text-sm text-muted-foreground">
+                            No clinical notes were recorded for this visit.
+                          </div>
+                        )}
+
+                        {selectedEncounter.prescription?.status === 'SIGNED' &&
+                        selectedEncounter.prescription.items?.length ? (
+                          <div className="rounded-xl border border-border bg-card p-3.5">
+                            <div className="flex items-center justify-between gap-2 pb-2">
+                              <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                                <Pill className="size-4 text-primary" />
+                                <span>Prescription</span>
+                              </div>
+                              <Badge tone="active">Signed</Badge>
+                            </div>
+                            <div className="divide-y divide-border">
+                              <div className="grid grid-cols-4 gap-2 py-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                                <span>Medicine</span>
+                                <span>Dose</span>
+                                <span>Frequency</span>
+                                <span>Instructions</span>
+                              </div>
+                              {selectedEncounter.prescription.items.map((item, itemIndex) => (
+                                <div
+                                  key={`${item.medicine_name}-${itemIndex}`}
+                                  className="grid grid-cols-4 gap-2 py-2 text-xs sm:text-sm"
+                                >
+                                  <p className="font-medium text-foreground">{item.medicine_name}</p>
+                                  <p className="text-muted-foreground">{item.dose}</p>
+                                  <p className="text-muted-foreground">{item.frequency}</p>
+                                  <p className="text-muted-foreground">{item.instructions || '—'}</p>
+                                </div>
+                              ))}
+                            </div>
+                            {selectedEncounter.prescription.clinical_instructions ? (
+                              <p className="mt-2 rounded-lg bg-muted/40 px-3 py-2 whitespace-pre-wrap text-xs text-muted-foreground sm:text-sm">
+                                <span className="font-medium text-foreground">Additional notes:</span>{' '}
+                                {selectedEncounter.prescription.clinical_instructions}
+                              </p>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </>
+                    ) : null}
+
+                    {medDetailTab === 'addenda' ? (
+                      selectedEncounter.addenda && selectedEncounter.addenda.length > 0 ? (
+                        <div className="divide-y divide-border rounded-xl border border-border px-3.5 py-2">
+                          {selectedEncounter.addenda.map((ad) => (
+                            <div key={ad.id} className="py-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                                <span className="font-semibold text-foreground">{ad.reason}</span>
+                                <span>{new Date(ad.created_at).toLocaleString()}</span>
+                              </div>
+                              <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">{ad.body}</p>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+                          No follow-up notes recorded for this visit.
+                        </div>
+                      )
+                    ) : null}
+
+                    {medDetailTab === 'background' ? (
+                      clinical?.history && clinical.history.length > 0 ? (
+                        <div className="space-y-2.5">
+                          {clinical.history.map((item) => (
+                            <div key={item.id} className="rounded-xl border border-border px-3.5 py-2.5 text-sm">
+                              <div className="flex items-center justify-between gap-2">
+                                <Badge tone="default">{item.category}</Badge>
+                                <span className="text-xs text-muted-foreground">
+                                  {new Date(item.created_at).toLocaleDateString()}
+                                </span>
+                              </div>
+                              <p className="mt-1.5 text-foreground">{item.summary}</p>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+                          No background medical notes recorded for this patient.
+                        </div>
+                      )
+                    ) : null}
+
+                    <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
+                      {user?.role === 'clinic_doctor' &&
+                      (selectedEncounter.status === 'SIGNED' || selectedEncounter.status === 'DRAFT') ? (
+                        <Button asChild size="sm" variant="outline">
+                          <Link to={`/consultations/${selectedEncounter.id}`}>
+                            <Eye className="mr-1.5 size-3.5" />
+                            Open consultation
+                          </Link>
+                        </Button>
+                      ) : null}
+                      {selectedEncounter.prescription?.status === 'SIGNED' ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() =>
+                            void openProtectedDocument(
+                              `/clinic/prescriptions/${selectedEncounter.prescription!.id}/print`,
+                              { autoPrint: true },
+                            ).catch((err) => {
+                              const message =
+                                err instanceof ApiError
+                                  ? err.message
+                                  : err instanceof Error
+                                    ? err.message
+                                    : 'Unable to open prescription';
+                              setError(message);
+                              notify.error(message);
+                            })
+                          }
+                        >
+                          <Printer className="mr-1.5 size-3.5" />
+                          Print prescription PDF
+                        </Button>
+                      ) : null}
+                    </div>
+                  </CardContent>
+                </>
+              )}
+            </Card>
+          </div>
         </TabsContent>
 
         {/* TAB 4: BILLING & INVOICES */}
         <TabsContent value="billing">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between pb-3">
-              <div>
-                <CardTitle className="text-base">Invoices & Settlement Registry</CardTitle>
-                <CardDescription>Past invoices, payments received, and outstanding balances.</CardDescription>
-              </div>
-              <Link to="/billing/invoices?create=1">
-                <Button size="sm">
-                  <Plus className="size-3.5 mr-1" /> New Invoice
-                </Button>
-              </Link>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Invoices &amp; Settlement Registry</CardTitle>
+              <CardDescription>Past invoices, payments received, and outstanding balances.</CardDescription>
             </CardHeader>
             <CardContent className="px-0">
               <Table>
@@ -1128,6 +1547,56 @@ export function PatientDetailPage() {
           </Card>
         </TabsContent>
       </Tabs>
+      <Dialog
+        open={showDeactivate}
+        onOpenChange={(open) => {
+          if (!busy) {
+            setShowDeactivate(open);
+            if (!open) setReason('');
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-destructive">Deactivate patient?</DialogTitle>
+            <DialogDescription>
+              Record ({patient.patientNumber}) will be preserved. Enter a reason.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            <Label htmlFor="deactivate-reason">Reason</Label>
+            <Input
+              id="deactivate-reason"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="e.g. Duplicate entry / patient moved away"
+              disabled={busy}
+            />
+          </div>
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                setShowDeactivate(false);
+                setReason('');
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={busy || reason.trim().length < 3}
+              onClick={() => void onDeactivate()}
+            >
+              {busy ? 'Deactivating…' : 'Confirm deactivate'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <ConfirmActionDialog
         open={confirmReactivate}
         onOpenChange={setConfirmReactivate}
@@ -1139,6 +1608,20 @@ export function PatientDetailPage() {
           await onReactivate();
           setConfirmReactivate(false);
         }}
+      />
+
+      <AppointmentBookingDialog
+        open={showBookAppointment}
+        onOpenChange={setShowBookAppointment}
+        defaults={{ patientId: patient.id }}
+        onBooked={() => void load()}
+      />
+
+      <PatientFormDialog
+        open={showEditPatient}
+        onOpenChange={setShowEditPatient}
+        patientId={patient.id}
+        onSaved={() => void load()}
       />
     </div>
   );

@@ -76,6 +76,7 @@ export function DoctorsSummaryCards({ refreshKey }: { refreshKey: number }) {
     {
       icon: Users,
       iconBg: 'bg-primary/10 text-primary',
+      cardClass: 'border-primary/25 bg-linear-to-br from-primary/10 via-card to-card',
       label: 'Total doctors',
       value: summary?.totalDoctors,
       hint: 'Registered doctors',
@@ -83,6 +84,7 @@ export function DoctorsSummaryCards({ refreshKey }: { refreshKey: number }) {
     {
       icon: Stethoscope,
       iconBg: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+      cardClass: 'border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card',
       label: 'Available today',
       value: summary?.doctors,
       hint: 'Doctors with sessions today',
@@ -90,6 +92,7 @@ export function DoctorsSummaryCards({ refreshKey }: { refreshKey: number }) {
     {
       icon: CalendarDays,
       iconBg: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+      cardClass: 'border-sky-500/25 bg-linear-to-br from-sky-500/10 via-card to-card',
       label: "Today's sessions",
       value: summary?.sessions,
       hint: 'Excludes cancelled sessions',
@@ -97,6 +100,7 @@ export function DoctorsSummaryCards({ refreshKey }: { refreshKey: number }) {
     {
       icon: CalendarCheck2,
       iconBg: 'bg-violet-500/10 text-violet-600 dark:text-violet-400',
+      cardClass: 'border-violet-500/25 bg-linear-to-br from-violet-500/10 via-card to-card',
       label: 'Appointments',
       value: summary?.appointments,
       hint: "Booked across today's sessions",
@@ -105,8 +109,8 @@ export function DoctorsSummaryCards({ refreshKey }: { refreshKey: number }) {
 
   return (
     <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
-      {cards.map(({ icon: Icon, iconBg, label, value, hint }) => (
-        <Card key={label} className="shadow-none">
+      {cards.map(({ icon: Icon, iconBg, cardClass, label, value, hint }) => (
+        <Card key={label} className={`shadow-none ${cardClass}`}>
           <CardContent className="flex items-center gap-2.5 p-3 sm:gap-3.5 sm:p-4">
             <div className={`flex size-8 shrink-0 items-center justify-center rounded-lg sm:size-10 sm:rounded-xl ${iconBg}`}>
               <Icon className="size-4 sm:size-5" />

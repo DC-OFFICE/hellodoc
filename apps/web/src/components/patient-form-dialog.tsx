@@ -693,7 +693,7 @@ export function PatientFormDialog({
             </h3>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="primaryPhone">Primary Phone</Label>
+                <Label htmlFor="primaryPhone">Primary Phone *</Label>
                 <Input
                   id="primaryPhone"
                   type="tel"

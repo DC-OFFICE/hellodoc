@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Plus, Trash2 } from 'lucide-react';
-import { BackButton } from '@/components/action-buttons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -356,9 +355,6 @@ export function ConsultationPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <BackButton to="/doctor/worklist" label="Back to worklist" />
-      </div>
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">

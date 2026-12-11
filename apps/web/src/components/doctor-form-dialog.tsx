@@ -37,13 +37,24 @@ import {
 import { notify } from '@/lib/notify';
 import type { Doctor } from '@/lib/clinic-types';
 
+const DOCTOR_NAME_REGEX = /^(?=.*\p{L})[\p{L}\s.'’-]+$/u;
+
 const schema = z.object({
   fullName: z
     .string()
     .trim()
     .min(2, 'Full name must be at least 2 characters')
-    .max(120, 'Full name must be 120 characters or fewer'),
-  displayName: z.string().trim().max(120, 'Display name must be 120 characters or fewer').optional(),
+    .max(120, 'Full name must be 120 characters or fewer')
+    .regex(DOCTOR_NAME_REGEX, 'Full name cannot contain numbers or special characters'),
+  displayName: z
+    .string()
+    .trim()
+    .max(120, 'Display name must be 120 characters or fewer')
+    .refine(
+      (v) => v === '' || DOCTOR_NAME_REGEX.test(v),
+      'Display name cannot contain numbers or special characters',
+    )
+    .optional(),
   specializationId: z.string().uuid('Select a specialization'),
   qualificationId: z.string().uuid('Select a qualification'),
   contactNumber: z

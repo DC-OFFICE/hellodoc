@@ -36,15 +36,15 @@ export function PatientVolumeChart({ data }: PatientVolumeChartProps) {
         </div>
         <div className="flex items-center gap-3 text-xs">
           <div className="flex items-center gap-1.5">
-            <span className="size-2.5 rounded-xs bg-teal-500" />
+            <span className="size-2.5 rounded-xs bg-[#1D4ED8]" />
             <span className="text-muted-foreground">Booked</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="size-2.5 rounded-xs bg-emerald-500" />
+            <span className="size-2.5 rounded-xs bg-[#0EA5E9]" />
             <span className="text-muted-foreground">Completed</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="size-2.5 rounded-xs bg-rose-400" />
+            <span className="size-2.5 rounded-xs bg-[#94A3B8]" />
             <span className="text-muted-foreground">Cancelled</span>
           </div>
         </div>
@@ -62,9 +62,9 @@ export function PatientVolumeChart({ data }: PatientVolumeChartProps) {
             >
               <div className="font-semibold">{data[hoveredIdx].date}</div>
               <div className="text-[11px] text-muted-foreground">
-                Booked: <strong className="text-teal-600 dark:text-teal-400">{data[hoveredIdx].booked}</strong> · Done:{' '}
-                <strong className="text-emerald-600 dark:text-emerald-400">{data[hoveredIdx].completed}</strong> · Cancelled:{' '}
-                <strong className="text-rose-500">{data[hoveredIdx].cancelled}</strong>
+                Booked: <strong className="text-[#1D4ED8] dark:text-blue-400">{data[hoveredIdx].booked}</strong> · Done:{' '}
+                <strong className="text-[#0EA5E9]">{data[hoveredIdx].completed}</strong> · Cancelled:{' '}
+                <strong className="text-[#94A3B8]">{data[hoveredIdx].cancelled}</strong>
               </div>
             </div>
           ) : null}
@@ -126,7 +126,7 @@ export function PatientVolumeChart({ data }: PatientVolumeChartProps) {
                       width={barWidth}
                       height={Math.max(bookedH, 2)}
                       rx="3"
-                      className="fill-teal-500 transition-all duration-300"
+                      className="fill-[#1D4ED8] transition-all duration-300"
                     />
 
                     {/* Completed bar */}
@@ -136,7 +136,7 @@ export function PatientVolumeChart({ data }: PatientVolumeChartProps) {
                       width={barWidth}
                       height={Math.max(completedH, 2)}
                       rx="3"
-                      className="fill-emerald-500 transition-all duration-300"
+                      className="fill-[#0EA5E9] transition-all duration-300"
                     />
 
                     {/* Cancelled bar */}
@@ -146,7 +146,7 @@ export function PatientVolumeChart({ data }: PatientVolumeChartProps) {
                       width={barWidth}
                       height={Math.max(cancelledH, 2)}
                       rx="3"
-                      className="fill-rose-400 transition-all duration-300"
+                      className="fill-[#94A3B8] transition-all duration-300"
                     />
                   </g>
                 );

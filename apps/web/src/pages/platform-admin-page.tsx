@@ -127,10 +127,34 @@ export function PlatformAdminPage() {
   }, [reload]);
 
   const stats = [
-    { label: 'Registered clinics', value: totals.total, icon: Building2 },
-    { label: 'Pending registrations', value: totals.pending, icon: Clock3 },
-    { label: 'Active clinics', value: totals.active, icon: CheckCircle2 },
-    { label: 'Suspended clinics', value: totals.suspended, icon: Ban },
+    {
+      label: 'Registered clinics',
+      value: totals.total,
+      icon: Building2,
+      iconClass: 'bg-primary/10 text-primary',
+      cardClass: 'border-primary/25 bg-linear-to-br from-primary/10 via-card to-card',
+    },
+    {
+      label: 'Pending registrations',
+      value: totals.pending,
+      icon: Clock3,
+      iconClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+      cardClass: 'border-amber-500/25 bg-linear-to-br from-amber-500/10 via-card to-card',
+    },
+    {
+      label: 'Active clinics',
+      value: totals.active,
+      icon: CheckCircle2,
+      iconClass: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+      cardClass: 'border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card',
+    },
+    {
+      label: 'Suspended clinics',
+      value: totals.suspended,
+      icon: Ban,
+      iconClass: 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
+      cardClass: 'border-rose-500/25 bg-linear-to-br from-rose-500/10 via-card to-card',
+    },
   ] as const;
 
   return (
@@ -144,9 +168,9 @@ export function PlatformAdminPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((item) => (
-          <Card key={item.label}>
+          <Card key={item.label} className={item.cardClass}>
             <CardHeader className="pb-3">
-              <div className="mb-3 flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <div className={`mb-3 flex size-9 items-center justify-center rounded-lg ${item.iconClass}`}>
                 <item.icon className="size-4" />
               </div>
               <CardDescription>{item.label}</CardDescription>

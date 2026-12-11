@@ -20,12 +20,14 @@ import {
   UserRound,
   XCircle,
 } from 'lucide-react';
-import { BackButton, TableActionButton } from '@/components/action-buttons';
+import { TableActionButton } from '@/components/action-buttons';
 import { ConfirmActionDialog } from '@/components/confirm-action-dialog';
+import { DoctorAvatar } from '@/components/doctor-avatar';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { DoctorFormDialog } from '@/components/doctor-form-dialog';
 import { DoctorUpcomingSessionsCard } from '@/components/doctor-upcoming-sessions-card';
 import { ScheduleTemplateBulkUpdateDialog } from '@/components/schedule-template-bulk-update-dialog';
 import { ScheduleTemplateDeactivateDialog } from '@/components/schedule-template-deactivate-dialog';
@@ -42,14 +44,7 @@ import {
 import { api, ApiError } from '@/lib/api';
 import type { Doctor, ScheduleTemplate } from '@/lib/clinic-types';
 import { WEEKDAYS } from '@/lib/clinic-types';
-
-function getDoctorInitials(name: string): string {
-  const cleaned = name.replace(/^(dr\.?|prof\.?)\s+/i, '').trim();
-  const parts = cleaned.split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'DR';
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  return `${parts[0]![0] ?? ''}${parts[1]![0] ?? ''}`.toUpperCase();
-}
+import { notify } from '@/lib/notify';
 
 function timeToMinutes(hhmm: string): number {
   const [h, m] = hhmm.split(':').map(Number);
@@ -93,7 +88,6 @@ export function DoctorDetailPage() {
   const [templates, setTemplates] = useState<ScheduleTemplate[]>([]);
   const [sessionsRefreshKey, setSessionsRefreshKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [scheduleMsg, setScheduleMsg] = useState<string | null>(null);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
   const [selectedDays, setSelectedDays] = useState<number[]>([1, 3, 5]);
   const [startTime, setStartTime] = useState('17:00');
@@ -107,9 +101,12 @@ export function DoctorDetailPage() {
   const [bulkUpdatingTemplate, setBulkUpdatingTemplate] = useState<ScheduleTemplate | null>(null);
   const [activatingTemplate, setActivatingTemplate] = useState<ScheduleTemplate | null>(null);
   const [activatingBusy, setActivatingBusy] = useState(false);
+  const [extendingTemplate, setExtendingTemplate] = useState<ScheduleTemplate | null>(null);
+  const [extendingBusy, setExtendingBusy] = useState(false);
   const [confirmSigningAction, setConfirmSigningAction] = useState<'VERIFIED' | 'SUSPENDED' | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
 
   const load = async () => {
     if (!id) return;
@@ -156,16 +153,15 @@ export function DoctorDetailPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <BackButton to="/doctors" label="Back to doctors" />
-      </div>
-
       {/* Doctor Profile Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3.5 sm:items-center">
-          <div className="flex size-14 shrink-0 items-center justify-center rounded-full bg-primary/12 text-lg font-bold text-primary sm:size-16 sm:text-xl">
-            {getDoctorInitials(doctor.displayName)}
-          </div>
+          <DoctorAvatar
+            doctorId={doctor.id}
+            displayName={doctor.displayName}
+            status={doctor.status}
+            size="xl"
+          />
           <div className="min-w-0">
             <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
               {doctor.displayName}
@@ -232,12 +228,16 @@ export function DoctorDetailPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Link to={`/doctors?edit=${doctor.id}`}>
-            <Button type="button" variant="secondary" size="sm" className="h-9 cursor-pointer gap-1.5">
-              <Pencil className="size-3.5" />
-              Edit Profile
-            </Button>
-          </Link>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="h-9 cursor-pointer gap-1.5"
+            onClick={() => setEditOpen(true)}
+          >
+            <Pencil className="size-3.5" />
+            Edit Profile
+          </Button>
           <Link to={`/sessions?create=1&doctorId=${doctor.id}`}>
             <Button type="button" size="sm" className="h-9 cursor-pointer gap-1.5">
               <Plus className="size-4" />
@@ -295,9 +295,6 @@ export function DoctorDetailPage() {
             <CalendarDays className="size-4 text-primary" />
             <h2 className="text-base font-semibold text-foreground">Manage weekly schedule</h2>
           </div>
-          <p className="text-xs text-muted-foreground sm:text-sm">
-            Save weekdays and generate consultation sessions for the period you choose.
-          </p>
         </CardHeader>
         <CardContent className="space-y-5">
           <div className="flex flex-wrap gap-2">
@@ -398,7 +395,6 @@ export function DoctorDetailPage() {
                 className="w-full cursor-pointer gap-1.5"
                 disabled={saving || selectedDays.length === 0 || doctor.status !== 'ACTIVE'}
                 onClick={async () => {
-                  setScheduleMsg(null);
                   const validationError = horizonValid
                     ? validateSchedule(startTime, endTime, capacity, duration)
                     : 'Generation period must be a whole number of days between 1 and 365';
@@ -426,9 +422,9 @@ export function DoctorDetailPage() {
                         horizonDays,
                       },
                     });
-                    setScheduleMsg(
+                    notify.success(
                       `Saved ${result.templates.length} template(s). Generated ${result.materialize?.created ?? 0} sessions` +
-                        ` (${result.materialize?.skippedExisting ?? 0} existing, ${result.materialize?.skippedConflicts ?? 0} conflicts).`,
+                      ` (${result.materialize?.skippedExisting ?? 0} existing, ${result.materialize?.skippedConflicts ?? 0} conflicts).`,
                     );
                     await load();
                   } catch (err) {
@@ -449,7 +445,6 @@ export function DoctorDetailPage() {
           </div>
 
           {scheduleError ? <p className="text-sm text-destructive">{scheduleError}</p> : null}
-          {scheduleMsg ? <p className="text-sm text-primary">{scheduleMsg}</p> : null}
 
           {templates.length > 0 ? (
             <div className="space-y-3 border-t border-border/70 pt-4">
@@ -470,7 +465,7 @@ export function DoctorDetailPage() {
                       Capacity
                     </TableHead>
                     <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                      Duration
+                      Per Patient
                     </TableHead>
                     <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                       Status
@@ -509,32 +504,9 @@ export function DoctorDetailPage() {
                           <div className="flex items-center justify-end gap-1.5">
                             <TableActionButton
                               label="Extend upcoming sessions"
-                              onClick={async () => {
+                              onClick={() => {
                                 setScheduleError(null);
-                                try {
-                                  const result = await api<{
-                                    created: number;
-                                    skippedConflicts: number;
-                                    generatedThrough: string | null;
-                                  }>(`/clinic/schedule-templates/${t.id}/materialize`, {
-                                    method: 'POST',
-                                    json: { horizonDays: 90 },
-                                  });
-                                  const through = result.generatedThrough
-                                    ? ` Sessions now run until ${result.generatedThrough}.`
-                                    : '';
-                                  const conflicts = result.skippedConflicts
-                                    ? ` ${result.skippedConflicts} date(s) skipped because they overlap existing sessions.`
-                                    : '';
-                                  setScheduleMsg(
-                                    result.created > 0
-                                      ? `Extended sessions: created ${result.created} new session(s).${through}${conflicts}`
-                                      : `No new sessions created. Sessions are already generated as far ahead as allowed (up to 365 days).${through}${conflicts}`,
-                                  );
-                                  await load();
-                                } catch (err) {
-                                  setScheduleError(err instanceof ApiError ? err.message : 'Failed to extend sessions');
-                                }
+                                setExtendingTemplate(t);
                               }}
                             >
                               <CalendarPlus className="size-3.5" />
@@ -604,11 +576,11 @@ export function DoctorDetailPage() {
             json: { capacity: newCapacity, expectedDurationMinutes: newDuration },
           });
           const skipped = result.skipped ?? [];
-          setScheduleMsg(
+          notify.success(
             `Updated ${result.updatedSessions} upcoming session(s) to capacity ${newCapacity} and ${newDuration} min.` +
-              (skipped.length
-                ? ` ${skipped.length} session(s) were left unchanged: ${skipped.map((x) => `${x.date} (${x.reason})`).join('; ')}.`
-                : ''),
+            (skipped.length
+              ? ` ${skipped.length} session(s) were left unchanged: ${skipped.map((x) => `${x.date} (${x.reason})`).join('; ')}.`
+              : ''),
           );
           await load();
         }}
@@ -634,11 +606,11 @@ export function DoctorDetailPage() {
             json: { reason },
           });
           const kept = result.keptSessionsWithBookings ?? [];
-          setScheduleMsg(
+          notify.success(
             `Template deactivated. Cancelled ${result.cancelledSessions ?? 0} upcoming session(s).` +
-              (kept.length
-                ? ` ${kept.length} session(s) with existing bookings were kept (${kept.join(', ')}). Review them in Sessions.`
-                : ''),
+            (kept.length
+              ? ` ${kept.length} session(s) with existing bookings were kept (${kept.join(', ')}). Review them in Sessions.`
+              : ''),
           );
           await load();
         }}
@@ -691,11 +663,11 @@ export function DoctorDetailPage() {
               method: 'POST',
               json: {},
             });
-            setScheduleMsg(
+            notify.success(
               `Template activated. Generated ${result.materialize?.created ?? 0} session(s)` +
-                (result.materialize?.skippedConflicts
-                  ? ` (${result.materialize.skippedConflicts} skipped because they overlap existing sessions).`
-                  : '.'),
+              (result.materialize?.skippedConflicts
+                ? ` (${result.materialize.skippedConflicts} skipped because they overlap existing sessions).`
+                : '.'),
             );
             setActivatingTemplate(null);
             await load();
@@ -705,6 +677,58 @@ export function DoctorDetailPage() {
             setActivatingBusy(false);
           }
         }}
+      />
+      <ConfirmActionDialog
+        open={extendingTemplate !== null}
+        onOpenChange={(open) => {
+          if (!open && !extendingBusy) setExtendingTemplate(null);
+        }}
+        title="Extend upcoming sessions?"
+        description={
+          extendingTemplate
+            ? `Generate upcoming sessions for ${WEEKDAYS.find((d) => d.value === extendingTemplate.weekday)?.label ?? ''} (${extendingTemplate.localStartTime}–${extendingTemplate.localEndTime}) for the next 90 days.`
+            : 'Generate upcoming sessions for this schedule.'
+        }
+        confirmLabel="Extend sessions"
+        busy={extendingBusy}
+        onConfirm={async () => {
+          if (!extendingTemplate) return;
+          setExtendingBusy(true);
+          setScheduleError(null);
+          try {
+            const result = await api<{
+              created: number;
+              skippedConflicts: number;
+              generatedThrough: string | null;
+            }>(`/clinic/schedule-templates/${extendingTemplate.id}/materialize`, {
+              method: 'POST',
+              json: { horizonDays: 90 },
+            });
+            const through = result.generatedThrough
+              ? ` Sessions now run until ${result.generatedThrough}.`
+              : '';
+            const conflicts = result.skippedConflicts
+              ? ` ${result.skippedConflicts} date(s) skipped due to overlap.`
+              : '';
+            notify.success(
+              result.created > 0
+                ? `Extended sessions: created ${result.created} new session(s).${through}${conflicts}`
+                : `No new sessions created (already generated up to 365 days).${through}${conflicts}`,
+            );
+            setExtendingTemplate(null);
+            await load();
+          } catch (err) {
+            setScheduleError(err instanceof ApiError ? err.message : 'Failed to extend sessions');
+          } finally {
+            setExtendingBusy(false);
+          }
+        }}
+      />
+      <DoctorFormDialog
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        doctorId={doctor.id}
+        onSaved={() => void load()}
       />
     </div>
   );

@@ -79,7 +79,15 @@
 *, ::before, ::after {
   border-color: var(--border);
 }
-html { scrollbar-gutter: stable; }
+html,
+body {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
+}
 body { margin: 0; min-width: 320px; min-height: 100vh; background: var(--background); color: var(--foreground); }
 button { cursor: pointer; }
 a { color: inherit; text-decoration: none; }
@@ -173,7 +181,7 @@ a { color: inherit; text-decoration: none; }
   --card-foreground: #f8fafc;
   --popover: #11192c;
   --popover-foreground: #f8fafc;
-  --primary: #1d4ed7;
+  --primary: #3b82f6;
   --primary-foreground: #ffffff;
   --secondary: #1e293b;
   --secondary-foreground: #f1f5f9;
@@ -186,15 +194,15 @@ a { color: inherit; text-decoration: none; }
   --success-foreground: #064e3b;
   --border: #233048;
   --input: #233048;
-  --ring: #1d4ed7;
+  --ring: #3b82f6;
   --sidebar: #151d30;
   --sidebar-foreground: #f8fafc;
-  --sidebar-primary: #1d4ed7;
+  --sidebar-primary: #3b82f6;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #1f2a44;
   --sidebar-accent-foreground: #f8fafc;
   --sidebar-border: #233048;
-  --sidebar-ring: #1d4ed7;
+  --sidebar-ring: #3b82f6;
 }
 
 .clinic-theme [data-sidebar="menu-button"][data-active="true"],

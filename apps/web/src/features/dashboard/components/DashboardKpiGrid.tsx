@@ -1,6 +1,6 @@
-import { ArrowDownRight, ArrowUpRight, Building2, CheckCircle2, DollarSign, Hourglass, Layers, Stethoscope, Users } from 'lucide-react';
+import { Building2, CheckCircle2, DollarSign, Hourglass, Stethoscope, Users } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
-import { cn } from '@/lib/utils';
+import { cn, formatCompactMoney } from '@/lib/utils';
 import type { DashboardKpis } from '../types';
 
 interface DashboardKpiGridProps {
@@ -9,29 +9,10 @@ interface DashboardKpiGridProps {
 }
 
 export function DashboardKpiGrid({ kpis }: DashboardKpiGridProps) {
-  const renderDelta = (delta: number | null) => {
-    if (delta === null) return null;
-    const isPositive = delta >= 0;
-    return (
-      <div
-        className={cn(
-          'inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] font-semibold',
-          isPositive
-            ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-            : 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
-        )}
-      >
-        {isPositive ? <ArrowUpRight className="size-3" /> : <ArrowDownRight className="size-3" />}
-        <span>{Math.abs(delta)}%</span>
-        <span className="font-normal opacity-75">vs prev</span>
-      </div>
-    );
-  };
-
   return (
-    <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
+    <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
       {/* 1. Patient Visits */}
-      <Card className="col-span-2 sm:col-span-1 shadow-xs transition-shadow hover:shadow-md">
+      <Card className="col-span-2 sm:col-span-1 border-teal-500/25 bg-linear-to-br from-teal-500/10 via-card to-card shadow-xs transition-shadow hover:shadow-md">
         <CardContent className="p-3.5 sm:p-5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] sm:text-xs font-medium text-muted-foreground uppercase tracking-wider">
@@ -46,7 +27,6 @@ export function DashboardKpiGrid({ kpis }: DashboardKpiGridProps) {
             <div className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground tabular-nums">
               {kpis.totalAppointments}
             </div>
-            {renderDelta(kpis.deltas.appointmentsPct)}
           </div>
 
           <div className="mt-3 sm:mt-4 flex flex-wrap items-center gap-1.5 pt-2.5 sm:pt-3 border-t border-border/60 text-xs">
@@ -68,7 +48,7 @@ export function DashboardKpiGrid({ kpis }: DashboardKpiGridProps) {
       </Card>
 
       {/* 2. Total Collected Revenue */}
-      <Card className="shadow-xs transition-shadow hover:shadow-md">
+      <Card className="border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card shadow-xs transition-shadow hover:shadow-md">
         <CardContent className="p-3.5 sm:p-5">
           <div className="flex items-center justify-between gap-1.5">
             <span className="text-[11px] sm:text-xs font-medium text-muted-foreground uppercase tracking-wider leading-tight">
@@ -80,21 +60,43 @@ export function DashboardKpiGrid({ kpis }: DashboardKpiGridProps) {
           </div>
 
           <div className="mt-2 sm:mt-3 flex flex-wrap items-baseline justify-between gap-1">
-            <div className="text-xl sm:text-3xl font-bold tracking-tight text-foreground tabular-nums">
-              {kpis.totalCollected}
-            </div>
-            {renderDelta(kpis.deltas.collectedPct)}
+            {(() => {
+              const invoicedNum = parseFloat(kpis.totalInvoiced) || 0;
+              const dueNum = parseFloat(kpis.outstandingBalance) || 0;
+              const combinedTotal = invoicedNum + dueNum;
+              return (
+                <div
+                  className="text-xl sm:text-3xl font-bold tracking-tight text-foreground tabular-nums"
+                  title={`LKR ${combinedTotal.toFixed(2)}`}
+                >
+                  {formatCompactMoney(combinedTotal)}
+                </div>
+              );
+            })()}
           </div>
 
           <div className="mt-3 sm:mt-4 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 pt-2.5 sm:pt-3 border-t border-border/60 text-[11px] sm:text-xs text-muted-foreground">
-            <span>Invoiced: <strong className="text-foreground">{kpis.totalInvoiced}</strong></span>
-            <span>Due: <strong className={cn(parseFloat(kpis.outstandingBalance) > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-foreground')}>{kpis.outstandingBalance}</strong></span>
+            <span>
+              Invoiced:{' '}
+              <strong className="text-foreground" title={`LKR ${kpis.totalInvoiced}`}>
+                {formatCompactMoney(kpis.totalInvoiced)}
+              </strong>
+            </span>
+            <span>
+              Due:{' '}
+              <strong
+                className={cn(parseFloat(kpis.outstandingBalance) > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-foreground')}
+                title={`LKR ${kpis.outstandingBalance}`}
+              >
+                {formatCompactMoney(kpis.outstandingBalance)}
+              </strong>
+            </span>
           </div>
         </CardContent>
       </Card>
 
       {/* 3. Doctor Consultation Fee (LKR) */}
-      <Card className="shadow-xs transition-shadow hover:shadow-md">
+      <Card className="border-sky-500/25 bg-linear-to-br from-sky-500/10 via-card to-card shadow-xs transition-shadow hover:shadow-md">
         <CardContent className="p-3.5 sm:p-5">
           <div className="flex items-center justify-between gap-1.5">
             <span className="text-[11px] sm:text-xs font-medium text-muted-foreground uppercase tracking-wider leading-tight">
@@ -106,8 +108,11 @@ export function DashboardKpiGrid({ kpis }: DashboardKpiGridProps) {
           </div>
 
           <div className="mt-2 sm:mt-3 flex items-baseline justify-between">
-            <div className="text-xl sm:text-3xl font-bold tracking-tight text-foreground tabular-nums">
-              {kpis.doctorConsultationFee}
+            <div
+              className="text-xl sm:text-3xl font-bold tracking-tight text-foreground tabular-nums"
+              title={`LKR ${kpis.doctorConsultationFee}`}
+            >
+              {formatCompactMoney(kpis.doctorConsultationFee)}
             </div>
           </div>
 
@@ -118,7 +123,7 @@ export function DashboardKpiGrid({ kpis }: DashboardKpiGridProps) {
       </Card>
 
       {/* 4. Clinic / Facility Fee (LKR) */}
-      <Card className="shadow-xs transition-shadow hover:shadow-md">
+      <Card className="border-indigo-500/25 bg-linear-to-br from-indigo-500/10 via-card to-card shadow-xs transition-shadow hover:shadow-md">
         <CardContent className="p-3.5 sm:p-5">
           <div className="flex items-center justify-between gap-1.5">
             <span className="text-[11px] sm:text-xs font-medium text-muted-foreground uppercase tracking-wider leading-tight">
@@ -130,8 +135,11 @@ export function DashboardKpiGrid({ kpis }: DashboardKpiGridProps) {
           </div>
 
           <div className="mt-2 sm:mt-3 flex items-baseline justify-between">
-            <div className="text-xl sm:text-3xl font-bold tracking-tight text-foreground tabular-nums">
-              {kpis.clinicFacilityFee}
+            <div
+              className="text-xl sm:text-3xl font-bold tracking-tight text-foreground tabular-nums"
+              title={`LKR ${kpis.clinicFacilityFee}`}
+            >
+              {formatCompactMoney(kpis.clinicFacilityFee)}
             </div>
           </div>
 
@@ -141,29 +149,6 @@ export function DashboardKpiGrid({ kpis }: DashboardKpiGridProps) {
         </CardContent>
       </Card>
 
-      {/* 5. Additional Services (LKR) */}
-      <Card className="shadow-xs transition-shadow hover:shadow-md">
-        <CardContent className="p-3.5 sm:p-5">
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[11px] sm:text-xs font-medium text-muted-foreground uppercase tracking-wider leading-tight">
-              Additional Services (LKR)
-            </span>
-            <div className="flex size-7 sm:size-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
-              <Layers className="size-3.5 sm:size-4" />
-            </div>
-          </div>
-
-          <div className="mt-2 sm:mt-3 flex items-baseline justify-between">
-            <div className="text-xl sm:text-3xl font-bold tracking-tight text-foreground tabular-nums">
-              {kpis.additionalServicesFee}
-            </div>
-          </div>
-
-          <div className="mt-3 sm:mt-4 flex items-center justify-between pt-2.5 sm:pt-3 border-t border-border/60 text-[11px] sm:text-xs text-muted-foreground">
-            <span>Procedures, labs &amp; medicines</span>
-          </div>
-        </CardContent>
-      </Card>
     </div>
   );
 }

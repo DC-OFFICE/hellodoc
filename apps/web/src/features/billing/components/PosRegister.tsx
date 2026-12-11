@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Banknote,
@@ -18,7 +18,9 @@ import {
   Syringe,
   Trash2,
   UserCheck,
+  X,
 } from 'lucide-react';
+import { PatientAvatar } from '@/components/patient-avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -206,11 +208,16 @@ function CartLine({
   onRemove: (clientId: string) => void;
 }) {
   return (
-    <div className="flex items-center gap-2 py-1.5 text-xs">
-      <p className="min-w-0 flex-1 leading-tight font-medium break-words text-foreground" title={item.code}>
-        {item.name}
-      </p>
-      <div className="flex shrink-0 items-center gap-1">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-3 py-2.5 text-xs">
+      <div className="min-w-0">
+        <p className="truncate font-medium text-foreground" title={item.name}>
+          {item.name}
+        </p>
+      </div>
+      <span className="hidden rounded-md bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-block">
+        {item.code}
+      </span>
+      <div className="flex shrink-0 items-center gap-1.5">
         <span className="text-[11px] text-muted-foreground">LKR</span>
         <Input
           type="text"
@@ -218,14 +225,14 @@ function CartLine({
           onChange={(e) => onUpdate(item.clientId, { unitPrice: e.target.value })}
           placeholder="Price"
           aria-label={`Price of ${item.name}`}
-          className="h-7 w-24 shrink-0 px-2 text-right font-mono text-xs"
+          className="h-8 w-24 shrink-0 px-2.5 text-right font-mono text-xs"
         />
       </div>
       <button
         type="button"
         onClick={() => onRemove(item.clientId)}
         aria-label={`Remove ${item.name}`}
-        className="shrink-0 text-muted-foreground hover:text-destructive cursor-pointer p-1"
+        className="shrink-0 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive cursor-pointer"
       >
         <Trash2 className="size-3.5" />
       </button>
@@ -247,6 +254,8 @@ export function PosRegister({
   // Active selections
   const [patientId, setPatientId] = useState('');
   const [patientSearch, setPatientSearch] = useState('');
+  const [patientDropdownOpen, setPatientDropdownOpen] = useState(false);
+  const patientPickerRef = useRef<HTMLDivElement>(null);
   const [appointmentId, setAppointmentId] = useState('');
   const [rx, setRx] = useState<Prescription | null>(null);
   const [billable, setBillable] = useState<BillableAppointment[]>([]);
@@ -263,6 +272,16 @@ export function PosRegister({
   };
   useEffect(() => {
     loadBillable();
+  }, []);
+
+  useEffect(() => {
+    const onPointerDown = (e: MouseEvent) => {
+      if (patientPickerRef.current && !patientPickerRef.current.contains(e.target as Node)) {
+        setPatientDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
   }, []);
 
   const selectedAppointment = useMemo(
@@ -640,66 +659,141 @@ export function PosRegister({
       {/* ======================================================== */}
       <div className="min-w-0 space-y-4 lg:col-span-6 xl:col-span-5">
         {/* Patient & Appointment Context Card */}
-        <Card className="border-border shadow-xs">
+        <Card className="border-border shadow-none">
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-semibold flex items-center justify-between">
+            <CardTitle className="flex items-center justify-between text-sm font-semibold">
               <span className="flex items-center gap-2">
                 <UserCheck className="size-4 text-primary" />
-                Patient & Visit Context
+                Patient &amp; Visit
               </span>
-              {selectedPatient ? (
-                <Badge tone="active" className="font-mono text-xs">
-                  {selectedPatient.patientNumber}
-                </Badge>
+              {patientId || appointmentId || patientSearch ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetVisit();
+                    setPatientId('');
+                    setPatientSearch('');
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline cursor-pointer"
+                >
+                  <RotateCcw className="size-3" />
+                  Reset
+                </button>
               ) : null}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div>
-              {/* Patient Selector with Search */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <Label className="text-xs text-muted-foreground">Select Patient *</Label>
-                  {patientSearch ? (
+            <div className="space-y-2.5" ref={patientPickerRef}>
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder="Search & choose patient by name, phone or ID..."
+                  value={patientSearch}
+                  onFocus={() => setPatientDropdownOpen(true)}
+                  onChange={(e) => {
+                    setPatientSearch(e.target.value);
+                    setPatientDropdownOpen(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setPatientDropdownOpen(false);
+                  }}
+                  className="h-9 pl-8 pr-8 text-xs"
+                />
+                {patientSearch ? (
+                  <button
+                    type="button"
+                    aria-label="Clear patient search"
+                    onClick={() => setPatientSearch('')}
+                    className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                ) : null}
+
+                {patientDropdownOpen ? (
+                  <div className="absolute z-20 mt-1.5 max-h-60 w-full overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-md">
+                    {filteredPatients.length === 0 ? (
+                      <p className="px-3 py-4 text-center text-xs text-muted-foreground">
+                        No matching patients found
+                      </p>
+                    ) : (
+                      filteredPatients.map((p) => {
+                        const isSelected = p.id === patientId;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => {
+                              setPatientId(p.id);
+                              if (selectedAppointment && selectedAppointment.patientId !== p.id) {
+                                resetVisit();
+                              }
+                              setPatientSearch('');
+                              setPatientDropdownOpen(false);
+                            }}
+                            className={`flex w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors cursor-pointer ${
+                              isSelected ? 'bg-primary/10 text-primary' : 'hover:bg-muted/60'
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <PatientAvatar
+                                patientId={p.id}
+                                displayName={p.fullName}
+                                size="sm"
+                                className="shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <p className="truncate font-medium text-foreground">{p.fullName}</p>
+                                <p className="truncate font-mono text-[11px] text-muted-foreground">
+                                  {p.patientNumber}
+                                  {p.phone ? ` · ${p.phone}` : ''}
+                                </p>
+                              </div>
+                            </div>
+                            {isSelected ? <CheckCircle2 className="size-3.5 shrink-0 text-primary" /> : null}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                ) : null}
+              </div>
+
+              {selectedPatient ? (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/25 px-3 py-2.5">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <PatientAvatar
+                      patientId={selectedPatient.id}
+                      displayName={selectedPatient.fullName}
+                      size="default"
+                      className="shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-foreground">
+                        {selectedPatient.fullName}
+                      </p>
+                      <p className="truncate font-mono text-[11px] text-muted-foreground">
+                        {selectedPatient.patientNumber}
+                        {selectedPatient.phone ? ` · ${selectedPatient.phone}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Badge tone="active">Registered</Badge>
                     <button
                       type="button"
-                      onClick={() => setPatientSearch('')}
-                      className="text-[10px] text-muted-foreground hover:underline"
+                      aria-label="Clear selected patient"
+                      onClick={() => {
+                        setPatientId('');
+                        resetVisit();
+                      }}
+                      className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
                     >
-                      Clear search
+                      <X className="size-3.5" />
                     </button>
-                  ) : null}
+                  </div>
                 </div>
-                <Input
-                  placeholder="Type name or phone to filter..."
-                  value={patientSearch}
-                  onChange={(e) => setPatientSearch(e.target.value)}
-                  className="h-7 text-xs mb-1"
-                />
-                <select
-                  className="h-8 w-full rounded-md border border-input bg-background px-3 text-xs focus:ring-1 focus:ring-primary"
-                  value={patientId}
-                  onChange={(e) => {
-                    setPatientId(e.target.value);
-                    // An appointment belongs to one patient; picking someone else unlinks it.
-                    if (selectedAppointment && selectedAppointment.patientId !== e.target.value) {
-                      resetVisit();
-                    }
-                  }}
-                >
-                  <option value="">-- Choose Patient ({filteredPatients.length} shown) --</option>
-                  {selectedPatient && !filteredPatients.includes(selectedPatient) ? (
-                    <option value={selectedPatient.id}>
-                      {selectedPatient.fullName} ({selectedPatient.patientNumber})
-                    </option>
-                  ) : null}
-                  {filteredPatients.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.fullName} ({p.patientNumber})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              ) : null}
             </div>
 
             {/* Appointment with a signed prescription, waiting for billing */}
@@ -829,19 +923,19 @@ export function PosRegister({
         </Card>
 
         {/* Service Catalog Section */}
-        <Card className="border-border shadow-xs">
+        <Card className="border-border shadow-none">
           <CardHeader className="space-y-3 pb-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
                 <Sparkles className="size-4 text-primary" />
-                Service & Item Catalog
+                Add Services &amp; Items
               </CardTitle>
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
                 onClick={loadStandardVisit}
-                className="h-7 text-xs text-muted-foreground hover:text-foreground gap-1"
+                className="h-7 gap-1 text-xs text-muted-foreground hover:text-foreground"
               >
                 <RotateCcw className="size-3" />
                 Reset Standard Visit
@@ -849,8 +943,8 @@ export function PosRegister({
             </div>
 
             {/* Category Filter Pills & Search */}
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-wrap items-center gap-1">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {(
                   [
                     ['ALL', 'All Items'],
@@ -866,20 +960,20 @@ export function PosRegister({
                     size="sm"
                     variant={activeCategory === cat ? 'default' : 'outline'}
                     onClick={() => setActiveCategory(cat)}
-                    className="h-7 px-2.5 text-xs cursor-pointer"
+                    className="h-7 cursor-pointer px-2.5 text-xs"
                   >
                     {label}
                   </Button>
                 ))}
               </div>
 
-              <div className="relative sm:w-48">
-                <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={serviceSearch}
                   onChange={(e) => setServiceSearch(e.target.value)}
-                  placeholder="Search catalog..."
-                  className="h-7 pl-7 text-xs"
+                  placeholder="Search services or items..."
+                  className="h-8 pl-8 text-xs"
                 />
               </div>
             </div>
@@ -963,16 +1057,19 @@ export function PosRegister({
       {/* RIGHT PANEL: Live POS Order Slip & Checkout              */}
       {/* ======================================================== */}
       <div className="min-w-0 space-y-4 lg:col-span-6 xl:col-span-7">
-        <Card className="border-border shadow-md lg:sticky lg:top-4 flex flex-col lg:max-h-[calc(100vh-2rem)] overflow-hidden">
-          <CardHeader className="shrink-0 flex flex-row items-center justify-between border-b pb-3">
-            <div>
-              <CardTitle className="text-sm font-semibold flex items-center gap-1.5">
+        <Card className="flex flex-col overflow-hidden border-border shadow-none lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)]">
+          <CardHeader className="flex shrink-0 flex-row items-center justify-between border-b pb-3">
+            <div className="flex items-center gap-2">
+              <CardTitle className="flex items-center gap-1.5 text-sm font-semibold">
                 <Receipt className="size-4 text-primary" />
-                POS Order Slip
+                Invoice
               </CardTitle>
-              <p className="text-xs text-muted-foreground">
-                {selectedPatient ? selectedPatient.fullName : 'No patient selected'}
-              </p>
+              <Badge tone="suspended">Draft</Badge>
+              {selectedPatient ? (
+                <span className="hidden text-xs text-muted-foreground sm:inline">
+                  · {selectedPatient.fullName}
+                </span>
+              ) : null}
             </div>
             {cart.length > 0 ? (
               <Button
@@ -980,14 +1077,15 @@ export function PosRegister({
                 variant="ghost"
                 size="sm"
                 onClick={clearCart}
-                className="h-7 text-xs text-destructive hover:bg-destructive/10"
+                className="h-7 gap-1 text-xs text-destructive hover:bg-destructive/10"
               >
-                Clear
+                <Trash2 className="size-3.5" />
+                Clear All
               </Button>
             ) : null}
           </CardHeader>
 
-          <CardContent className="flex min-h-0 flex-1 flex-col gap-3 pt-3">
+          <CardContent className="flex min-h-0 flex-1 flex-col gap-4 pt-4">
             {error ? (
               <div className="shrink-0 rounded-md border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive flex items-center gap-2">
                 <AlertCircle className="size-4 shrink-0" />
@@ -998,15 +1096,15 @@ export function PosRegister({
             {/* Fixed standard fees + independently scrollable additional services */}
             <div className="flex min-h-0 flex-1 flex-col">
               {cart.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-8 text-center text-muted-foreground">
-                  <Receipt className="size-8 opacity-40 mb-1" />
-                  <p className="text-xs font-medium">Cart is empty</p>
-                  <p className="text-[11px]">Click items from the catalog to add them.</p>
+                <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/15 py-10 text-center text-muted-foreground">
+                  <Receipt className="mb-1.5 size-8 opacity-40" />
+                  <p className="text-xs font-medium text-foreground">No items in invoice</p>
+                  <p className="mt-0.5 text-[11px]">Click items from the catalog to add them.</p>
                 </div>
               ) : (
                 <div className="flex min-h-0 flex-1 flex-col gap-3">
                   {standardLines.length > 0 ? (
-                    <div className="shrink-0 divide-y divide-border/60">
+                    <div className="shrink-0 divide-y divide-border/60 rounded-xl border border-border/70 px-3">
                       {standardLines.map((item) => (
                         <CartLine
                           key={item.clientId}
@@ -1017,17 +1115,26 @@ export function PosRegister({
                       ))}
                     </div>
                   ) : null}
-                  <div className="flex min-h-0 flex-1 flex-col space-y-1 border-t border-border pt-2.5">
-                    <p className="shrink-0 text-xs font-medium text-muted-foreground">
-                      Additional services &amp; items
-                      {additionalLines.length > 0 ? ` (${additionalLines.length})` : ''}
-                    </p>
+                  <div
+                    className={`flex min-h-0 flex-1 flex-col space-y-2 ${
+                      standardLines.length > 0 ? 'pt-1' : ''
+                    }`}
+                  >
+                    <div className="flex shrink-0 items-center justify-between text-xs font-medium text-muted-foreground">
+                      <span>
+                        Additional services &amp; items
+                        {additionalLines.length > 0 ? ` (${additionalLines.length})` : ''}
+                      </span>
+                      {additionalLines.length > 0 ? (
+                        <span className="text-[11px]">Price (LKR)</span>
+                      ) : null}
+                    </div>
                     {additionalLines.length === 0 ? (
-                      <p className="py-2 text-[11px] text-muted-foreground">
+                      <p className="rounded-lg border border-dashed border-border px-3 py-3 text-center text-[11px] text-muted-foreground">
                         Add services or items from the catalog.
                       </p>
                     ) : (
-                      <div className="min-h-0 flex-1 overflow-y-auto pr-1 max-h-56 lg:max-h-none divide-y divide-border/60">
+                      <div className="min-h-0 flex-1 divide-y divide-border/60 overflow-y-auto rounded-xl border border-border/70 px-3 max-h-60 lg:max-h-none">
                         {additionalLines.map((item) => (
                           <CartLine
                             key={item.clientId}
@@ -1044,10 +1151,10 @@ export function PosRegister({
             </div>
 
             {/* Financial Summary */}
-            <div className="shrink-0 border-t border-border pt-3 space-y-1.5 text-xs">
+            <div className="shrink-0 rounded-xl border border-border bg-muted/25 p-3 space-y-1.5 text-xs">
               <div className="flex justify-between text-muted-foreground">
                 <span>Subtotal</span>
-                <span className="font-mono">LKR {subtotal.toFixed(2)}</span>
+                <span className="font-mono font-medium text-foreground">LKR {subtotal.toFixed(2)}</span>
               </div>
               {discountTotal > 0 ? (
                 <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
@@ -1055,7 +1162,7 @@ export function PosRegister({
                   <span className="font-mono">- LKR {discountTotal.toFixed(2)}</span>
                 </div>
               ) : null}
-              <div className="flex justify-between text-base font-bold text-foreground pt-1 border-t border-border">
+              <div className="flex justify-between border-t border-border pt-1.5 text-base font-bold text-foreground">
                 <span>Grand Total</span>
                 <span className="font-mono text-emerald-600 dark:text-emerald-400">
                   LKR {grandTotal.toFixed(2)}
@@ -1064,76 +1171,90 @@ export function PosRegister({
             </div>
 
             {/* Payment Method Selector */}
-            <div className="shrink-0 space-y-2 pt-2 border-t border-border">
-              <Label className="text-xs text-muted-foreground">Payment Method</Label>
-              <div className="grid grid-cols-3 gap-1.5">
+            <div className="shrink-0 space-y-2.5 pt-1">
+              <Label className="text-xs font-medium text-muted-foreground">Payment Method</Label>
+              <div className="grid grid-cols-3 gap-2">
                 {(
                   [
                     ['CASH', 'Cash', Banknote],
                     ['CARD_EXTERNAL', 'Card (POS)', CreditCard],
                     ['BANK_TRANSFER', 'Bank Transfer', Building2],
                   ] as const
-                ).map(([m, label, Icon]) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setPaymentMethod(m)}
-                    className={`flex flex-col items-center justify-center p-2 rounded-lg border text-xs gap-1 transition-all cursor-pointer ${
-                      paymentMethod === m
-                        ? 'border-primary bg-primary/10 text-primary font-semibold'
-                        : 'border-border text-muted-foreground hover:bg-muted'
-                    }`}
-                  >
-                    <Icon className="size-4" />
-                    <span>{label}</span>
-                  </button>
-                ))}
+                ).map(([m, label, Icon]) => {
+                  const active = paymentMethod === m;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setPaymentMethod(m)}
+                      className={`relative flex flex-col items-center justify-center gap-1 rounded-xl border p-2.5 text-xs transition-all cursor-pointer ${
+                        active
+                          ? 'border-primary bg-primary/10 font-semibold text-primary'
+                          : 'border-border text-muted-foreground hover:bg-muted/50'
+                      }`}
+                    >
+                      {active ? (
+                        <CheckCircle2 className="absolute top-1.5 right-1.5 size-3.5 text-primary" />
+                      ) : null}
+                      <Icon className="size-4" />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
               </div>
 
               {/* Cash Tender & Change Due Helper */}
               {paymentMethod === 'CASH' ? (
-                <div className="rounded-lg border border-border bg-muted/40 p-2.5 space-y-2 mt-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Cash Tendered (LKR):</span>
-                    <Input
-                      type="number"
-                      value={tenderedInput}
-                      onChange={(e) => setTenderedInput(e.target.value)}
-                      placeholder={grandTotal.toFixed(2)}
-                      className="h-7 w-28 text-right font-mono text-xs"
-                    />
-                  </div>
+                <div className="grid gap-2.5 sm:grid-cols-[1.3fr_1fr]">
+                  <div className="space-y-2 rounded-xl border border-border bg-muted/25 p-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-muted-foreground">Cash Tendered (LKR)</span>
+                      <Input
+                        type="number"
+                        value={tenderedInput}
+                        onChange={(e) => setTenderedInput(e.target.value)}
+                        placeholder={grandTotal.toFixed(2)}
+                        className="h-7 w-28 text-right font-mono text-xs"
+                      />
+                    </div>
 
-                  {/* Quick Tender Pills */}
-                  <div className="flex flex-wrap items-center gap-1">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setTenderedInput(grandTotal.toFixed(2))}
-                      className="h-6 text-[10px] px-1.5"
-                    >
-                      Exact
-                    </Button>
-                    {[500, 1000, 2000, 5000].map((val) => (
+                    {/* Quick Tender Pills */}
+                    <div className="flex flex-wrap items-center gap-1">
                       <Button
-                        key={val}
                         type="button"
-                        variant="outline"
+                        variant={tenderedInput === grandTotal.toFixed(2) ? 'default' : 'outline'}
                         size="sm"
-                        onClick={() => setTenderedInput(String(val))}
-                        className="h-6 text-[10px] px-1.5 font-mono"
+                        onClick={() => setTenderedInput(grandTotal.toFixed(2))}
+                        className="h-6 px-2 text-[10px]"
                       >
-                        +{val}
+                        Exact
                       </Button>
-                    ))}
+                      {[500, 1000, 2000, 5000].map((val) => (
+                        <Button
+                          key={val}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setTenderedInput(String(val))}
+                          className="h-6 px-2 font-mono text-[10px]"
+                        >
+                          +{val}
+                        </Button>
+                      ))}
+                    </div>
                   </div>
 
                   {/* Change Due Display */}
-                  <div className="flex items-center justify-between pt-1 text-xs border-t border-border/60">
-                    <span className="font-medium text-muted-foreground">Change Due:</span>
+                  <div
+                    className={`flex flex-col justify-center rounded-xl border p-3 ${
+                      isShortCash
+                        ? 'border-destructive/30 bg-destructive/5'
+                        : 'border-emerald-500/25 bg-emerald-500/8'
+                    }`}
+                  >
+                    <span className="text-xs font-medium text-muted-foreground">Change Due</span>
                     <span
-                      className={`font-mono font-bold ${
+                      className={`mt-0.5 font-mono text-lg font-bold ${
                         isShortCash ? 'text-destructive' : 'text-emerald-600 dark:text-emerald-400'
                       }`}
                     >
@@ -1145,27 +1266,27 @@ export function PosRegister({
             </div>
 
             {/* Action Buttons */}
-            <div className="shrink-0 space-y-2 pt-1">
+            <div className="flex shrink-0 flex-col gap-2 pt-1 sm:flex-row">
               <Button
                 type="button"
                 size="lg"
                 disabled={processing || cart.length === 0 || !patientId}
                 onClick={() => void handleChargeAndIssue()}
-                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer gap-2"
+                className="flex-1 gap-2 bg-emerald-600 font-semibold text-white hover:bg-emerald-700 cursor-pointer"
               >
-                <CheckCircle2 className="size-4" />
-                {processing ? 'Processing Sale...' : `Charge & Issue (LKR ${grandTotal.toFixed(2)})`}
+                <Printer className="size-4" />
+                {processing ? 'Processing Sale...' : `Charge & Issue Invoice (LKR ${grandTotal.toFixed(2)})`}
               </Button>
 
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
+                size="lg"
                 disabled={processing || cart.length === 0 || !patientId}
                 onClick={() => void handleSaveDraft()}
-                className="w-full text-xs cursor-pointer"
+                className="text-xs cursor-pointer sm:px-5"
               >
-                Save as Draft (Pay Later)
+                Save as Draft
               </Button>
             </div>
           </CardContent>

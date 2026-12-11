@@ -14,7 +14,6 @@ import {
   Radio,
   Settings,
   Send,
-  CheckCircle2,
   AlertCircle,
   Calendar,
   Search,
@@ -100,7 +99,6 @@ export function PlatformSmsGatewayPage() {
   // Data
   const [usageData, setUsageData] = useState<UsageResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   // Debounce search query
   useEffect(() => {
@@ -163,14 +161,12 @@ export function PlatformSmsGatewayPage() {
   async function testConnection() {
     setTestingGateway(true);
     setError(null);
-    setNotice(null);
     try {
       const result = await api<{ ok: boolean; message: string }>('/platform/sms-gateway/test', {
         method: 'POST',
         json: {},
       });
       if (result.ok) {
-        setNotice(result.message);
         notify.success(result.message);
       } else {
         setError(result.message);
@@ -206,7 +202,7 @@ export function PlatformSmsGatewayPage() {
           },
         };
       });
-      setNotice(
+      notify.success(
         !currentEnabled
           ? 'SMS entitlement granted to clinic.'
           : 'SMS entitlement revoked for clinic.',
@@ -340,24 +336,12 @@ export function PlatformSmsGatewayPage() {
         </div>
       )}
 
-      {notice && (
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="size-4 shrink-0" />
-            <span>{notice}</span>
-          </div>
-          <Button variant="ghost" size="sm" onClick={() => setNotice(null)} className="h-6 px-2 text-xs">
-            Dismiss
-          </Button>
-        </div>
-      )}
-
       {/* KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
+        <Card className="border-sky-500/25 bg-linear-to-br from-sky-500/10 via-card to-card">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total SMS Dispatched</CardTitle>
-            <Send className="size-4 text-muted-foreground" />
+            <Send className="size-4 text-sky-600 dark:text-sky-400" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
@@ -369,7 +353,7 @@ export function PlatformSmsGatewayPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total SMS Spend</CardTitle>
             <DollarSign className="size-4 text-emerald-600 dark:text-emerald-400" />
@@ -384,10 +368,10 @@ export function PlatformSmsGatewayPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="border-teal-500/25 bg-linear-to-br from-teal-500/10 via-card to-card">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Delivery Success Rate</CardTitle>
-            <TrendingUp className="size-4 text-muted-foreground" />
+            <TrendingUp className="size-4 text-teal-600 dark:text-teal-400" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
@@ -399,10 +383,10 @@ export function PlatformSmsGatewayPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="border-primary/25 bg-linear-to-br from-primary/10 via-card to-card">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">SMS-Enabled Clinics</CardTitle>
-            <Building2 className="size-4 text-muted-foreground" />
+            <Building2 className="size-4 text-primary" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
@@ -626,7 +610,7 @@ export function PlatformSmsGatewayPage() {
                     <td className="px-4 py-3.5 text-right">
                       <div className="flex flex-col items-end">
                         <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                          LKR {clinic.spendLkr.toFixed(2)}
+                          {clinic.spendLkr.toFixed(2)}
                         </span>
                         <span className="text-[11px] text-muted-foreground">
                           {clinic.credits} credits
@@ -717,7 +701,7 @@ export function PlatformSmsGatewayPage() {
         gateway={gateway}
         onSaveSuccess={(updated) => {
           setGateway(updated);
-          setNotice('SMS gateway configuration updated successfully.');
+          notify.success('SMS gateway configuration updated successfully.');
         }}
       />
     </div>

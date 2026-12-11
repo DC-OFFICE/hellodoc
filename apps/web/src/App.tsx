@@ -66,6 +66,7 @@ export default function App() {
                 <Route path="/register" element={<RegisterPage />} />
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/track/:token" element={<PublicTrackPage />} />
+                <Route path="/login/track/:token" element={<PublicTrackPage />} />
                 <Route path="/doctor/accept" element={<DoctorAcceptPage />} />
                 <Route path="/cashier/accept" element={<CashierAcceptPage />} />
                 <Route path="/receptionist/accept" element={<CashierAcceptPage />} />

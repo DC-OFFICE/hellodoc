@@ -37,6 +37,9 @@ type QueueEntryRow = {
   version: number;
   patient_full_name?: string;
   patient_number?: string;
+  patient_date_of_birth?: Date | string | null;
+  patient_approximate_age_years?: number | null;
+  patient_sex?: string | null;
   appointment_status?: string;
   booking_reference?: string;
 };
@@ -63,6 +66,27 @@ function httpError(code: string, message: string, kind: 'bad' | 'conflict' | 'no
   throw new BadRequestException(body);
 }
 
+function computeAgeYears(
+  dateOfBirth: Date | string | null | undefined,
+  approximateAgeYears: number | null | undefined,
+): number | null {
+  if (dateOfBirth) {
+    const dob = dateOfBirth instanceof Date ? dateOfBirth : new Date(dateOfBirth);
+    if (!Number.isNaN(dob.getTime())) {
+      const now = new Date();
+      let age = now.getUTCFullYear() - dob.getUTCFullYear();
+      const monthDiff = now.getUTCMonth() - dob.getUTCMonth();
+      if (monthDiff < 0 || (monthDiff === 0 && now.getUTCDate() < dob.getUTCDate())) {
+        age -= 1;
+      }
+      if (age >= 0) return age;
+    }
+  }
+  return typeof approximateAgeYears === 'number' && approximateAgeYears >= 0
+    ? approximateAgeYears
+    : null;
+}
+
 function mapEntry(row: QueueEntryRow) {
   return {
     id: row.id,
@@ -83,6 +107,8 @@ function mapEntry(row: QueueEntryRow) {
     version: row.version,
     patientFullName: row.patient_full_name ?? null,
     patientNumber: row.patient_number ?? null,
+    patientAgeYears: computeAgeYears(row.patient_date_of_birth, row.patient_approximate_age_years),
+    patientSex: row.patient_sex ?? null,
     appointmentStatus: row.appointment_status ?? null,
     bookingReference: row.booking_reference ?? null,
   };
@@ -94,7 +120,7 @@ export class QueueService {
     private readonly sql: TenantSqlClient,
     private readonly audit: AuditService,
     private readonly hub: QueueEventsHub,
-  ) {}
+  ) { }
 
   async ensureReservedEntry(
     client: PoolClient,
@@ -315,6 +341,9 @@ export class QueueService {
       if (!session.rows[0]) httpError('SESSION_NOT_FOUND', 'Session not found', 'notfound');
       const entries = await client.query<QueueEntryRow>(
         `SELECT q.*, p.full_name AS patient_full_name, p.patient_number,
+                p.date_of_birth AS patient_date_of_birth,
+                p.approximate_age_years AS patient_approximate_age_years,
+                p.sex AS patient_sex,
                 a.status AS appointment_status, a.booking_reference
          FROM ${ctx.quotedSchema}.queue_entries q
          JOIN ${ctx.quotedSchema}.appointments a ON a.id = q.appointment_id
@@ -932,6 +961,14 @@ export class QueueService {
     );
     if (!row.rows[0]) httpError('TRACKING_LINK_EXPIRED', 'Tracking link is invalid or expired', 'notfound');
     const data = row.rows[0];
+    if (
+      data.appointment_status !== 'CONFIRMED' ||
+      data.queue_state === 'COMPLETED' ||
+      data.queue_state === 'NO_SHOW' ||
+      data.queue_state === 'INVALIDATED'
+    ) {
+      httpError('TRACKING_LINK_EXPIRED', 'Tracking link is invalid or expired', 'notfound');
+    }
     const current = await client.query<{ queue_number: number; state: string }>(
       `SELECT queue_number, state FROM ${quotedSchema}.queue_entries
        WHERE session_id = $1 AND state IN ('CALLED','IN_SERVICE')

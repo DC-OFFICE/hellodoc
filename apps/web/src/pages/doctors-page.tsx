@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Eye,
   Filter,
-  Pencil,
   Plus,
   Power,
   Search,
@@ -15,6 +14,7 @@ import { TableActionButton } from '@/components/action-buttons';
 import { ConfirmActionDialog } from '@/components/confirm-action-dialog';
 import { DoctorDeactivateDialog } from '@/components/doctor-deactivate-dialog';
 import { DoctorFormDialog } from '@/components/doctor-form-dialog';
+import { DoctorAvatar } from '@/components/doctor-avatar';
 import { DoctorsSummaryCards } from '@/components/doctors-summary-cards';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -44,33 +44,10 @@ import {
 import { TablePagination } from '@/components/ui/table-pagination';
 import { api, ApiError } from '@/lib/api';
 import type { Doctor } from '@/lib/clinic-types';
+import { notify } from '@/lib/notify';
 import { cn } from '@/lib/utils';
 
 type DoctorStatusFilter = 'ALL' | 'ACTIVE' | 'INACTIVE';
-
-const AVATAR_TONES = [
-  'bg-primary/12 text-primary',
-  'bg-violet-500/12 text-violet-700 dark:text-violet-300',
-  'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
-  'bg-amber-500/15 text-amber-700 dark:text-amber-300',
-  'bg-sky-500/12 text-sky-700 dark:text-sky-300',
-];
-
-function getDoctorInitials(name: string): string {
-  const cleaned = name.replace(/^(dr\.?|prof\.?)\s+/i, '').trim();
-  const parts = cleaned.split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'DR';
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  return `${parts[0]![0] ?? ''}${parts[1]![0] ?? ''}`.toUpperCase();
-}
-
-function getAvatarTone(id: string): string {
-  let hash = 0;
-  for (let i = 0; i < id.length; i += 1) {
-    hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-  }
-  return AVATAR_TONES[hash % AVATAR_TONES.length]!;
-}
 
 export function DoctorsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -86,19 +63,11 @@ export function DoctorsPage() {
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
   const [deactivating, setDeactivating] = useState<Doctor | null>(null);
   const [reactivating, setReactivating] = useState<Doctor | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [summaryKey, setSummaryKey] = useState(0);
 
   const openCreate = useCallback(() => {
-    setEditingId(null);
-    setFormOpen(true);
-  }, []);
-
-  const openEdit = useCallback((id: string) => {
-    setEditingId(id);
     setFormOpen(true);
   }, []);
 
@@ -106,10 +75,8 @@ export function DoctorsPage() {
     (open: boolean) => {
       setFormOpen(open);
       if (!open) {
-        setEditingId(null);
         const next = new URLSearchParams(searchParams);
         next.delete('create');
-        next.delete('edit');
         setSearchParams(next, { replace: true });
       }
     },
@@ -119,11 +86,8 @@ export function DoctorsPage() {
   useEffect(() => {
     if (searchParams.get('create') === '1') {
       openCreate();
-      return;
     }
-    const editId = searchParams.get('edit');
-    if (editId) openEdit(editId);
-  }, [searchParams, openCreate, openEdit]);
+  }, [searchParams, openCreate]);
 
   const loadCounts = useCallback(async () => {
     try {
@@ -274,8 +238,8 @@ export function DoctorsPage() {
                 value={specializationFilter}
                 onValueChange={setSpecializationFilter}
               >
-                <SelectTrigger className="h-9 w-full sm:w-44">
-                  <div className="flex items-center gap-1.5 truncate">
+                <SelectTrigger className="h-9 w-full sm:w-52">
+                  <div className="flex min-w-0 items-center gap-1.5">
                     <Filter className="size-3.5 shrink-0 text-muted-foreground" />
                     <SelectValue placeholder="Specialization" />
                   </div>
@@ -298,7 +262,6 @@ export function DoctorsPage() {
             <p className="px-6 py-10 text-sm text-muted-foreground">Loading…</p>
           ) : null}
           {error ? <p className="px-6 py-4 text-sm text-destructive">{error}</p> : null}
-          {notice ? <p className="px-6 py-4 text-sm text-primary">{notice}</p> : null}
           {!loading && !error && visibleItems.length === 0 ? (
             <p className="px-6 py-10 text-center text-sm text-muted-foreground">
               No doctors found.
@@ -317,14 +280,12 @@ export function DoctorsPage() {
                 {visibleItems.map((doctor) => (
                   <div key={doctor.id} className="flex items-center justify-between gap-3 px-4 py-3">
                     <div className="flex min-w-0 items-center gap-3">
-                      <div
-                        className={cn(
-                          'flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold',
-                          getAvatarTone(doctor.id),
-                        )}
-                      >
-                        {getDoctorInitials(doctor.displayName)}
-                      </div>
+                      <DoctorAvatar
+                        doctorId={doctor.id}
+                        displayName={doctor.displayName}
+                        status={doctor.status}
+                        className="size-9"
+                      />
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="truncate text-sm font-semibold text-foreground">
@@ -350,12 +311,6 @@ export function DoctorsPage() {
                         </Link>
                       </TableActionButton>
                       <TableActionButton
-                        label={`Edit ${doctor.displayName}`}
-                        onClick={() => openEdit(doctor.id)}
-                      >
-                        <Pencil className="size-3.5" />
-                      </TableActionButton>
-                      <TableActionButton
                         label={
                           doctor.status === 'ACTIVE'
                             ? `Deactivate ${doctor.displayName}`
@@ -365,7 +320,6 @@ export function DoctorsPage() {
                         disabled={busyId === doctor.id}
                         onClick={() => {
                           setError(null);
-                          setNotice(null);
                           if (doctor.status === 'ACTIVE') {
                             setDeactivating(doctor);
                             return;
@@ -407,14 +361,11 @@ export function DoctorsPage() {
                     <TableRow key={doctor.id}>
                       <TableCell>
                         <div className="flex items-center gap-3">
-                          <div
-                            className={cn(
-                              'flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold',
-                              getAvatarTone(doctor.id),
-                            )}
-                          >
-                            {getDoctorInitials(doctor.displayName)}
-                          </div>
+                          <DoctorAvatar
+                            doctorId={doctor.id}
+                            displayName={doctor.displayName}
+                            status={doctor.status}
+                          />
                           <span className="font-semibold text-foreground">
                             {doctor.displayName}
                           </span>
@@ -447,12 +398,6 @@ export function DoctorsPage() {
                             </Link>
                           </TableActionButton>
                           <TableActionButton
-                            label={`Edit ${doctor.displayName}`}
-                            onClick={() => openEdit(doctor.id)}
-                          >
-                            <Pencil className="size-3.5" />
-                          </TableActionButton>
-                          <TableActionButton
                             label={
                               doctor.status === 'ACTIVE'
                                 ? `Deactivate ${doctor.displayName}`
@@ -462,9 +407,7 @@ export function DoctorsPage() {
                             disabled={busyId === doctor.id}
                             onClick={() => {
                               setError(null);
-                              setNotice(null);
                               if (doctor.status === 'ACTIVE') {
-                                // Deactivation may need future sessions cancelled first.
                                 setDeactivating(doctor);
                                 return;
                               }
@@ -476,9 +419,9 @@ export function DoctorsPage() {
                         </div>
                       </TableCell>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                    ))}
+                  </TableBody>
+                </Table>
               </div>
               <div className="border-t border-border/70 bg-muted/20 px-4 py-3">
                 <TablePagination
@@ -508,7 +451,7 @@ export function DoctorsPage() {
         }}
         onDeactivated={(message) => {
           setDeactivating(null);
-          setNotice(message);
+          notify.success(message);
           setSummaryKey((key) => key + 1);
           void load();
         }}
@@ -528,7 +471,7 @@ export function DoctorsPage() {
           setBusyId(reactivating.id);
           try {
             await api(`/clinic/doctors/${reactivating.id}/reactivate`, { method: 'POST', json: {} });
-            setNotice(`${reactivating.displayName} reactivated.`);
+            notify.success(`${reactivating.displayName} reactivated.`);
             setReactivating(null);
             setSummaryKey((key) => key + 1);
             await load();
@@ -543,7 +486,7 @@ export function DoctorsPage() {
       <DoctorFormDialog
         open={formOpen}
         onOpenChange={closeForm}
-        doctorId={editingId}
+        doctorId={null}
         onSaved={() => {
           setSummaryKey((key) => key + 1);
           void load();

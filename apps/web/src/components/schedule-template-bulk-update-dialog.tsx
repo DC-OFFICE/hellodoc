@@ -79,8 +79,7 @@ export function ScheduleTemplateBulkUpdateDialog({
         <DialogHeader>
           <DialogTitle>Bulk update sessions</DialogTitle>
           <DialogDescription>
-            Set a new capacity and duration for the {templateLabel} schedule. All upcoming scheduled
-            sessions generated from it are updated, and sessions generated later use the new values.
+            Update capacity and per-patient duration for {templateLabel} and its upcoming sessions.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -100,7 +99,7 @@ export function ScheduleTemplateBulkUpdateDialog({
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="bulk-duration">Duration (min)</Label>
+            <Label htmlFor="bulk-duration">Per-patient (min)</Label>
             <Input
               id="bulk-duration"
               type="number"
@@ -116,8 +115,7 @@ export function ScheduleTemplateBulkUpdateDialog({
           </div>
         </div>
         <p className="text-xs text-muted-foreground">
-          Sessions that already have more bookings than the new capacity, or whose time was changed so
-          the new values no longer fit, are left unchanged.
+          Sessions with more bookings or changed times are skipped.
         </p>
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         <DialogFooter>

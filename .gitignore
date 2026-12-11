@@ -3,7 +3,6 @@ dist/
 coverage/
 *.log
 .env
-.env.local
 .env.*.local
 !.env.example
 apps/**/src/generated/prisma/
@@ -17,3 +16,4 @@ apps/web/e2e/.auth/
 .playwright-browsers/
 .pg-restore-cluster/
 .tmp/
+config.bat
