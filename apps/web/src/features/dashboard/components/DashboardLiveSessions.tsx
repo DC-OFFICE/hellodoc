@@ -65,7 +65,12 @@ export function DashboardLiveSessions({ sessions }: DashboardLiveSessionsProps) 
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="truncate font-semibold text-foreground text-sm">{session.doctorName}</p>
-                      <p className="text-xs text-muted-foreground">{session.localDate} · {session.timeRange}</p>
+                      <div className="mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-md border border-border bg-muted/70 px-2 py-0.5 text-xs font-semibold text-foreground tabular-nums">
+                        <CalendarClock className="size-3.5 shrink-0 text-foreground/70" />
+                        <span className="truncate">{session.localDate}</span>
+                        <span className="text-muted-foreground">·</span>
+                        <span className="truncate">{session.timeRange}</span>
+                      </div>
                     </div>
                     {getStatusBadge(session.status)}
                   </div>

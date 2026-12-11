@@ -113,12 +113,11 @@ const REVENUE_COLUMNS: ReportColumn[] = [
   { key: 'card', label: 'Card (LKR)', align: 'right' },
   { key: 'bank', label: 'Bank (LKR)', align: 'right' },
   { key: 'collections', label: 'Collections (LKR)', align: 'right' },
-  { key: 'refunds', label: 'Refunds (LKR)', align: 'right' },
   { key: 'net', label: 'Net (LKR)', align: 'right' },
 ];
 
 /** Label for money on invoices that are not linked to an appointment. */
-const NO_APPOINTMENT = 'No appointment';
+const NO_APPOINTMENT = 'Direct / Walk-in Services';
 
 function revenueSummary(rows: ReportRow[]) {
   const collections = sumMoney(rows, 'collections');
@@ -129,7 +128,6 @@ function revenueSummary(rows: ReportRow[]) {
     { label: 'Card (LKR)', value: sumMoney(rows, 'card') },
     { label: 'Bank transfers (LKR)', value: sumMoney(rows, 'bank') },
     { label: 'Total collections (LKR)', value: collections },
-    { label: 'Refunds (LKR)', value: refunds },
     { label: 'Net collections (LKR)', value: subtractMoney(collections, refunds) },
   ];
 }
@@ -152,7 +150,6 @@ export async function buildCategoryReport(
               i.status,
               i.invoice_total::numeric(14,2)::text AS total,
               (COALESCE(pay.amount, 0) - COALESCE(ref.amount, 0))::numeric(14,2)::text AS paid,
-              COALESCE(cn.amount, 0)::numeric(14,2)::text AS credits,
               (CASE WHEN i.status = 'ISSUED'
                     THEN GREATEST(i.invoice_total - COALESCE(cn.amount, 0)
                                   - (COALESCE(pay.amount, 0) - COALESCE(ref.amount, 0)), 0)
@@ -189,15 +186,12 @@ export async function buildCategoryReport(
         { key: 'status', label: 'Status' },
         { key: 'total', label: 'Total (LKR)', align: 'right' },
         { key: 'paid', label: 'Paid (LKR)', align: 'right' },
-        { key: 'credits', label: 'Credits (LKR)', align: 'right' },
-        { key: 'balance', label: 'Balance (LKR)', align: 'right' },
       ],
       rows,
       summary: [
         { label: 'Invoices', value: String(rows.length) },
         { label: 'Issued', value: String(issued.length) },
         { label: 'Drafts', value: count(rows, (r) => r.status === 'DRAFT') },
-        { label: 'Voided', value: count(rows, (r) => r.status === 'VOIDED') },
         { label: 'Issued total (LKR)', value: sumMoney(issued, 'total') },
         { label: 'Paid (LKR)', value: sumMoney(issued, 'paid') },
         { label: 'Outstanding (LKR)', value: sumMoney(issued, 'balance') },
@@ -457,7 +451,7 @@ export async function buildCategoryReport(
     );
     const { rows, truncated } = limitRows(result.rows);
     const sessionColumns = REVENUE_COLUMNS.filter(
-      (col) => col.key !== 'collections' && col.key !== 'refunds',
+      (col) => col.key !== 'collections',
     );
     return {
       ...base,

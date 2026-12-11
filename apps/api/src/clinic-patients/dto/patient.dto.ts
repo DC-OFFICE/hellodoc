@@ -170,6 +170,14 @@ export class ListPatientsQueryDto {
   status?: 'ACTIVE' | 'INACTIVE' | 'ALL';
 
   @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  from?: string;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  to?: string;
+
+  @IsOptional()
   @IsIn(['name', 'createdAt', 'patientNumber'])
   sortBy?: 'name' | 'createdAt' | 'patientNumber';
 
@@ -211,6 +219,14 @@ export class SearchPatientsDto {
   @IsString()
   @Matches(/^(ACTIVE|INACTIVE|ALL)$/)
   status?: 'ACTIVE' | 'INACTIVE' | 'ALL';
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  from?: string;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  to?: string;
 
   @IsOptional()
   @Type(() => Number)

@@ -14,15 +14,24 @@ import {
 import { Type } from 'class-transformer';
 import { IsSriLankanMobile } from '../../common/sri-lanka-mobile.js';
 
+const DOCTOR_NAME_REGEX = /^(?=.*\p{L})[\p{L}\s.'’-]+$/u;
+const OPTIONAL_DOCTOR_NAME_REGEX = /^$|^(?=.*\p{L})[\p{L}\s.'’-]+$/u;
+
 export class CreateDoctorDto {
   @IsString()
   @MinLength(2)
   @MaxLength(120)
+  @Matches(DOCTOR_NAME_REGEX, {
+    message: 'Full name cannot contain numbers or special characters',
+  })
   fullName!: string;
 
   @IsOptional()
   @IsString()
   @MaxLength(120)
+  @Matches(OPTIONAL_DOCTOR_NAME_REGEX, {
+    message: 'Display name cannot contain numbers or special characters',
+  })
   displayName?: string;
 
   @IsUUID()
@@ -49,11 +58,17 @@ export class UpdateDoctorDto {
   @IsString()
   @MinLength(2)
   @MaxLength(120)
+  @Matches(DOCTOR_NAME_REGEX, {
+    message: 'Full name cannot contain numbers or special characters',
+  })
   fullName!: string;
 
   @IsOptional()
   @IsString()
   @MaxLength(120)
+  @Matches(OPTIONAL_DOCTOR_NAME_REGEX, {
+    message: 'Display name cannot contain numbers or special characters',
+  })
   displayName?: string;
 
   @IsUUID()

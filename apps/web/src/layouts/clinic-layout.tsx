@@ -1,14 +1,17 @@
-import { useEffect, useState } from 'react';
-import { Navigate, Outlet } from 'react-router-dom';
+import { useEffect, useLayoutEffect, useState } from 'react';
+import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { ArrowLeft } from 'lucide-react';
 import { AppSidebar } from '@/components/app-sidebar';
 import { ModeToggle } from '@/components/mode-toggle';
 import {
   Breadcrumb,
   BreadcrumbItem,
+  BreadcrumbLink,
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb';
+import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import {
   SidebarInset,
@@ -18,22 +21,181 @@ import {
 import { api } from '@/lib/api';
 import { useClinicAuth } from '@/lib/auth';
 
-function crumbParts(title?: string) {
-  if (
-    title === 'Sessions' ||
-    title === 'Doctors' ||
-    title === 'Patients' ||
-    title === 'Appointments'
-  ) {
-    return { root: 'Clinic', page: title };
+type Crumb = { label: string; to?: string };
+
+function buildBreadcrumbs(pathname: string, title?: string): Crumb[] {
+  if (pathname.startsWith('/doctors/new')) {
+    return [
+      { label: 'Clinic', to: '/dashboard' },
+      { label: 'Doctors', to: '/doctors' },
+      { label: 'New' },
+    ];
   }
-  return { root: 'HelloDoc', page: title ?? 'Clinic' };
+  if (/^\/doctors\/[^/]+\/edit/.test(pathname)) {
+    return [
+      { label: 'Clinic', to: '/dashboard' },
+      { label: 'Doctors', to: '/doctors' },
+      { label: 'Edit' },
+    ];
+  }
+  if (/^\/doctors\/[^/]+/.test(pathname)) {
+    return [
+      { label: 'Clinic', to: '/dashboard' },
+      { label: 'Doctors', to: '/doctors' },
+      { label: 'Profile' },
+    ];
+  }
+  if (pathname.startsWith('/doctors')) {
+    return [{ label: 'Clinic', to: '/dashboard' }, { label: 'Doctors' }];
+  }
+
+  if (pathname.startsWith('/sessions/new')) {
+    return [
+      { label: 'Clinic', to: '/dashboard' },
+      { label: 'Sessions', to: '/sessions' },
+      { label: 'New' },
+    ];
+  }
+  if (/^\/sessions\/[^/]+\/queue/.test(pathname)) {
+    return [
+      { label: 'Clinic', to: '/dashboard' },
+      { label: 'Sessions', to: '/sessions' },
+      { label: 'Queue' },
+    ];
+  }
+  if (/^\/sessions\/[^/]+/.test(pathname)) {
+    return [
+      { label: 'Clinic', to: '/dashboard' },
+      { label: 'Sessions', to: '/sessions' },
+      { label: 'Detail' },
+    ];
+  }
+  if (pathname.startsWith('/sessions')) {
+    return [{ label: 'Clinic', to: '/dashboard' }, { label: 'Sessions' }];
+  }
+
+  if (pathname.startsWith('/patients/new')) {
+    return [
+      { label: 'Clinic', to: '/dashboard' },
+      { label: 'Patients', to: '/patients' },
+      { label: 'New' },
+    ];
+  }
+  if (/^\/patients\/[^/]+\/edit/.test(pathname)) {
+    return [
+      { label: 'Clinic', to: '/dashboard' },
+      { label: 'Patients', to: '/patients' },
+      { label: 'Edit' },
+    ];
+  }
+  if (/^\/patients\/[^/]+/.test(pathname)) {
+    return [
+      { label: 'Clinic', to: '/dashboard' },
+      { label: 'Patients', to: '/patients' },
+      { label: 'Detail' },
+    ];
+  }
+  if (pathname.startsWith('/patients')) {
+    return [{ label: 'Clinic', to: '/dashboard' }, { label: 'Patients' }];
+  }
+
+  if (pathname.startsWith('/appointments/new')) {
+    return [
+      { label: 'Clinic', to: '/dashboard' },
+      { label: 'Appointments', to: '/appointments' },
+      { label: 'New' },
+    ];
+  }
+  if (/^\/appointments\/[^/]+/.test(pathname)) {
+    return [
+      { label: 'Clinic', to: '/dashboard' },
+      { label: 'Appointments', to: '/appointments' },
+      { label: 'Detail' },
+    ];
+  }
+  if (pathname.startsWith('/appointments')) {
+    return [{ label: 'Clinic', to: '/dashboard' }, { label: 'Appointments' }];
+  }
+
+  if (pathname.startsWith('/doctor/worklist')) {
+    return [{ label: 'Doctor', to: '/doctor/worklist' }, { label: 'Worklist' }];
+  }
+  if (pathname.startsWith('/doctor/calendar')) {
+    return [{ label: 'Doctor', to: '/doctor/worklist' }, { label: 'Calendar' }];
+  }
+  if (pathname.startsWith('/consultations/')) {
+    return [{ label: 'Doctor', to: '/doctor/worklist' }, { label: 'Consultation' }];
+  }
+
+  if (pathname.startsWith('/billing/invoices/new')) {
+    return [
+      { label: 'Clinic', to: '/dashboard' },
+      { label: 'Invoices', to: '/billing/invoices' },
+      { label: 'New' },
+    ];
+  }
+  if (/^\/billing\/invoices\/[^/]+/.test(pathname)) {
+    return [
+      { label: 'Clinic', to: '/dashboard' },
+      { label: 'Invoices', to: '/billing/invoices' },
+      { label: 'Detail' },
+    ];
+  }
+  if (pathname.startsWith('/billing/invoices')) {
+    return [{ label: 'Clinic', to: '/dashboard' }, { label: 'Invoices' }];
+  }
+  if (pathname.startsWith('/billing/services')) {
+    return [{ label: 'Clinic', to: '/dashboard' }, { label: 'Services' }];
+  }
+  if (pathname.startsWith('/billing/payments')) {
+    return [{ label: 'Clinic', to: '/dashboard' }, { label: 'Payments' }];
+  }
+  if (pathname.startsWith('/billing/reports')) {
+    return [{ label: 'Clinic', to: '/dashboard' }, { label: 'Billing reports' }];
+  }
+  if (pathname.startsWith('/settings/billing')) {
+    return [{ label: 'Settings', to: '/settings/notifications' }, { label: 'Billing' }];
+  }
+  if (pathname.startsWith('/notifications')) {
+    return [{ label: 'Clinic', to: '/dashboard' }, { label: 'SMS History' }];
+  }
+  if (pathname.startsWith('/settings/notifications')) {
+    return [{ label: 'Settings', to: '/settings/notifications' }, { label: 'Notifications' }];
+  }
+  if (pathname.startsWith('/change-password')) {
+    return [{ label: 'Clinic', to: '/dashboard' }, { label: 'Change password' }];
+  }
+  if (pathname.startsWith('/dashboard')) {
+    return [{ label: 'Clinic' }, { label: 'Dashboard' }];
+  }
+
+  return [{ label: 'HelloDoc', to: '/dashboard' }, { label: title ?? 'Clinic' }];
 }
 
 export function ClinicLayout({ title }: { title?: string }) {
   const { user, loading } = useClinicAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [clinicName, setClinicName] = useState<string | null>(null);
-  const crumbs = crumbParts(title);
+  const crumbs = buildBreadcrumbs(location.pathname, title);
+  const historyIdx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+  const fallbackParent = [...crumbs].reverse().find((c) => Boolean(c.to))?.to;
+  const showBack = historyIdx > 0 || crumbs.length > 2;
+
+  const handleBack = () => {
+    if (historyIdx > 0) {
+      navigate(-1);
+    } else if (fallbackParent) {
+      navigate(fallbackParent);
+    }
+  };
+
+  useLayoutEffect(() => {
+    document.documentElement.classList.add('clinic-theme');
+    return () => {
+      document.documentElement.classList.remove('clinic-theme');
+    };
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -58,36 +220,75 @@ export function ClinicLayout({ title }: { title?: string }) {
     );
   }
   if (!user) return <Navigate to="/login" replace />;
+  if (user.mustChangePassword && location.pathname !== '/change-password') {
+    return <Navigate to="/change-password" replace />;
+  }
 
   return (
     <SidebarProvider>
       <AppSidebar clinicName={clinicName} />
       {/* min-w-0: wide tables scroll inside their own container instead of widening the page on tablets. */}
-      <SidebarInset className="min-w-0">
-        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+      <SidebarInset className="min-w-0 bg-background">
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:px-6">
           <SidebarTrigger className="-ml-1" />
+          {showBack ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={handleBack}
+              aria-label="Go back"
+              title="Back"
+              className="size-8 cursor-pointer text-muted-foreground hover:text-foreground"
+            >
+              <ArrowLeft className="size-4" />
+            </Button>
+          ) : null}
           <Separator orientation="vertical" className="mr-1 h-4" />
-          <Breadcrumb>
-            <BreadcrumbList>
-              <BreadcrumbItem className="hidden md:block">
-                <span className="text-xs font-medium tracking-[0.14em] text-muted-foreground uppercase">
-                  {crumbs.root}
-                </span>
-              </BreadcrumbItem>
-              <BreadcrumbSeparator className="hidden md:block" />
-              <BreadcrumbItem>
-                <BreadcrumbPage className="text-xs font-semibold tracking-[0.14em] text-foreground uppercase">
-                  {crumbs.page}
-                </BreadcrumbPage>
-              </BreadcrumbItem>
+          <Breadcrumb className="min-w-0">
+            <BreadcrumbList className="flex-nowrap">
+              {crumbs.map((crumb, idx) => {
+                const isLast = idx === crumbs.length - 1;
+                return (
+                  <span key={`${crumb.label}-${idx}`} className="inline-flex items-center gap-1.5">
+                    {idx > 0 ? <BreadcrumbSeparator className="hidden md:block" /> : null}
+                    <BreadcrumbItem className={isLast ? 'min-w-0' : 'hidden md:block'}>
+                      {isLast || !crumb.to ? (
+                        <BreadcrumbPage className="truncate text-xs font-semibold tracking-[0.14em] text-foreground uppercase">
+                          {crumb.label}
+                        </BreadcrumbPage>
+                      ) : (
+                        <BreadcrumbLink asChild>
+                          <Link
+                            to={crumb.to}
+                            className="text-xs font-semibold tracking-[0.14em] text-primary uppercase hover:underline"
+                          >
+                            {crumb.label}
+                          </Link>
+                        </BreadcrumbLink>
+                      )}
+                    </BreadcrumbItem>
+                  </span>
+                );
+              })}
             </BreadcrumbList>
           </Breadcrumb>
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex items-center gap-2">
+            {clinicName ? (
+              <span className="hidden rounded-full border border-border bg-muted/60 px-2.5 py-1 text-xs font-medium text-muted-foreground sm:inline-flex">
+                {clinicName}
+              </span>
+            ) : null}
             <ModeToggle />
           </div>
         </header>
-        <main className="flex flex-1 flex-col gap-6 bg-muted/50 p-4 md:p-6 animate-rise">
-          <Outlet context={{ clinicName }} />
+        <main className="flex flex-1 flex-col bg-background px-4 py-3 md:px-6 md:py-4 lg:px-8 lg:py-4">
+          <div
+            key={location.pathname}
+            className="animate-page-enter mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6"
+          >
+            <Outlet context={{ clinicName }} />
+          </div>
         </main>
       </SidebarInset>
     </SidebarProvider>

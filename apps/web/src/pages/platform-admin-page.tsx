@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Ban, Building2, CheckCircle2, Clock3 } from 'lucide-react';
+import { Ban, Building2, Check, CheckCircle2, Clock3, Eye, Power, X } from 'lucide-react';
+import { TableActionButton } from '@/components/action-buttons';
+import { ConfirmActionDialog } from '@/components/confirm-action-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -67,6 +69,11 @@ export function PlatformAdminPage() {
   const [totals, setTotals] = useState<Totals>({ total: 0, pending: 0, active: 0, suspended: 0, failed: 0 });
   const [busyId, setBusyId] = useState<string | null>(null);
   const [section, setSection] = useState<'registrations' | 'clinics'>('registrations');
+  const [pendingAction, setPendingAction] = useState<{
+    kind: 'approve' | 'reject' | 'suspend' | 'reactivate';
+    targetId: string;
+    clinicName: string;
+  } | null>(null);
 
   const loadRegistrations = useCallback(async () => {
     const params = new URLSearchParams({
@@ -120,10 +127,34 @@ export function PlatformAdminPage() {
   }, [reload]);
 
   const stats = [
-    { label: 'Registered clinics', value: totals.total, icon: Building2 },
-    { label: 'Pending registrations', value: totals.pending, icon: Clock3 },
-    { label: 'Active clinics', value: totals.active, icon: CheckCircle2 },
-    { label: 'Suspended clinics', value: totals.suspended, icon: Ban },
+    {
+      label: 'Registered clinics',
+      value: totals.total,
+      icon: Building2,
+      iconClass: 'bg-primary/10 text-primary',
+      cardClass: 'border-primary/25 bg-linear-to-br from-primary/10 via-card to-card',
+    },
+    {
+      label: 'Pending registrations',
+      value: totals.pending,
+      icon: Clock3,
+      iconClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+      cardClass: 'border-amber-500/25 bg-linear-to-br from-amber-500/10 via-card to-card',
+    },
+    {
+      label: 'Active clinics',
+      value: totals.active,
+      icon: CheckCircle2,
+      iconClass: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+      cardClass: 'border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card',
+    },
+    {
+      label: 'Suspended clinics',
+      value: totals.suspended,
+      icon: Ban,
+      iconClass: 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
+      cardClass: 'border-rose-500/25 bg-linear-to-br from-rose-500/10 via-card to-card',
+    },
   ] as const;
 
   return (
@@ -137,9 +168,9 @@ export function PlatformAdminPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((item) => (
-          <Card key={item.label}>
+          <Card key={item.label} className={item.cardClass}>
             <CardHeader className="pb-3">
-              <div className="mb-3 flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <div className={`mb-3 flex size-9 items-center justify-center rounded-lg ${item.iconClass}`}>
                 <item.icon className="size-4" />
               </div>
               <CardDescription>{item.label}</CardDescription>
@@ -191,7 +222,7 @@ export function PlatformAdminPage() {
                 <TableHead>Status</TableHead>
                 <TableHead>Schema</TableHead>
                 <TableHead>Provisioning</TableHead>
-                <TableHead>Actions</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -232,114 +263,71 @@ export function PlatformAdminPage() {
                       {reg.tenant?.provisioningStatus ?? reg.tenant?.status ?? 'NOT_STARTED'}
                     </Badge>
                   </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap gap-2">
+                  <TableCell className="text-right">
+                    <div className="flex items-center justify-end gap-1.5">
                       {reg.status === 'PENDING_APPROVAL' ? (
                         <>
-                          <Button
-                            size="sm"
-                            type="button"
+                          <TableActionButton
+                            label={`Approve ${reg.clinicName}`}
+                            tone="success"
                             disabled={busyId === reg.id}
-                            onClick={async () => {
-                              setBusyId(reg.id);
-                              setActionError(null);
-                              try {
-                                await api(`/platform/registrations/${reg.id}/approve`, {
-                                  method: 'POST',
-                                  json: {},
-                                });
-                                await reload();
-                              } catch (error) {
-                                setActionError(
-                                  error instanceof ApiError ? error.message : 'Approval failed',
-                                );
-                              } finally {
-                                setBusyId(null);
-                              }
-                            }}
+                            onClick={() =>
+                              setPendingAction({
+                                kind: 'approve',
+                                targetId: reg.id,
+                                clinicName: reg.clinicName,
+                              })
+                            }
                           >
-                            Approve
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            type="button"
+                            <Check className="size-3.5" />
+                          </TableActionButton>
+                          <TableActionButton
+                            label={`Reject ${reg.clinicName}`}
+                            tone="destructive"
                             disabled={busyId === reg.id}
-                            onClick={async () => {
-                              setBusyId(reg.id);
-                              setActionError(null);
-                              try {
-                                await api(`/platform/registrations/${reg.id}/reject`, {
-                                  method: 'POST',
-                                  json: { reason: 'Rejected by administrator' },
-                                });
-                                await reload();
-                              } catch (error) {
-                                setActionError(
-                                  error instanceof ApiError ? error.message : 'Reject failed',
-                                );
-                              } finally {
-                                setBusyId(null);
-                              }
-                            }}
+                            onClick={() =>
+                              setPendingAction({
+                                kind: 'reject',
+                                targetId: reg.id,
+                                clinicName: reg.clinicName,
+                              })
+                            }
                           >
-                            Reject
-                          </Button>
+                            <X className="size-3.5" />
+                          </TableActionButton>
                         </>
                       ) : null}
                       {reg.tenant?.status === 'ACTIVE' ? (
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          type="button"
+                        <TableActionButton
+                          label={`Suspend ${reg.clinicName}`}
+                          tone="destructive"
                           disabled={busyId === reg.tenant.id}
-                          onClick={async () => {
-                            setBusyId(reg.tenant!.id);
-                            setActionError(null);
-                            try {
-                              await api(`/platform/clinics/${reg.tenant!.id}/suspend`, {
-                                method: 'POST',
-                                json: {},
-                              });
-                              await reload();
-                            } catch (error) {
-                              setActionError(
-                                error instanceof ApiError ? error.message : 'Suspend failed',
-                              );
-                            } finally {
-                              setBusyId(null);
-                            }
-                          }}
+                          onClick={() =>
+                            setPendingAction({
+                              kind: 'suspend',
+                              targetId: reg.tenant!.id,
+                              clinicName: reg.clinicName,
+                            })
+                          }
                         >
-                          Suspend
-                        </Button>
+                          <Power className="size-3.5" />
+                        </TableActionButton>
                       ) : null}
                       {reg.tenant?.status === 'SUSPENDED' ? (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          type="button"
+                        <TableActionButton
+                          label={`Reactivate ${reg.clinicName}`}
+                          tone="success"
                           disabled={busyId === reg.tenant.id}
-                          onClick={async () => {
-                            setBusyId(reg.tenant!.id);
-                            setActionError(null);
-                            try {
-                              await api(`/platform/clinics/${reg.tenant!.id}/reactivate`, {
-                                method: 'POST',
-                                json: {},
-                              });
-                              await reload();
-                            } catch (error) {
-                              setActionError(
-                                error instanceof ApiError ? error.message : 'Reactivate failed',
-                              );
-                            } finally {
-                              setBusyId(null);
-                            }
-                          }}
+                          onClick={() =>
+                            setPendingAction({
+                              kind: 'reactivate',
+                              targetId: reg.tenant!.id,
+                              clinicName: reg.clinicName,
+                            })
+                          }
                         >
-                          Reactivate
-                        </Button>
+                          <Power className="size-3.5" />
+                        </TableActionButton>
                       ) : null}
                     </div>
                   </TableCell>
@@ -399,7 +387,7 @@ export function PlatformAdminPage() {
                 <TableHead>Status</TableHead>
                 <TableHead>SMS</TableHead>
                 <TableHead>Provisioning</TableHead>
-                <TableHead>Actions</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -424,10 +412,14 @@ export function PlatformAdminPage() {
                     )}
                   </TableCell>
                   <TableCell>{clinic.provisioningStatus}</TableCell>
-                  <TableCell>
-                    <Button asChild size="sm" variant="ghost">
-                      <Link to={`/platform-admin/clinics/${clinic.id}`}>View</Link>
-                    </Button>
+                  <TableCell className="text-right">
+                    <div className="flex items-center justify-end gap-1.5">
+                      <TableActionButton asChild label={`View ${clinic.clinicName}`}>
+                        <Link to={`/platform-admin/clinics/${clinic.id}`}>
+                          <Eye className="size-3.5" />
+                        </Link>
+                      </TableActionButton>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
@@ -457,6 +449,78 @@ export function PlatformAdminPage() {
       </Card>
         </TabsContent>
       </Tabs>
+
+      <ConfirmActionDialog
+        open={pendingAction !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingAction(null);
+        }}
+        title={
+          pendingAction?.kind === 'approve'
+            ? `Approve ${pendingAction.clinicName}?`
+            : pendingAction?.kind === 'reject'
+              ? `Reject ${pendingAction.clinicName}?`
+              : pendingAction?.kind === 'suspend'
+                ? `Suspend ${pendingAction.clinicName}?`
+                : `Reactivate ${pendingAction?.clinicName ?? 'clinic'}?`
+        }
+        description={
+          pendingAction?.kind === 'approve'
+            ? 'This will approve the registration and provision a clinic workspace.'
+            : pendingAction?.kind === 'reject'
+              ? 'This clinic registration request will be rejected.'
+              : pendingAction?.kind === 'suspend'
+                ? 'Clinic users will be blocked from signing in until the clinic is reactivated.'
+                : 'Clinic users will regain access to their workspace.'
+        }
+        confirmLabel={
+          pendingAction?.kind === 'approve'
+            ? 'Approve'
+            : pendingAction?.kind === 'reject'
+              ? 'Reject'
+              : pendingAction?.kind === 'suspend'
+                ? 'Suspend'
+                : 'Reactivate'
+        }
+        tone={pendingAction?.kind === 'reject' || pendingAction?.kind === 'suspend' ? 'destructive' : 'default'}
+        busy={Boolean(pendingAction && busyId === pendingAction.targetId)}
+        onConfirm={async () => {
+          if (!pendingAction) return;
+          setBusyId(pendingAction.targetId);
+          setActionError(null);
+          try {
+            if (pendingAction.kind === 'approve') {
+              await api(`/platform/registrations/${pendingAction.targetId}/approve`, {
+                method: 'POST',
+                json: {},
+              });
+            } else if (pendingAction.kind === 'reject') {
+              await api(`/platform/registrations/${pendingAction.targetId}/reject`, {
+                method: 'POST',
+                json: { reason: 'Rejected by administrator' },
+              });
+            } else if (pendingAction.kind === 'suspend') {
+              await api(`/platform/clinics/${pendingAction.targetId}/suspend`, {
+                method: 'POST',
+                json: {},
+              });
+            } else {
+              await api(`/platform/clinics/${pendingAction.targetId}/reactivate`, {
+                method: 'POST',
+                json: {},
+              });
+            }
+            setPendingAction(null);
+            await reload();
+          } catch (error) {
+            setActionError(
+              error instanceof ApiError ? error.message : 'Action failed',
+            );
+          } finally {
+            setBusyId(null);
+          }
+        }}
+      />
     </div>
   );
 }

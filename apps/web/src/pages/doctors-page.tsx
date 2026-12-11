@@ -1,8 +1,20 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Plus, Search } from 'lucide-react';
+import {
+  CheckCircle2,
+  Eye,
+  Filter,
+  Plus,
+  Power,
+  Search,
+  UserRound,
+  XCircle,
+} from 'lucide-react';
+import { TableActionButton } from '@/components/action-buttons';
+import { ConfirmActionDialog } from '@/components/confirm-action-dialog';
 import { DoctorDeactivateDialog } from '@/components/doctor-deactivate-dialog';
 import { DoctorFormDialog } from '@/components/doctor-form-dialog';
+import { DoctorAvatar } from '@/components/doctor-avatar';
 import { DoctorsSummaryCards } from '@/components/doctors-summary-cards';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -32,31 +44,30 @@ import {
 import { TablePagination } from '@/components/ui/table-pagination';
 import { api, ApiError } from '@/lib/api';
 import type { Doctor } from '@/lib/clinic-types';
+import { notify } from '@/lib/notify';
+import { cn } from '@/lib/utils';
+
+type DoctorStatusFilter = 'ALL' | 'ACTIVE' | 'INACTIVE';
 
 export function DoctorsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState<Doctor[]>([]);
   const [total, setTotal] = useState(0);
+  const [counts, setCounts] = useState<{ all: number; active: number; inactive: number } | null>(null);
   const [limit, setLimit] = useState(10);
   const [offset, setOffset] = useState(0);
   const [q, setQ] = useState('');
-  const [status, setStatus] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ACTIVE');
+  const [status, setStatus] = useState<DoctorStatusFilter>('ACTIVE');
+  const [specializationFilter, setSpecializationFilter] = useState<string>('ALL');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
   const [deactivating, setDeactivating] = useState<Doctor | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [reactivating, setReactivating] = useState<Doctor | null>(null);
   const [summaryKey, setSummaryKey] = useState(0);
 
   const openCreate = useCallback(() => {
-    setEditingId(null);
-    setFormOpen(true);
-  }, []);
-
-  const openEdit = useCallback((id: string) => {
-    setEditingId(id);
     setFormOpen(true);
   }, []);
 
@@ -64,10 +75,8 @@ export function DoctorsPage() {
     (open: boolean) => {
       setFormOpen(open);
       if (!open) {
-        setEditingId(null);
         const next = new URLSearchParams(searchParams);
         next.delete('create');
-        next.delete('edit');
         setSearchParams(next, { replace: true });
       }
     },
@@ -77,11 +86,25 @@ export function DoctorsPage() {
   useEffect(() => {
     if (searchParams.get('create') === '1') {
       openCreate();
-      return;
     }
-    const editId = searchParams.get('edit');
-    if (editId) openEdit(editId);
-  }, [searchParams, openCreate, openEdit]);
+  }, [searchParams, openCreate]);
+
+  const loadCounts = useCallback(async () => {
+    try {
+      const [allRes, activeRes, inactiveRes] = await Promise.all([
+        api<{ total: number }>('/clinic/doctors?status=ALL&limit=1', { toast: false }),
+        api<{ total: number }>('/clinic/doctors?status=ACTIVE&limit=1', { toast: false }),
+        api<{ total: number }>('/clinic/doctors?status=INACTIVE&limit=1', { toast: false }),
+      ]);
+      setCounts({
+        all: allRes.total,
+        active: activeRes.total,
+        inactive: inactiveRes.total,
+      });
+    } catch {
+      // Non-blocking count badges
+    }
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -107,149 +130,299 @@ export function DoctorsPage() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    void loadCounts();
+  }, [loadCounts, summaryKey]);
+
+  const specializationOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const d of items) {
+      if (d.specialization?.trim()) set.add(d.specialization.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [items]);
+
+  const visibleItems = useMemo(() => {
+    if (specializationFilter === 'ALL') return items;
+    return items.filter((d) => d.specialization?.trim() === specializationFilter);
+  }, [items, specializationFilter]);
+
+  const statusTabs: { value: DoctorStatusFilter; label: string; count?: number }[] = [
+    { value: 'ALL', label: 'All doctors', count: counts?.all },
+    { value: 'ACTIVE', label: 'Active', count: counts?.active },
+    { value: 'INACTIVE', label: 'Inactive', count: counts?.inactive },
+  ];
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Doctors</h1>
-          <p className="text-sm text-muted-foreground">
+      {/* Page Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">
+            Doctors
+          </h1>
+          <p className="mt-0.5 hidden text-sm text-muted-foreground sm:block">
             Manage clinic doctor profiles and availability.
           </p>
         </div>
-        <Button type="button" onClick={openCreate}>
+        <Button type="button" onClick={openCreate} className="cursor-pointer">
           <Plus className="size-4" />
           Add Doctor
         </Button>
       </div>
 
+      {/* 4 Summary KPI Cards */}
       <DoctorsSummaryCards refreshKey={summaryKey} />
 
+      {/* Doctor Directory Card */}
       <Card className="overflow-hidden shadow-none">
-        <CardHeader className="gap-4 border-0 pb-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <CardTitle className="text-base">Doctor directory</CardTitle>
-            <CardDescription>Search and filter clinic doctors.</CardDescription>
-          </div>
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-            <div className="relative sm:w-64">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Search name or registration"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void load();
-                }}
-                className="pl-8"
-              />
+        <CardHeader className="gap-4 border-b border-border/70 pb-0">
+          <div className="flex items-center gap-3">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <UserRound className="size-4" />
             </div>
-            <Select
-              value={status}
-              onValueChange={(value) => setStatus(value as typeof status)}
-            >
-              <SelectTrigger className="w-full sm:w-36">
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ACTIVE">Active</SelectItem>
-                <SelectItem value="INACTIVE">Inactive</SelectItem>
-                <SelectItem value="ALL">All</SelectItem>
-              </SelectContent>
-            </Select>
-            <Button type="button" variant="secondary" onClick={() => void load()}>
-              Search
-            </Button>
+            <div>
+              <CardTitle className="text-base font-semibold">Doctor directory</CardTitle>
+              <CardDescription className="text-xs">
+                Search and manage registered doctors.
+              </CardDescription>
+            </div>
+          </div>
+
+          {/* Status Tabs + Search & Specialization Filter */}
+          <div className="flex flex-col gap-3 pb-3 pt-1 lg:flex-row lg:items-center lg:justify-between">
+            <div className="grid w-full grid-cols-3 items-center overflow-hidden rounded-lg border border-border bg-background sm:inline-flex sm:w-fit">
+              {statusTabs.map((tab) => {
+                const active = status === tab.value;
+                return (
+                  <button
+                    key={tab.value}
+                    type="button"
+                    onClick={() => {
+                      setStatus(tab.value);
+                      setSpecializationFilter('ALL');
+                      setOffset(0);
+                    }}
+                    className={cn(
+                      'cursor-pointer truncate whitespace-nowrap border-b-2 px-2 py-2 text-center text-xs font-medium transition-colors sm:px-3.5 sm:text-sm',
+                      active
+                        ? 'border-primary bg-primary/10 font-semibold text-primary'
+                        : 'border-transparent text-muted-foreground hover:bg-muted/40 hover:text-foreground',
+                    )}
+                  >
+                    {tab.label}
+                    {typeof tab.count === 'number' ? ` (${tab.count})` : ''}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-row sm:items-center">
+              <div className="relative min-w-0 sm:w-64">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder="Search doctors..."
+                  value={q}
+                  onChange={(e) => {
+                    setQ(e.target.value);
+                    setOffset(0);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void load();
+                  }}
+                  className="h-9 pl-8"
+                />
+              </div>
+
+              <Select
+                value={specializationFilter}
+                onValueChange={setSpecializationFilter}
+              >
+                <SelectTrigger className="h-9 w-full sm:w-52">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <Filter className="size-3.5 shrink-0 text-muted-foreground" />
+                    <SelectValue placeholder="Specialization" />
+                  </div>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">All specializations</SelectItem>
+                  {specializationOptions.map((spec) => (
+                    <SelectItem key={spec} value={spec}>
+                      {spec}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
         </CardHeader>
 
         <CardContent className="px-0 pt-0 pb-0">
-          {loading ? (
+          {loading && visibleItems.length === 0 ? (
             <p className="px-6 py-10 text-sm text-muted-foreground">Loading…</p>
           ) : null}
           {error ? <p className="px-6 py-4 text-sm text-destructive">{error}</p> : null}
-          {notice ? <p className="px-6 py-4 text-sm text-primary">{notice}</p> : null}
-          {!loading && !error && items.length === 0 ? (
+          {!loading && !error && visibleItems.length === 0 ? (
             <p className="px-6 py-10 text-center text-sm text-muted-foreground">
               No doctors found.
             </p>
           ) : null}
 
-          {items.length > 0 ? (
-            <>
-              <Table>
+          {visibleItems.length > 0 ? (
+            <div
+              className={cn(
+                'transition-opacity duration-150',
+                loading && 'pointer-events-none opacity-60',
+              )}
+            >
+              {/* Mobile list view (no horizontal scroll) */}
+              <div className="divide-y divide-border/70 border-t border-border/70 md:hidden">
+                {visibleItems.map((doctor) => (
+                  <div key={doctor.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <DoctorAvatar
+                        doctorId={doctor.id}
+                        displayName={doctor.displayName}
+                        status={doctor.status}
+                        className="size-9"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-sm font-semibold text-foreground">
+                            {doctor.displayName}
+                          </span>
+                          <Badge
+                            tone={doctor.status === 'ACTIVE' ? 'active' : 'suspended'}
+                            className="shrink-0 gap-1 px-1.5 py-0 text-[10px] font-medium"
+                          >
+                            {doctor.status === 'ACTIVE' ? 'Active' : 'Inactive'}
+                          </Badge>
+                        </div>
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                          <span className="font-mono">{doctor.registrationNumber}</span>
+                          {doctor.specialization ? ` · ${doctor.specialization}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <TableActionButton asChild label={`View ${doctor.displayName}`}>
+                        <Link to={`/doctors/${doctor.id}`}>
+                          <Eye className="size-3.5" />
+                        </Link>
+                      </TableActionButton>
+                      <TableActionButton
+                        label={
+                          doctor.status === 'ACTIVE'
+                            ? `Deactivate ${doctor.displayName}`
+                            : `Reactivate ${doctor.displayName}`
+                        }
+                        tone={doctor.status === 'ACTIVE' ? 'destructive' : 'success'}
+                        disabled={busyId === doctor.id}
+                        onClick={() => {
+                          setError(null);
+                          if (doctor.status === 'ACTIVE') {
+                            setDeactivating(doctor);
+                            return;
+                          }
+                          setReactivating(doctor);
+                        }}
+                      >
+                        <Power className="size-3.5" />
+                      </TableActionButton>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop table view */}
+              <div className="hidden md:block">
+                <Table>
                 <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead>Doctor</TableHead>
-                    <TableHead>Registration</TableHead>
-                    <TableHead>Specialization</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                    <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Doctor
+                    </TableHead>
+                    <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Registration
+                    </TableHead>
+                    <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Specialization
+                    </TableHead>
+                    <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Status
+                    </TableHead>
+                    <TableHead className="text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Actions
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {items.map((doctor) => (
+                  {visibleItems.map((doctor) => (
                     <TableRow key={doctor.id}>
-                      <TableCell className="font-medium text-foreground">
-                        {doctor.displayName}
+                      <TableCell>
+                        <div className="flex items-center gap-3">
+                          <DoctorAvatar
+                            doctorId={doctor.id}
+                            displayName={doctor.displayName}
+                            status={doctor.status}
+                          />
+                          <span className="font-semibold text-foreground">
+                            {doctor.displayName}
+                          </span>
+                        </div>
                       </TableCell>
                       <TableCell className="font-mono text-xs tracking-wide text-muted-foreground">
                         {doctor.registrationNumber}
                       </TableCell>
-                      <TableCell className="text-muted-foreground">
+                      <TableCell className="text-sm text-muted-foreground">
                         {doctor.specialization ?? '—'}
                       </TableCell>
                       <TableCell>
-                        <Badge tone={doctor.status === 'ACTIVE' ? 'active' : 'suspended'}>
-                          {doctor.status}
+                        <Badge
+                          tone={doctor.status === 'ACTIVE' ? 'active' : 'suspended'}
+                          className="gap-1 font-medium"
+                        >
+                          {doctor.status === 'ACTIVE' ? (
+                            <CheckCircle2 className="size-3" />
+                          ) : (
+                            <XCircle className="size-3" />
+                          )}
+                          {doctor.status === 'ACTIVE' ? 'Active' : 'Inactive'}
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right">
-                        <div className="flex flex-wrap justify-end gap-2">
-                          <Button asChild size="sm" variant="ghost">
-                            <Link to={`/doctors/${doctor.id}`}>View</Link>
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            type="button"
-                            onClick={() => openEdit(doctor.id)}
-                          >
-                            Edit
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant={doctor.status === 'ACTIVE' ? 'destructive' : 'default'}
-                            type="button"
+                        <div className="flex items-center justify-end gap-1.5">
+                          <TableActionButton asChild label={`View ${doctor.displayName}`}>
+                            <Link to={`/doctors/${doctor.id}`}>
+                              <Eye className="size-3.5" />
+                            </Link>
+                          </TableActionButton>
+                          <TableActionButton
+                            label={
+                              doctor.status === 'ACTIVE'
+                                ? `Deactivate ${doctor.displayName}`
+                                : `Reactivate ${doctor.displayName}`
+                            }
+                            tone={doctor.status === 'ACTIVE' ? 'destructive' : 'success'}
                             disabled={busyId === doctor.id}
-                            onClick={async () => {
+                            onClick={() => {
                               setError(null);
-                              setNotice(null);
                               if (doctor.status === 'ACTIVE') {
-                                // Deactivation may need future sessions cancelled first.
                                 setDeactivating(doctor);
                                 return;
                               }
-                              setBusyId(doctor.id);
-                              try {
-                                await api(`/clinic/doctors/${doctor.id}/reactivate`, { method: 'POST', json: {} });
-                                await load();
-                              } catch (err) {
-                                setError(
-                                  err instanceof ApiError ? err.message : 'Status update failed',
-                                );
-                              } finally {
-                                setBusyId(null);
-                              }
+                              setReactivating(doctor);
                             }}
                           >
-                            {doctor.status === 'ACTIVE' ? 'Deactivate' : 'Reactivate'}
-                          </Button>
+                            <Power className="size-3.5" />
+                          </TableActionButton>
                         </div>
                       </TableCell>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
               <div className="border-t border-border/70 bg-muted/20 px-4 py-3">
                 <TablePagination
                   total={total}
@@ -266,7 +439,7 @@ export function DoctorsPage() {
                   disabled={loading}
                 />
               </div>
-            </>
+            </div>
           ) : null}
         </CardContent>
       </Card>
@@ -278,17 +451,46 @@ export function DoctorsPage() {
         }}
         onDeactivated={(message) => {
           setDeactivating(null);
-          setNotice(message);
+          notify.success(message);
           setSummaryKey((key) => key + 1);
           void load();
+        }}
+      />
+
+      <ConfirmActionDialog
+        open={reactivating !== null}
+        onOpenChange={(open) => {
+          if (!open) setReactivating(null);
+        }}
+        title={`Reactivate ${reactivating?.displayName ?? 'doctor'}?`}
+        description="This doctor will become active again and available for new consultation sessions."
+        confirmLabel="Reactivate"
+        busy={Boolean(reactivating && busyId === reactivating.id)}
+        onConfirm={async () => {
+          if (!reactivating) return;
+          setBusyId(reactivating.id);
+          try {
+            await api(`/clinic/doctors/${reactivating.id}/reactivate`, { method: 'POST', json: {} });
+            notify.success(`${reactivating.displayName} reactivated.`);
+            setReactivating(null);
+            setSummaryKey((key) => key + 1);
+            await load();
+          } catch (err) {
+            setError(err instanceof ApiError ? err.message : 'Status update failed');
+          } finally {
+            setBusyId(null);
+          }
         }}
       />
 
       <DoctorFormDialog
         open={formOpen}
         onOpenChange={closeForm}
-        doctorId={editingId}
-        onSaved={() => void load()}
+        doctorId={null}
+        onSaved={() => {
+          setSummaryKey((key) => key + 1);
+          void load();
+        }}
       />
     </div>
   );

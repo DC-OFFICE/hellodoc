@@ -5,30 +5,27 @@ import {
   Clock,
   MapPin,
   PauseCircle,
-  Pencil,
   Stethoscope,
   Users,
 } from 'lucide-react';
+import { DoctorAvatar } from '@/components/doctor-avatar';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
-import { SessionCancelDialog } from './SessionCancelDialog';
 import { SessionStatusBadge } from './SessionStatusBadge';
 import {
   formatSessionDate,
   formatSessionDuration,
   formatSessionTime,
 } from '../utils/session-formatters';
-import { canModifySession } from '../utils/session-status';
 import { api, ApiError } from '@/lib/api';
 import type { ConsultationSession } from '@/lib/clinic-types';
 import { formatClinicDateTime } from '@/lib/visit-timings';
@@ -53,7 +50,6 @@ export function SessionDetailDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(initialEdit);
-  const [cancelOpen, setCancelOpen] = useState(false);
 
   // Edit fields
   const [localDate, setLocalDate] = useState('');
@@ -118,8 +114,6 @@ export function SessionDetailDialog({
       cancelled = true;
     };
   }, [open, sessionId]);
-
-  const canEdit = session ? canModifySession(session.status, session.startAt) : false;
 
   const handleSave = async () => {
     if (!session) return;
@@ -284,7 +278,14 @@ export function SessionDetailDialog({
                       <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         <Stethoscope className="size-3.5" /> Doctor
                       </span>
-                      <p className="mt-0.5 font-medium">{session.doctorDisplayName}</p>
+                      <div className="mt-1 flex items-center gap-2">
+                        <DoctorAvatar
+                          doctorId={session.doctorId}
+                          displayName={session.doctorDisplayName ?? 'Doctor'}
+                          size="sm"
+                        />
+                        <p className="font-medium">{session.doctorDisplayName}</p>
+                      </div>
                     </div>
                     <div>
                       <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -372,94 +373,45 @@ export function SessionDetailDialog({
                   ) : null}
 
                   {/* Actions Toolbar */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                    <div className="flex flex-wrap gap-2">
-                      {session.status === 'SCHEDULED' || session.status === 'OPEN' ? (
-                        <Button
-                          type="button"
-                          onClick={() => {
-                            onOpenChange(false);
-                            if (onBookAppointment) {
-                              onBookAppointment(session);
-                            } else {
-                              navigate(
-                                `/appointments?create=1&sessionId=${session.id}&doctorId=${session.doctorId}`,
-                              );
-                            }
-                          }}
-                        >
-                          Book Appointment
-                        </Button>
-                      ) : null}
-                      <Button asChild type="button" variant="secondary">
-                        <Link to={`/sessions/${session.id}/queue`}>Queue Board</Link>
+                  <div className="flex flex-wrap items-center gap-2 pt-2">
+                    {session.status === 'SCHEDULED' || session.status === 'OPEN' ? (
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          onOpenChange(false);
+                          if (onBookAppointment) {
+                            onBookAppointment(session);
+                          } else {
+                            navigate(
+                              `/appointments?create=1&sessionId=${session.id}&doctorId=${session.doctorId}`,
+                            );
+                          }
+                        }}
+                      >
+                        Book Appointment
                       </Button>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      {canEdit ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => setEditing(true)}
-                        >
-                          <Pencil className="size-3.5" />
-                          Edit
-                        </Button>
-                      ) : null}
-                      {canEdit ? (
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          onClick={() => setCancelOpen(true)}
-                        >
-                          Cancel
-                        </Button>
-                      ) : null}
-                    </div>
+                    ) : null}
+                    <Button asChild type="button" variant="secondary">
+                      <Link to={`/sessions/${session.id}/queue`}>Queue Board</Link>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        onOpenChange(false);
+                        navigate(`/doctors/${session.doctorId}`);
+                      }}
+                    >
+                      <Stethoscope className="size-3.5" />
+                      View Doctor Profile
+                    </Button>
                   </div>
                 </div>
               )}
             </div>
           ) : null}
-
-          <DialogFooter className="sm:justify-between">
-            {session ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  onOpenChange(false);
-                  navigate(`/doctors/${session.doctorId}`);
-                }}
-              >
-                <Stethoscope className="size-3.5" />
-                View Doctor Profile
-              </Button>
-            ) : <div />}
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Close
-            </Button>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {session ? (
-        <SessionCancelDialog
-          open={cancelOpen}
-          onOpenChange={setCancelOpen}
-          doctorName={session.doctorDisplayName ?? 'this doctor'}
-          onConfirm={async (reason) => {
-            const updated = await api<ConsultationSession>(
-              `/clinic/sessions/${session.id}/cancel`,
-              { method: 'POST', json: { reason } },
-            );
-            setSession(updated);
-            onUpdated?.();
-          }}
-        />
-      ) : null}
     </>
   );
 }

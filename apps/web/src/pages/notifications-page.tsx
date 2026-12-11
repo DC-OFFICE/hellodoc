@@ -1,19 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Calendar,
   CheckCircle2,
   Filter,
   Receipt,
   RefreshCw,
-  RotateCcw,
   Send,
   ShieldCheck,
 } from 'lucide-react';
+import { RefreshButton, ResetButton } from '@/components/action-buttons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { DateRangePicker } from '@/components/ui/date-range-picker';
 import {
   Table,
   TableBody,
@@ -62,29 +61,6 @@ type NotificationListResponse = {
   offset: number;
   summary?: NotificationSummary;
 };
-
-type PresetKey = 'all' | 'today' | 'yesterday' | '7d' | 'month' | 'custom';
-
-function getTodayColombo(): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo' }).format(new Date());
-}
-
-function getYesterdayColombo(): string {
-  const d = new Date();
-  d.setDate(d.getDate() - 1);
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo' }).format(d);
-}
-
-function getPastDaysColombo(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo' }).format(d);
-}
-
-function getMonthStartColombo(): string {
-  const today = getTodayColombo();
-  return `${today.slice(0, 7)}-01`;
-}
 
 const EVENT_LABELS: Record<string, string> = {
   BOOKING_CONFIRMATION: 'Booking confirmation',
@@ -145,7 +121,6 @@ export function NotificationsPage() {
   const [offset, setOffset] = useState(0);
 
   // Filters
-  const [preset, setPreset] = useState<PresetKey>('all');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [status, setStatus] = useState('');
@@ -154,45 +129,8 @@ export function NotificationsPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-
-  const applyPreset = (key: PresetKey) => {
-    setPreset(key);
-    setOffset(0);
-    const today = getTodayColombo();
-    switch (key) {
-      case 'today':
-        setFromDate(today);
-        setToDate(today);
-        break;
-      case 'yesterday': {
-        const y = getYesterdayColombo();
-        setFromDate(y);
-        setToDate(y);
-        break;
-      }
-      case '7d':
-        setFromDate(getPastDaysColombo(6));
-        setToDate(today);
-        break;
-      case 'month':
-        setFromDate(getMonthStartColombo());
-        setToDate(today);
-        break;
-      case 'all':
-        setFromDate('');
-        setToDate('');
-        break;
-      case 'custom':
-        // Keep current custom dates or seed with today
-        if (!fromDate) setFromDate(today);
-        if (!toDate) setToDate(today);
-        break;
-    }
-  };
 
   const handleResetFilters = () => {
-    setPreset('all');
     setFromDate('');
     setToDate('');
     setStatus('');
@@ -241,201 +179,131 @@ export function NotificationsPage() {
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">SMS history & spend</h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">SMS history & spend</h1>
+          <p className="mt-0.5 hidden text-sm text-muted-foreground sm:block">
             Track SMS expenditure, delivery reliability, and patient notifications in real time.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={refreshing || loading}
+          <RefreshButton
+            disabled={loading}
+            refreshing={refreshing}
             onClick={() => void load(true)}
-            className="gap-1.5"
-          >
-            <RefreshCw className={`size-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
-          <Button asChild variant="secondary" size="sm">
+          />
+          <Button asChild size="sm" className="text-white! hover:text-white!">
             <Link to="/settings/notifications">Notification settings</Link>
           </Button>
         </div>
       </div>
 
       {/* KPI Cards Grid */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {/* Card 1: Total Spent */}
-        <Card className="border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card shadow-xs">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Total SMS Spend
-            </CardTitle>
-            <div className="flex size-8 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">
-              <Receipt className="size-4" />
+        <Card className="border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card shadow-none">
+          <CardContent className="flex items-center gap-3.5 p-4">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+              <Receipt className="size-5" />
             </div>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold tracking-tight text-foreground">
-              LKR {summary?.totalSpendLkr ?? '0.00'}
+            <div className="min-w-0">
+              <p className="truncate text-xs font-medium text-muted-foreground">Total SMS Spend</p>
+              <p className="mt-0.5 truncate text-2xl font-bold tracking-tight text-foreground tabular-nums">
+                LKR {summary?.totalSpendLkr ?? '0.00'}
+              </p>
+              <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                  {summary?.sentCount ?? 0} billable SMS
+                </span>{' '}
+                (@ LKR 0.60)
+              </p>
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              <span className="font-medium text-emerald-600 dark:text-emerald-400">
-                {summary?.sentCount ?? 0} billable SMS
-              </span>{' '}
-              dispatched (@ LKR 0.60)
-            </p>
           </CardContent>
         </Card>
 
         {/* Card 2: Dispatched Messages */}
-        <Card className="border-sky-500/25 bg-linear-to-br from-sky-500/10 via-card to-card shadow-xs">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Dispatched Volume
-            </CardTitle>
-            <div className="flex size-8 items-center justify-center rounded-lg bg-sky-500/20 text-sky-600 dark:text-sky-400">
-              <Send className="size-4" />
+        <Card className="border-sky-500/25 bg-linear-to-br from-sky-500/10 via-card to-card shadow-none">
+          <CardContent className="flex items-center gap-3.5 p-4">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400">
+              <Send className="size-5" />
             </div>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold tracking-tight text-foreground">
-              {summary?.sentCount ?? 0}
+            <div className="min-w-0">
+              <p className="truncate text-xs font-medium text-muted-foreground">Dispatched Volume</p>
+              <p className="mt-0.5 truncate text-2xl font-bold tracking-tight text-foreground tabular-nums">
+                {summary?.sentCount ?? 0}
+              </p>
+              <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                <span className="font-medium text-sky-600 dark:text-sky-400">
+                  {summary?.deliveryRate ?? 100}%
+                </span>{' '}
+                delivered successfully
+              </p>
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              <span className="font-medium text-sky-600 dark:text-sky-400">
-                {summary?.deliveryRate ?? 100}%
-              </span>{' '}
-              delivered successfully
-            </p>
           </CardContent>
         </Card>
 
         {/* Card 3: Delivery Performance */}
-        <Card className="border-teal-500/25 bg-linear-to-br from-teal-500/10 via-card to-card shadow-xs">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Delivery Status
-            </CardTitle>
-            <div className="flex size-8 items-center justify-center rounded-lg bg-teal-500/20 text-teal-600 dark:text-teal-400">
-              <CheckCircle2 className="size-4" />
+        <Card className="border-teal-500/25 bg-linear-to-br from-teal-500/10 via-card to-card shadow-none">
+          <CardContent className="flex items-center gap-3.5 p-4">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-teal-500/15 text-teal-600 dark:text-teal-400">
+              <CheckCircle2 className="size-5" />
             </div>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold tracking-tight text-foreground">
-              {summary?.deliveredCount ?? 0}{' '}
-              <span className="text-sm font-normal text-muted-foreground">Delivered</span>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-medium text-muted-foreground">Delivery Status</p>
+              <p className="mt-0.5 truncate text-2xl font-bold tracking-tight text-foreground tabular-nums">
+                {summary?.deliveredCount ?? 0}{' '}
+                <span className="text-xs font-normal text-muted-foreground">Delivered</span>
+              </p>
+              <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                <span>{summary?.submittedCount ?? 0} in transit</span> ·{' '}
+                <span className={(summary?.failedCount ?? 0) > 0 ? 'font-medium text-destructive' : ''}>
+                  {summary?.failedCount ?? 0} failed
+                </span>
+              </p>
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              <span>{summary?.submittedCount ?? 0} in transit</span> ·{' '}
-              <span className={(summary?.failedCount ?? 0) > 0 ? 'text-destructive font-medium' : ''}>
-                {summary?.failedCount ?? 0} failed
-              </span>
-            </p>
           </CardContent>
         </Card>
 
         {/* Card 4: Cost Saved */}
-        <Card className="border-amber-500/25 bg-linear-to-br from-amber-500/10 via-card to-card shadow-xs">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Cost Saved / Avoided
-            </CardTitle>
-            <div className="flex size-8 items-center justify-center rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400">
-              <ShieldCheck className="size-4" />
+        <Card className="border-amber-500/25 bg-linear-to-br from-amber-500/10 via-card to-card shadow-none">
+          <CardContent className="flex items-center gap-3.5 p-4">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+              <ShieldCheck className="size-5" />
             </div>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold tracking-tight text-foreground">
-              LKR {summary?.totalSavedLkr ?? '0.00'}
+            <div className="min-w-0">
+              <p className="truncate text-xs font-medium text-muted-foreground">Cost Saved / Avoided</p>
+              <p className="mt-0.5 truncate text-2xl font-bold tracking-tight text-foreground tabular-nums">
+                LKR {summary?.totalSavedLkr ?? '0.00'}
+              </p>
+              <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                <span className="font-medium text-amber-600 dark:text-amber-400">
+                  {summary?.skippedCount ?? 0} notifications
+                </span>{' '}
+                skipped
+              </p>
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              <span className="font-medium text-amber-600 dark:text-amber-400">
-                {summary?.skippedCount ?? 0} notifications
-              </span>{' '}
-              skipped (no gateway fee)
-            </p>
           </CardContent>
         </Card>
       </div>
 
       {/* Filter & Data Management Section */}
       <Card className="shadow-none">
-        <CardHeader className="space-y-4 pb-4">
-          {/* Preset Buttons Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 text-xs font-medium text-muted-foreground flex items-center gap-1">
-                <Calendar className="size-3.5" /> Date:
-              </span>
-              {(
-                [
-                  ['all', 'All time'],
-                  ['today', 'Today'],
-                  ['yesterday', 'Yesterday'],
-                  ['7d', 'Last 7 days'],
-                  ['month', 'This month'],
-                  ['custom', 'Custom'],
-                ] as const
-              ).map(([key, label]) => (
-                <Button
-                  key={key}
-                  type="button"
-                  size="sm"
-                  variant={preset === key ? 'default' : 'outline'}
-                  className="h-8 text-xs cursor-pointer"
-                  onClick={() => applyPreset(key)}
-                >
-                  {label}
-                </Button>
-              ))}
-            </div>
-
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={handleResetFilters}
-              className="h-8 text-xs text-muted-foreground hover:text-foreground gap-1"
-            >
-              <RotateCcw className="size-3" />
-              Reset filters
-            </Button>
-          </div>
-
-          {/* Granular Filter Row: Date Pickers + Status + Event */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <CardHeader className="pb-4">
+          {/* Granular Filter Row: Date Range Picker + Status + Event + Reset */}
+          <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]">
             <div>
               <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                From Date (Sri Lanka)
+                Date Range (Sri Lanka)
               </label>
-              <Input
-                type="date"
-                value={fromDate}
-                onChange={(e) => {
-                  setFromDate(e.target.value);
-                  setPreset('custom');
+              <DateRangePicker
+                value={{ from: fromDate, to: toDate }}
+                align="start"
+                className="w-full"
+                onChange={(next) => {
+                  setFromDate(next.from);
+                  setToDate(next.to);
                   setOffset(0);
                 }}
-                className="h-9 text-xs"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                To Date (Sri Lanka)
-              </label>
-              <Input
-                type="date"
-                value={toDate}
-                onChange={(e) => {
-                  setToDate(e.target.value);
-                  setPreset('custom');
-                  setOffset(0);
-                }}
-                className="h-9 text-xs"
               />
             </div>
             <div>
@@ -480,6 +348,9 @@ export function NotificationsPage() {
                 <option value="SESSION_DELAY">Session Delay Alert</option>
               </select>
             </div>
+            <div className="flex justify-end">
+              <ResetButton onClick={handleResetFilters} />
+            </div>
           </div>
         </CardHeader>
 
@@ -498,16 +369,15 @@ export function NotificationsPage() {
                   <TableHead className="w-[200px]">Event</TableHead>
                   <TableHead>Recipient</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Cost (LKR)</TableHead>
-                  <TableHead className="text-center">Attempts</TableHead>
-                  <TableHead>Created (Asia/Colombo)</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead>Cost (LKR)</TableHead>
+                  <TableHead>Attempts</TableHead>
+                  <TableHead className="text-right">Created (Asia/Colombo)</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {loading && items.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="h-28 text-center text-sm text-muted-foreground">
+                    <TableCell colSpan={6} className="h-28 text-center text-sm text-muted-foreground">
                       <div className="flex items-center justify-center gap-2">
                         <RefreshCw className="size-4 animate-spin text-primary" />
                         <span>Loading notification records...</span>
@@ -516,7 +386,7 @@ export function NotificationsPage() {
                   </TableRow>
                 ) : items.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="h-28 text-center text-sm text-muted-foreground">
+                    <TableCell colSpan={6} className="h-28 text-center text-sm text-muted-foreground">
                       <div className="flex flex-col items-center justify-center gap-1">
                         <Filter className="size-5 text-muted-foreground/60 mb-1" />
                         <p className="font-medium text-foreground">No SMS notifications found</p>
@@ -553,19 +423,19 @@ export function NotificationsPage() {
                           ) : null}
                         </div>
                       </TableCell>
-                      <TableCell className="text-right font-mono text-xs">
+                      <TableCell className="font-mono text-xs tabular-nums">
                         {row.estimatedCost > 0 ? (
                           <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                            LKR {row.estimatedCost.toFixed(2)}
+                            {row.estimatedCost.toFixed(2)}
                           </span>
                         ) : (
-                          <span className="text-muted-foreground">LKR 0.00 (Free)</span>
+                          <span className="text-muted-foreground">0.00 (Free)</span>
                         )}
                       </TableCell>
-                      <TableCell className="text-center font-mono text-xs">
+                      <TableCell className="font-mono text-xs tabular-nums">
                         {row.attempts}
                       </TableCell>
-                      <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                      <TableCell className="text-right text-xs text-muted-foreground whitespace-nowrap">
                         {new Date(row.createdAt).toLocaleString('en-US', {
                           timeZone: 'Asia/Colombo',
                           year: 'numeric',
@@ -576,34 +446,6 @@ export function NotificationsPage() {
                           second: '2-digit',
                           hour12: true,
                         })}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {row.status === 'FAILED' || row.status === 'UNCERTAIN' ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            disabled={busyId === row.id}
-                            onClick={async () => {
-                              setBusyId(row.id);
-                              try {
-                                await api(`/clinic/notifications/${row.id}/retry`, {
-                                  method: 'POST',
-                                });
-                                await load();
-                              } catch (err) {
-                                setError(err instanceof ApiError ? err.message : 'Retry failed');
-                              } finally {
-                                setBusyId(null);
-                              }
-                            }}
-                            className="h-7 text-xs"
-                          >
-                            Retry
-                          </Button>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">-</span>
-                        )}
                       </TableCell>
                     </TableRow>
                   ))

@@ -1,4 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { formatCompactMoney } from '@/lib/utils';
 
 interface RevenueBreakdownChartProps {
   cash: string;
@@ -56,7 +57,7 @@ export function RevenueBreakdownChart({ cash, card, bank, total }: RevenueBreakd
                   cx="80"
                   cy="80"
                   r={radius}
-                  className="stroke-emerald-500 transition-all duration-700"
+                  className="stroke-[#1D4ED8] transition-all duration-700"
                   strokeWidth="18"
                   fill="none"
                   strokeDasharray={`${cashDash} ${circumference}`}
@@ -69,7 +70,7 @@ export function RevenueBreakdownChart({ cash, card, bank, total }: RevenueBreakd
                   cx="80"
                   cy="80"
                   r={radius}
-                  className="stroke-teal-500 transition-all duration-700"
+                  className="stroke-[#0EA5E9] transition-all duration-700"
                   strokeWidth="18"
                   fill="none"
                   strokeDasharray={`${cardDash} ${circumference}`}
@@ -82,7 +83,7 @@ export function RevenueBreakdownChart({ cash, card, bank, total }: RevenueBreakd
                   cx="80"
                   cy="80"
                   r={radius}
-                  className="stroke-sky-500 transition-all duration-700"
+                  className="stroke-[#93C5FD] transition-all duration-700"
                   strokeWidth="18"
                   fill="none"
                   strokeDasharray={`${bankDash} ${circumference}`}
@@ -96,8 +97,8 @@ export function RevenueBreakdownChart({ cash, card, bank, total }: RevenueBreakd
               <span className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wider">
                 Total
               </span>
-              <span className="text-sm font-bold text-foreground tabular-nums">
-                LKR {total}
+              <span className="text-sm font-bold text-foreground tabular-nums" title={`LKR ${total}`}>
+                LKR {formatCompactMoney(total)}
               </span>
             </div>
           </div>
@@ -107,11 +108,13 @@ export function RevenueBreakdownChart({ cash, card, bank, total }: RevenueBreakd
             {/* Cash item */}
             <div className="flex items-center justify-between text-xs">
               <div className="flex items-center gap-2">
-                <span className="size-3 rounded-full bg-emerald-500" />
+                <span className="size-3 rounded-full bg-[#1D4ED8]" />
                 <span className="font-medium text-foreground">Cash</span>
               </div>
               <div className="text-right">
-                <div className="font-semibold text-foreground tabular-nums">LKR {cash}</div>
+                <div className="font-semibold text-foreground tabular-nums" title={`LKR ${cash}`}>
+                  LKR {formatCompactMoney(cash)}
+                </div>
                 <div className="text-[11px] text-muted-foreground">{cashPct}%</div>
               </div>
             </div>
@@ -119,11 +122,13 @@ export function RevenueBreakdownChart({ cash, card, bank, total }: RevenueBreakd
             {/* Card POS item */}
             <div className="flex items-center justify-between text-xs">
               <div className="flex items-center gap-2">
-                <span className="size-3 rounded-full bg-teal-500" />
+                <span className="size-3 rounded-full bg-[#0EA5E9]" />
                 <span className="font-medium text-foreground">Card (POS)</span>
               </div>
               <div className="text-right">
-                <div className="font-semibold text-foreground tabular-nums">LKR {card}</div>
+                <div className="font-semibold text-foreground tabular-nums" title={`LKR ${card}`}>
+                  LKR {formatCompactMoney(card)}
+                </div>
                 <div className="text-[11px] text-muted-foreground">{cardPct}%</div>
               </div>
             </div>
@@ -131,11 +136,13 @@ export function RevenueBreakdownChart({ cash, card, bank, total }: RevenueBreakd
             {/* Bank Transfer item */}
             <div className="flex items-center justify-between text-xs">
               <div className="flex items-center gap-2">
-                <span className="size-3 rounded-full bg-sky-500" />
+                <span className="size-3 rounded-full bg-[#93C5FD]" />
                 <span className="font-medium text-foreground">Bank Transfer</span>
               </div>
               <div className="text-right">
-                <div className="font-semibold text-foreground tabular-nums">LKR {bank}</div>
+                <div className="font-semibold text-foreground tabular-nums" title={`LKR ${bank}`}>
+                  LKR {formatCompactMoney(bank)}
+                </div>
                 <div className="text-[11px] text-muted-foreground">{bankPct}%</div>
               </div>
             </div>

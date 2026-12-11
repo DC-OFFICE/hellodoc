@@ -26,6 +26,7 @@ import {
 } from '../common/money.js';
 import { PasswordService } from '../common/password.service.js';
 import { validatePasswordStrength } from '../common/password-policy.js';
+import { MailService } from '../mail/mail.service.js';
 import { PrismaPlatformService } from '../platform/prisma-platform.service.js';
 import { TenantSqlClient } from '../tenant-provisioning/tenant-sql.client.js';
 import { buildCategoryReport, type ReportCategory } from './category-reports.js';
@@ -114,10 +115,100 @@ export class BillingService {
     private readonly prisma: PrismaPlatformService,
     private readonly audit: AuditService,
     private readonly passwords: PasswordService,
+    private readonly mail: MailService,
   ) {}
 
+  private generateTemporaryPassword(): string {
+    const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const lower = 'abcdefghijkmnopqrstuvwxyz';
+    const digits = '23456789';
+    const symbols = '!@#$%&*?';
+    const all = upper + lower + digits + symbols;
+    const pick = (chars: string) => chars[randomBytes(1)[0]! % chars.length]!;
+    const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
+    for (let i = 0; i < 8; i += 1) {
+      chars.push(pick(all));
+    }
+    for (let i = chars.length - 1; i > 0; i -= 1) {
+      const j = randomBytes(1)[0]! % (i + 1);
+      [chars[i], chars[j]] = [chars[j]!, chars[i]!];
+    }
+    return chars.join('');
+  }
+
   async inviteCashier(ctx: ClinicContext, dto: InviteCashierDto) {
-    return this.inviteStaff(ctx, dto.email, 'CLINIC_CASHIER');
+    const email = normalizeEmail(dto.email);
+    await this.assertEmailAvailableForStaff(email);
+
+    const tempPassword = this.generateTemporaryPassword();
+    const passwordHash = await this.passwords.hash(tempPassword);
+    const defaultName = email.split('@')[0] || 'Cashier';
+
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: ctx.tenantId },
+      select: { clinicName: true },
+    });
+
+    const origin = (process.env.PUBLIC_WEB_ORIGIN ?? 'http://localhost:5173').split(',')[0]!.trim().replace(/\/$/, '');
+    const loginUrl = `${origin}/login`;
+
+    await this.prisma.$transaction(async (tx) => {
+      const existingUser = await tx.platformUser.findUnique({
+        where: { emailNormalized: email },
+      });
+
+      const user = existingUser
+        ? await tx.platformUser.update({
+            where: { id: existingUser.id },
+            data: {
+              passwordHash,
+              mustChangePassword: true,
+              active: true,
+            },
+          })
+        : await tx.platformUser.create({
+            data: {
+              name: defaultName,
+              email,
+              emailNormalized: email,
+              passwordHash,
+              mustChangePassword: true,
+            },
+          });
+
+      await tx.tenantMembership.upsert({
+        where: {
+          tenantId_userId_role: {
+            tenantId: ctx.tenantId,
+            userId: user.id,
+            role: 'CLINIC_CASHIER',
+          },
+        },
+        update: { active: true },
+        create: {
+          tenantId: ctx.tenantId,
+          userId: user.id,
+          role: 'CLINIC_CASHIER',
+        },
+      });
+
+      await this.mail.sendCashierInviteEmail({
+        to: email,
+        loginUrl,
+        tempPassword,
+        clinicName: tenant?.clinicName,
+      });
+    });
+
+    await this.audit.record({
+      actorId: ctx.userId,
+      action: 'cashier.invited',
+      targetType: 'tenant',
+      targetId: ctx.tenantId,
+      metadata: { email },
+    });
+
+    return { sent: true, email };
   }
 
   async inviteReceptionist(ctx: ClinicContext, dto: InviteCashierDto) {
@@ -1001,7 +1092,7 @@ export class BillingService {
              )
            ) AS bal
            FROM ${ctx.quotedSchema}.invoices i
-           WHERE i.status = 'ISSUED'
+           WHERE i.status IN ('ISSUED', 'DRAFT')
          ) s WHERE bal > 0`,
       );
       const row = sums.rows[0] as { cash: string; card: string; bank: string; collections: string; payment_count: number };

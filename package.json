@@ -29,7 +29,10 @@
     "db:down": "echo Docker is optional for HelloDoc local development."
   },
   "devDependencies": {
-    "concurrently": "^9.2.1",
-    "node-fetch": "^3.3.2"
+    "concurrently": "^9.2.1"
+  },
+  "dependencies": {
+    "radix-ui": "^1.8.4",
+    "recharts": "^3.11.3"
   }
 }

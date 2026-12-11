@@ -47,8 +47,8 @@ export function DoctorCalendarPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold text-foreground">My calendar</h1>
-        <p className="text-sm text-muted-foreground">
+        <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">My calendar</h1>
+        <p className="mt-0.5 hidden text-sm text-muted-foreground sm:block">
           Your consultation session dates, times and status. Use the arrows to move between weeks.
         </p>
       </div>

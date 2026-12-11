@@ -1,19 +1,46 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Badge } from '@/components/ui/badge';
+import { toast } from 'sonner';
+import {
+  Bookmark,
+  Calendar,
+  CalendarClock,
+  CheckCircle2,
+  Clock,
+  Copy,
+  ExternalLink,
+  Hash,
+  Link2,
+  PhoneCall,
+  Stethoscope,
+  User,
+  UserCheck,
+  XCircle,
+} from 'lucide-react';
 import { AppointmentTimingsCard } from '@/components/appointment-timings-card';
 import {
   APPOINTMENT_CANCELLATION_REASONS,
   CancellationReasonField,
 } from '@/components/cancellation-reason-field';
+import { DoctorAvatar } from '@/components/doctor-avatar';
+import { PatientAvatar } from '@/components/patient-avatar';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { addDaysIso, clinicTodayIso } from '@/features/sessions/utils/session-formatters';
 import { api, ApiError } from '@/lib/api';
 import type { Appointment, ConsultationSession } from '@/lib/clinic-types';
-import { appointmentDisplayStatus } from '@/lib/clinic-types';
+import { appointmentDisplayStatus, appointmentDisplayStatusTone } from '@/lib/clinic-types';
 
 export function AppointmentDetailPage() {
   const { id } = useParams();
@@ -30,7 +57,6 @@ export function AppointmentDetailPage() {
   const [newSessionId, setNewSessionId] = useState('');
   const [rescheduleReason, setRescheduleReason] = useState('');
   const [trackingUrl, setTrackingUrl] = useState<string | null>(null);
-  const [copyMsg, setCopyMsg] = useState<string | null>(null);
 
   const load = async () => {
     if (!id) return;
@@ -81,6 +107,28 @@ export function AppointmentDetailPage() {
   if (error) return <p className="text-sm text-destructive">{error}</p>;
   if (!appointment) return <p className="text-sm text-muted-foreground">Loading…</p>;
 
+  const statusTone = appointmentDisplayStatusTone(appointment);
+
+  const displayStatus = appointmentDisplayStatus(appointment);
+
+  const sessionTimeRange = `${
+    appointment.startAt
+      ? new Date(appointment.startAt).toLocaleTimeString('en-US', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true,
+        })
+      : '—'
+  } – ${
+    appointment.endAt
+      ? new Date(appointment.endAt).toLocaleTimeString('en-US', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true,
+        })
+      : '—'
+  }`;
+
   const onCancel = async () => {
     if (cancelReason.trim().length < 3 || !actionTarget) return;
     setBusy(true);
@@ -121,30 +169,56 @@ export function AppointmentDetailPage() {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="font-mono text-xs tracking-wide text-muted-foreground">
-            {appointment.bookingReference}
-          </p>
-          <h1 className="text-3xl font-semibold tracking-wider text-primary">
-            Queue #{appointment.queueDisplay}
-          </h1>
-          <div className="mt-2">
-            <Badge
-              tone={
-                appointment.status === 'CONFIRMED'
-                  ? 'active'
-                  : appointment.status === 'CANCELLED'
-                    ? 'suspended'
-                    : 'pending'
-              }
-            >
-              {appointmentDisplayStatus(appointment)}
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+              Queue #{appointment.queueDisplay}
+            </h1>
+            <Badge tone={statusTone} className="gap-1.5 px-2.5 py-1">
+              {appointment.status === 'CONFIRMED' ? (
+                <CheckCircle2 className="size-3.5" />
+              ) : null}
+              {displayStatus}
             </Badge>
           </div>
+          <p className="text-xs text-muted-foreground">
+            Booking Reference:{' '}
+            <span className="font-mono font-medium text-foreground/80">
+              {appointment.bookingReference}
+            </span>
+          </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+
+        {/* Action controls & inline tracking link box */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {trackingUrl ? (
+            <div className="flex max-w-full items-center gap-2 rounded-lg border border-border/80 bg-card px-3 py-1.5">
+              <div className="min-w-0">
+                <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Tracking Link
+                </p>
+                <p className="max-w-[240px] truncate font-mono text-xs text-foreground sm:max-w-[300px]">
+                  {trackingUrl}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                title="Copy tracking link"
+                onClick={async () => {
+                  await navigator.clipboard.writeText(trackingUrl);
+                  toast.success('Tracking link copied');
+                }}
+              >
+                <Copy className="size-3.5" />
+              </Button>
+            </div>
+          ) : null}
+
           {appointment.status === 'CONFIRMED' ? (
             <>
               {!appointment.checkedInAt ? (
@@ -161,7 +235,7 @@ export function AppointmentDetailPage() {
                       // Reload so the status badge reflects the check-in immediately.
                       const refreshed = await api<Appointment>(`/clinic/appointments/${appointment.id}`);
                       setAppointment(refreshed);
-                      setCopyMsg('Patient checked in');
+                      toast.success('Patient checked in');
                     } catch (err) {
                       setError(err instanceof ApiError ? err.message : 'Check-in failed');
                     } finally {
@@ -169,12 +243,13 @@ export function AppointmentDetailPage() {
                     }
                   }}
                 >
+                  <UserCheck className="size-4" />
                   Check in
                 </Button>
               ) : null}
               <Button
                 type="button"
-                variant="secondary"
+                variant="outline"
                 disabled={busy}
                 onClick={async () => {
                   setBusy(true);
@@ -185,7 +260,7 @@ export function AppointmentDetailPage() {
                     );
                     setTrackingUrl(link.url);
                     await navigator.clipboard.writeText(link.url);
-                    setCopyMsg('Tracking link copied');
+                    toast.success('Tracking link copied');
                   } catch (err) {
                     setError(err instanceof ApiError ? err.message : 'Tracking link failed');
                   } finally {
@@ -193,83 +268,101 @@ export function AppointmentDetailPage() {
                   }
                 }}
               >
+                <Link2 className="size-4" />
                 Copy Tracking Link
               </Button>
             </>
           ) : null}
+
           {/* Confirmed (or the booking that replaced a rescheduled one): reschedule and cancel are allowed.
               Checked in or cancelled: no further reschedule or cancel. */}
           {canChangeBooking ? (
             <>
               <Button type="button" variant="secondary" onClick={() => setShowReschedule(true)}>
+                <CalendarClock className="size-4" />
                 Reschedule
               </Button>
               <Button type="button" variant="outline" onClick={() => setShowCancel(true)}>
+                <XCircle className="size-4" />
                 Cancel
               </Button>
             </>
           ) : null}
-          <Link to="/appointments">
-            <Button type="button" variant="outline">
-              Back
-            </Button>
-          </Link>
         </div>
       </div>
 
-      {copyMsg ? <p className="text-sm text-primary">{copyMsg}</p> : null}
-      {trackingUrl ? (
-        <p className="break-all rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-          {trackingUrl}
-        </p>
-      ) : null}
-
+      {/* Patient & Session 2-column grid */}
       <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <h2 className="font-semibold">Patient</h2>
+        <Card className="overflow-hidden">
+          <CardHeader className="flex-row items-center gap-2 border-b border-border/60 bg-muted/35 px-5 py-3.5">
+            <User className="size-4 text-primary" />
+            <h2 className="text-sm font-semibold">Patient</h2>
           </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <p>{appointment.patientFullName}</p>
-            <p className="font-mono text-xs">{appointment.patientNumber}</p>
-            <Link to={`/patients/${appointment.patientId}`}>
-              <Button size="sm" variant="outline" type="button">
+          <CardContent className="flex flex-1 flex-col justify-between gap-5 p-5">
+            <div className="flex items-center gap-4">
+              <PatientAvatar
+                patientId={appointment.patientId}
+                displayName={appointment.patientFullName ?? 'Patient'}
+                size="lg"
+                className="shrink-0"
+              />
+              <div className="min-w-0 space-y-1">
+                <p className="truncate text-base font-semibold text-foreground">
+                  {appointment.patientFullName}
+                </p>
+                <span className="inline-flex items-center rounded-md border border-border/70 bg-muted/50 px-2 py-0.5 font-mono text-xs text-muted-foreground">
+                  {appointment.patientNumber}
+                </span>
+              </div>
+            </div>
+            <Link to={`/patients/${appointment.patientId}`} className="block">
+              <Button className="w-full" variant="default" type="button">
+                <ExternalLink className="size-4" />
                 Open patient
               </Button>
             </Link>
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader>
-            <h2 className="font-semibold">Session</h2>
+
+        <Card className="overflow-hidden">
+          <CardHeader className="flex-row items-center gap-2 border-b border-border/60 bg-muted/35 px-5 py-3.5">
+            <Stethoscope className="size-4 text-primary" />
+            <h2 className="text-sm font-semibold">Session</h2>
           </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <p>
-              <span className="text-muted-foreground">Doctor:</span> {appointment.doctorDisplayName}
-            </p>
-            <p>
-              <span className="text-muted-foreground">Date:</span> {appointment.localDate}
-            </p>
-            <p>
-              <span className="text-muted-foreground">Time:</span>{' '}
-              {appointment.startAt
-                ? new Date(appointment.startAt).toLocaleTimeString('en-US', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    hour12: true,
-                  })
-                : '—'}
-              {' – '}
-              {appointment.endAt
-                ? new Date(appointment.endAt).toLocaleTimeString('en-US', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    hour12: true,
-                  })
-                : '—'}
-            </p>
-            <Link to={`/sessions/${appointment.sessionId}`}>
-              <Button size="sm" variant="outline" type="button">
+          <CardContent className="flex flex-1 flex-col justify-between gap-5 p-5">
+            <div className="grid gap-4 sm:grid-cols-2 sm:items-center">
+              <div className="flex items-center gap-3.5">
+                {appointment.doctorId ? (
+                  <DoctorAvatar
+                    doctorId={appointment.doctorId}
+                    displayName={appointment.doctorDisplayName ?? 'Doctor'}
+                    size="lg"
+                    className="shrink-0"
+                  />
+                ) : null}
+                <div className="min-w-0">
+                  <p className="truncate text-base font-semibold text-foreground">
+                    {appointment.doctorDisplayName}
+                  </p>
+                  <p className="text-xs text-muted-foreground">Doctor</p>
+                </div>
+              </div>
+
+              <div className="space-y-2 text-sm sm:border-l sm:border-border/60 sm:pl-4">
+                <div className="flex items-center gap-2 text-foreground">
+                  <Calendar className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="font-medium">{appointment.localDate}</span>
+                </div>
+                <div className="flex items-center gap-2 text-foreground">
+                  <Clock className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="font-medium">{sessionTimeRange}</span>
+                </div>
+              </div>
+            </div>
+
+            <Link to={`/sessions/${appointment.sessionId}`} className="block">
+              <Button className="w-full" variant="secondary" type="button">
+                <ExternalLink className="size-4" />
                 Open session
               </Button>
             </Link>
@@ -277,107 +370,175 @@ export function AppointmentDetailPage() {
         </Card>
       </div>
 
-      <Card>
-        <CardHeader>
-          <h2 className="font-semibold">Booking details</h2>
+      {/* Booking Details */}
+      <Card className="overflow-hidden">
+        <CardHeader className="flex-row items-center gap-2 border-b border-border/60 bg-muted/35 px-5 py-3.5">
+          <Calendar className="size-4 text-primary" />
+          <h2 className="text-sm font-semibold">Booking Details</h2>
         </CardHeader>
-        <CardContent className="grid gap-2 text-sm sm:grid-cols-2">
-          <p>
-            <span className="text-muted-foreground">Source:</span> {appointment.bookingSource}
-          </p>
-          <p>
-            <span className="text-muted-foreground">Created:</span>{' '}
-            {new Date(appointment.createdAt).toLocaleString()}
-          </p>
-          {appointment.internalNotes ? (
-            <p className="sm:col-span-2">
-              <span className="text-muted-foreground">Notes:</span> {appointment.internalNotes}
-            </p>
-          ) : null}
-          {appointment.cancellationReason ? (
-            <p className="sm:col-span-2">
-              <span className="text-muted-foreground">Cancellation:</span> {appointment.cancellationReason}
-            </p>
-          ) : null}
-          {appointment.status === 'RESCHEDULED' && currentBooking ? (
-            <p className="sm:col-span-2">
-              <span className="text-muted-foreground">Rescheduled to:</span>{' '}
-              <Link className="text-primary underline" to={`/appointments/${currentBooking.id}`}>
-                {currentBooking.bookingReference}
-              </Link>{' '}
-              ({appointmentDisplayStatus(currentBooking)}
-              {currentBooking.localDate ? ` · ${currentBooking.localDate}` : ''})
-            </p>
-          ) : null}
-          {appointment.rescheduledFromId ? (
-            <p className="sm:col-span-2">
-              <span className="text-muted-foreground">Rescheduled from:</span>{' '}
-              <Link className="text-primary underline" to={`/appointments/${appointment.rescheduledFromId}`}>
-                previous appointment
-              </Link>
-            </p>
+        <CardContent className="p-5">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="space-y-1">
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Bookmark className="size-3.5" />
+                Booking Reference
+              </p>
+              <p className="font-mono text-sm font-semibold text-foreground">
+                {appointment.bookingReference}
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Hash className="size-3.5" />
+                Queue Number
+              </p>
+              <p className="text-sm font-semibold text-foreground">#{appointment.queueDisplay}</p>
+            </div>
+
+            <div className="space-y-1">
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <CheckCircle2 className="size-3.5" />
+                Status
+              </p>
+              <div>
+                <Badge tone={statusTone}>{displayStatus}</Badge>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <PhoneCall className="size-3.5" />
+                Source
+              </p>
+              <p className="text-sm font-semibold text-foreground">{appointment.bookingSource}</p>
+            </div>
+
+            <div className="space-y-1">
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Clock className="size-3.5" />
+                Created
+              </p>
+              <p className="text-sm font-medium text-foreground">
+                {new Date(appointment.createdAt).toLocaleString()}
+              </p>
+            </div>
+          </div>
+
+          {appointment.internalNotes ||
+          appointment.cancellationReason ||
+          (appointment.status === 'RESCHEDULED' && currentBooking) ||
+          appointment.rescheduledFromId ? (
+            <div className="mt-4 space-y-2 border-t border-border/60 pt-4 text-sm">
+              {appointment.internalNotes ? (
+                <p>
+                  <span className="text-muted-foreground">Notes:</span> {appointment.internalNotes}
+                </p>
+              ) : null}
+              {appointment.cancellationReason ? (
+                <p>
+                  <span className="text-muted-foreground">Cancellation:</span>{' '}
+                  {appointment.cancellationReason}
+                </p>
+              ) : null}
+              {appointment.status === 'RESCHEDULED' && currentBooking ? (
+                <p>
+                  <span className="text-muted-foreground">Rescheduled to:</span>{' '}
+                  <Link className="text-primary underline" to={`/appointments/${currentBooking.id}`}>
+                    {currentBooking.bookingReference}
+                  </Link>{' '}
+                  ({appointmentDisplayStatus(currentBooking)}
+                  {currentBooking.localDate ? ` · ${currentBooking.localDate}` : ''})
+                </p>
+              ) : null}
+              {appointment.rescheduledFromId ? (
+                <p>
+                  <span className="text-muted-foreground">Rescheduled from:</span>{' '}
+                  <Link
+                    className="text-primary underline"
+                    to={`/appointments/${appointment.rescheduledFromId}`}
+                  >
+                    previous appointment
+                  </Link>
+                </p>
+              ) : null}
+            </div>
           ) : null}
         </CardContent>
       </Card>
 
+      {/* Queue Timeline / Visit Timings */}
       <AppointmentTimingsCard appointment={appointment} />
 
-      {showCancel ? (
-        <Card>
-          <CardHeader>
-            <h2 className="font-semibold">Cancel appointment</h2>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <p className="text-sm text-muted-foreground">
+      {/* Cancel Dialog */}
+      <Dialog
+        open={showCancel}
+        onOpenChange={(next) => {
+          if (busy) return;
+          setShowCancel(next);
+          if (!next) setCancelReason('');
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <XCircle className="size-4 text-destructive" />
+              Cancel appointment
+            </DialogTitle>
+            <DialogDescription>
               {actionTarget && actionTarget.id !== appointment.id
-                ? `This cancels the current booking ${actionTarget.bookingReference}. `
+                ? `Cancels ${actionTarget.bookingReference}. `
                 : ''}
-              Queue number {actionTarget?.queueDisplay ?? appointment.queueDisplay} remains reserved and will
-              not be reused.
-            </p>
-            <CancellationReasonField
-              id="appointment-cancel-reason"
-              reasons={APPOINTMENT_CANCELLATION_REASONS}
-              onChange={setCancelReason}
-            />
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                disabled={busy || cancelReason.trim().length < 3}
-                onClick={() => void onCancel()}
-              >
-                Confirm cancel
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setShowCancel(false);
-                  setCancelReason('');
-                }}
-              >
-                Close
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      ) : null}
+              Queue #{actionTarget?.queueDisplay ?? appointment.queueDisplay} remains reserved.
+            </DialogDescription>
+          </DialogHeader>
+          <CancellationReasonField
+            id="appointment-cancel-reason"
+            reasons={APPOINTMENT_CANCELLATION_REASONS}
+            onChange={setCancelReason}
+          />
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                setShowCancel(false);
+                setCancelReason('');
+              }}
+            >
+              Keep
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={busy || cancelReason.trim().length < 3}
+              onClick={() => void onCancel()}
+            >
+              {busy ? 'Cancelling…' : 'Confirm cancel'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
+      {/* Reschedule Panel */}
       {showReschedule ? (
-        <Card>
-          <CardHeader>
-            <h2 className="font-semibold">Reschedule appointment</h2>
+        <Card className="overflow-hidden">
+          <CardHeader className="flex-row items-center gap-2 border-b border-border/60 bg-muted/35 px-5 py-3.5">
+            <CalendarClock className="size-4 text-primary" />
+            <h2 className="text-sm font-semibold">Reschedule appointment</h2>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-4 p-5">
             {actionTarget && actionTarget.id !== appointment.id ? (
               <p className="text-sm text-muted-foreground">
                 This reschedules the current booking {actionTarget.bookingReference}.
               </p>
             ) : null}
-            <div>
+            <div className="space-y-1.5">
               <Label>New session</Label>
               <select
-                className="h-9 w-full rounded-md border border-input bg-background text-foreground px-3 text-sm shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
+                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
                 value={newSessionId}
                 onChange={(e) => setNewSessionId(e.target.value)}
               >
@@ -394,7 +555,7 @@ export function AppointmentDetailPage() {
                 ))}
               </select>
             </div>
-            <div>
+            <div className="space-y-1.5">
               <Label>Reason (optional)</Label>
               <Input
                 value={rescheduleReason}

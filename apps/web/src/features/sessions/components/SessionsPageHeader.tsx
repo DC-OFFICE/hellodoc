@@ -3,12 +3,12 @@ import { Button } from '@/components/ui/button';
 
 export function SessionsPageHeader({ onCreate }: { onCreate: () => void }) {
   return (
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">
           Consultation Sessions
         </h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">
+        <p className="mt-0.5 hidden text-sm text-muted-foreground sm:block">
           Manage doctor schedules, availability and consultation periods.
         </p>
       </div>
