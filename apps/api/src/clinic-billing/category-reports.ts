@@ -117,7 +117,7 @@ const REVENUE_COLUMNS: ReportColumn[] = [
 ];
 
 /** Label for money on invoices that are not linked to an appointment. */
-const NO_APPOINTMENT = 'No appointment';
+const NO_APPOINTMENT = 'Direct / Walk-in Services';
 
 function revenueSummary(rows: ReportRow[]) {
   const collections = sumMoney(rows, 'collections');

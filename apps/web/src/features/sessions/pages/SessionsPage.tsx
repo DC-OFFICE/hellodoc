@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
+import {
+  AppointmentBookingDialog,
+  type AppointmentBookingDefaults,
+} from '@/components/appointment-booking-dialog';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -15,7 +19,6 @@ import {
 import { SessionDetailDialog } from '../components/SessionDetailDialog';
 import { OpenSessionsPanel } from '../components/OpenSessionsPanel';
 import { SessionEmptyState } from '../components/SessionEmptyState';
-import { SessionsCalendarView } from '../components/SessionsCalendarView';
 import { SessionsMonthView } from '../components/SessionsMonthView';
 import { SessionsDataTable, type SessionRow } from '../components/SessionsDataTable';
 import { SessionsPageHeader } from '../components/SessionsPageHeader';
@@ -29,7 +32,6 @@ import {
   addDaysIso,
   clinicTodayIso,
   monthGridDates,
-  startOfWeekIso,
 } from '../utils/session-formatters';
 
 const CALENDAR_PAGE_LIMIT = 200;
@@ -43,8 +45,6 @@ export function SessionsPage() {
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  // Calendar view: month by default, any date inside the visible month or week.
-  const [calendarMode, setCalendarMode] = useState<'month' | 'week'>('month');
   const [calendarDate, setCalendarDate] = useState(() => filters.from || clinicTodayIso());
   const [calendarItems, setCalendarItems] = useState<ConsultationSession[]>([]);
   const [calendarLoading, setCalendarLoading] = useState(false);
@@ -59,6 +59,12 @@ export function SessionsPage() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [startInEdit, setStartInEdit] = useState(false);
+
+  // Appointment Booking Dialog state (stay on Sessions page instead of navigating away)
+  const [bookingOpen, setBookingOpen] = useState(false);
+  const [bookingDefaults, setBookingDefaults] = useState<AppointmentBookingDefaults | undefined>(
+    undefined,
+  );
 
   useEffect(() => {
     if (detailId) {
@@ -179,20 +185,18 @@ export function SessionsPage() {
     }
   }, [filters.view, filters.from]);
 
-  const weekStart = startOfWeekIso(calendarDate);
-
-  // The visible month or week. A custom From/To range narrows it; the default range does not.
+  // The visible month. A custom From/To range narrows it; the default range does not.
   const calendarRange = useMemo(() => {
-    const days = calendarMode === 'month' ? monthGridDates(calendarDate) : null;
-    const from = days ? days[0]! : weekStart;
-    const to = days ? days[days.length - 1]! : addDaysIso(weekStart, 6);
+    const days = monthGridDates(calendarDate);
+    const from = days[0]!;
+    const to = days[days.length - 1]!;
     const today = clinicTodayIso();
     if (filters.from === today && filters.to === today) return { from, to };
     return {
       from: filters.from > from ? filters.from : from,
       to: filters.to && filters.to < to ? filters.to : to,
     };
-  }, [calendarMode, calendarDate, weekStart, filters.from, filters.to]);
+  }, [calendarDate, filters.from, filters.to]);
 
   // The calendar loads its own visible range so a busy month is never cut off by the list limit.
   useEffect(() => {
@@ -285,7 +289,6 @@ export function SessionsPage() {
 
   const handleReset = useCallback(() => {
     setCalendarDate(clinicTodayIso());
-    setCalendarMode('month');
     reset();
   }, [reset]);
 
@@ -378,54 +381,14 @@ export function SessionsPage() {
 
               {!error && filters.view === 'calendar' ? (
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-3">
-                    <div
-                      className="inline-flex items-center rounded-md border border-border bg-muted/40 p-0.5"
-                      role="group"
-                      aria-label="Calendar period"
-                    >
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={calendarMode === 'month' ? 'default' : 'ghost'}
-                        aria-pressed={calendarMode === 'month'}
-                        onClick={() => setCalendarMode('month')}
-                      >
-                        Month View
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={calendarMode === 'week' ? 'default' : 'ghost'}
-                        aria-pressed={calendarMode === 'week'}
-                        onClick={() => setCalendarMode('week')}
-                      >
-                        Week View
-                      </Button>
-                    </div>
-                    {calendarLoading ? <Skeleton className="h-4 w-24" /> : null}
-                  </div>
-                  {calendarMode === 'month' ? (
-                    <SessionsMonthView
-                      sessions={calendarSessions}
-                      anchorDate={calendarDate}
-                      onAnchorChange={setCalendarDate}
-                      onCreateDate={(date) => openCreate({ date })}
-                      onSelectSession={(id) => openSessionDetail(id, false)}
-                      onOpenWeek={(date) => {
-                        setCalendarDate(date);
-                        setCalendarMode('week');
-                      }}
-                    />
-                  ) : (
-                    <SessionsCalendarView
-                      sessions={calendarSessions}
-                      weekStart={weekStart}
-                      onWeekChange={setCalendarDate}
-                      onCreateDate={(date) => openCreate({ date })}
-                      onSelectSession={(id) => openSessionDetail(id, false)}
-                    />
-                  )}
+                  {calendarLoading ? <Skeleton className="h-4 w-24" /> : null}
+                  <SessionsMonthView
+                    sessions={calendarSessions}
+                    anchorDate={calendarDate}
+                    onAnchorChange={setCalendarDate}
+                    onCreateDate={(date) => openCreate({ date })}
+                    onSelectSession={(id) => openSessionDetail(id, false)}
+                  />
                 </div>
               ) : null}
             </div>
@@ -446,6 +409,17 @@ export function SessionsPage() {
         sessionId={selectedSessionId}
         initialEdit={startInEdit}
         onUpdated={() => void load()}
+        onBookAppointment={(session) => {
+          setBookingDefaults({ sessionId: session.id, doctorId: session.doctorId });
+          setBookingOpen(true);
+        }}
+      />
+
+      <AppointmentBookingDialog
+        open={bookingOpen}
+        onOpenChange={setBookingOpen}
+        defaults={bookingDefaults}
+        onBooked={() => void load()}
       />
     </div>
   );

@@ -1,7 +1,26 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { PauseCircle } from 'lucide-react';
-import { BackButton } from '@/components/action-buttons';
+import { useParams } from 'react-router-dom';
+import {
+  ArrowRight,
+  Calendar,
+  CheckCircle2,
+  Info,
+  Pause,
+  PauseCircle,
+  PhoneCall,
+  Play,
+  Radio,
+  RotateCcw,
+  SkipForward,
+  Stethoscope,
+  Users,
+} from 'lucide-react';
+import {
+  AppointmentBookingDialog,
+  type AppointmentBookingDefaults,
+} from '@/components/appointment-booking-dialog';
+import { DoctorAvatar } from '@/components/doctor-avatar';
+import { SessionDetailDialog } from '@/features/sessions/components/SessionDetailDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -26,6 +45,8 @@ type QueueEntry = {
   state: string;
   patientFullName: string | null;
   patientNumber: string | null;
+  patientAgeYears?: number | null;
+  patientSex?: string | null;
   checkedInAt: string | null;
   heldAt: string | null;
   holdReason: string | null;
@@ -48,6 +69,7 @@ type QueueBoard = {
   revision: number;
   session: {
     id: string;
+    doctorId: string | null;
     doctorDisplayName: string | null;
     localDate: string;
     startAt: string;
@@ -81,16 +103,43 @@ const HOLD_REASONS = [
   'Patient requested later turn',
 ] as const;
 
+const SKIP_REASONS = [
+  'Patient did not respond when called',
+  'Patient stepped out temporarily',
+  'Not ready for consultation',
+  'Patient requested to be skipped',
+] as const;
+
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000/api';
+
+function formatPatientSex(sex: string | null | undefined): string | null {
+  if (!sex || sex === 'UNKNOWN') return null;
+  return sex.charAt(0).toUpperCase() + sex.slice(1).toLowerCase();
+}
+
+function formatPatientDetails(entry: QueueEntry): string[] {
+  const parts: string[] = [];
+  if (entry.patientNumber) parts.push(entry.patientNumber);
+  if (typeof entry.patientAgeYears === 'number') parts.push(`${entry.patientAgeYears} years`);
+  const sex = formatPatientSex(entry.patientSex);
+  if (sex) parts.push(sex);
+  return parts;
+}
 
 export function SessionQueuePage() {
   const { id } = useParams();
   const [board, setBoard] = useState<QueueBoard | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [skipReason, setSkipReason] = useState('');
   const [confirmComplete, setConfirmComplete] = useState(false);
-  const [skipId, setSkipId] = useState<string | null>(null);
+  const [skipTarget, setSkipTarget] = useState<QueueEntry | null>(null);
+  const [skipReasonChoice, setSkipReasonChoice] = useState<string>(SKIP_REASONS[0]);
+  const [skipCustomReason, setSkipCustomReason] = useState('');
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [bookingOpen, setBookingOpen] = useState(false);
+  const [bookingDefaults, setBookingDefaults] = useState<AppointmentBookingDefaults | undefined>(
+    undefined,
+  );
   const [pauseDialogOpen, setPauseDialogOpen] = useState(false);
   const [pauseReasons, setPauseReasons] = useState<string[]>(DEFAULT_PAUSE_REASONS);
   const [pauseReasonChoice, setPauseReasonChoice] = useState<string>(DEFAULT_PAUSE_REASONS[0]);
@@ -99,6 +148,7 @@ export function SessionQueuePage() {
   const [holdReasonChoice, setHoldReasonChoice] = useState<string>(HOLD_REASONS[0]);
   const [holdCustomReason, setHoldCustomReason] = useState('');
   const [connection, setConnection] = useState<'live' | 'polling' | 'offline'>('polling');
+  const [secondaryTab, setSecondaryTab] = useState<'booked' | 'held' | 'skipped'>('booked');
   const revisionRef = useRef(0);
 
   const load = useCallback(async () => {
@@ -202,80 +252,138 @@ export function SessionQueuePage() {
 
   const EntryRow = ({
     entry,
+    index,
     actions,
   }: {
     entry: QueueEntry;
+    index?: number;
     actions?: ReactNode;
   }) => (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2">
-      <div>
-        <p className="font-mono text-lg font-semibold tracking-wide">#{entry.queueDisplay}</p>
-        <p className="text-sm text-foreground">{entry.patientFullName}</p>
-        <p className="font-mono text-xs text-muted-foreground">{entry.patientNumber}</p>
-        {entry.state === 'HELD' && (entry.holdReason || entry.heldAt) ? (
-          <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
-            Hold: {entry.holdReason || 'No reason recorded'}
-            {entry.heldAt ? ` · ${new Date(entry.heldAt).toLocaleString()}` : ''}
-          </p>
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/80 bg-card px-3.5 py-2.5 transition-colors hover:bg-muted/20">
+      <div className="flex min-w-0 items-center gap-3">
+        {typeof index === 'number' ? (
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-xs font-semibold text-primary tabular-nums">
+            {index + 1}
+          </span>
         ) : null}
-        {entry.state === 'SKIPPED' && (entry.skipReason || entry.skippedAt) ? (
-          <p className="mt-1 text-xs text-muted-foreground">
-            Skipped: {entry.skipReason || 'No reason recorded'}
-            {entry.skippedAt ? ` · ${new Date(entry.skippedAt).toLocaleString()}` : ''}
+        <p className="font-mono text-base font-bold tracking-wide text-foreground tabular-nums">
+          #{entry.queueDisplay}
+        </p>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold text-foreground">
+            {entry.patientFullName ?? 'Patient'}
           </p>
-        ) : null}
+          <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            {formatPatientDetails(entry).map((part, idx) => (
+              <span key={part} className={idx === 0 && entry.patientNumber ? 'font-mono' : undefined}>
+                {idx > 0 ? <span className="mr-1.5 text-border">|</span> : null}
+                {part}
+              </span>
+            ))}
+          </p>
+          {entry.state === 'HELD' && (entry.holdReason || entry.heldAt) ? (
+            <p className="mt-0.5 text-xs text-amber-700 dark:text-amber-300">
+              Hold: {entry.holdReason || 'No reason recorded'}
+              {entry.heldAt ? ` · ${new Date(entry.heldAt).toLocaleString()}` : ''}
+            </p>
+          ) : null}
+          {entry.state === 'SKIPPED' && (entry.skipReason || entry.skippedAt) ? (
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Skipped: {entry.skipReason || 'No reason recorded'}
+              {entry.skippedAt ? ` · ${new Date(entry.skippedAt).toLocaleString()}` : ''}
+            </p>
+          ) : null}
+        </div>
       </div>
-      <div className="flex flex-wrap gap-2">{actions}</div>
+      <div className="flex flex-wrap items-center gap-2">{actions}</div>
     </div>
   );
 
+  const nowPrimary = board.currentInService ?? board.currentCalled;
+  const nowPrimaryLabel = board.currentInService ? 'IN SERVICE' : board.currentCalled ? 'CALLED' : null;
+  const secondaryList =
+    secondaryTab === 'booked'
+      ? board.reserved
+      : secondaryTab === 'held'
+        ? board.held
+        : board.skipped;
+
   return (
     <div className="space-y-4">
-      <div>
-        <BackButton to="/sessions" label="Back to sessions" />
-      </div>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold tracking-[0.16em] text-primary uppercase">
-            Clinic Management / Sessions / Queue
-          </p>
-          <h1 className="text-2xl font-semibold">{board.session.doctorDisplayName}</h1>
-          <p className="text-sm text-muted-foreground">
-            {board.session.localDate} · status {board.session.status}
-          </p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <Badge tone={board.session.status === 'OPEN' ? 'active' : 'pending'}>
-              {board.session.status}
-            </Badge>
-            <Badge tone="default">{connection}</Badge>
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          {board.session.doctorId ? (
+            <DoctorAvatar
+              doctorId={board.session.doctorId}
+              displayName={board.session.doctorDisplayName ?? 'Doctor'}
+              status={board.session.status === 'OPEN' ? 'ACTIVE' : undefined}
+              size="xl"
+            />
+          ) : null}
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+              {board.session.doctorDisplayName}
+            </h1>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              Session: {board.session.localDate} · status {board.session.status}
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Badge
+                tone={board.session.status === 'OPEN' ? 'active' : 'pending'}
+                className="gap-1.5 font-semibold"
+              >
+                <span
+                  className={
+                    board.session.status === 'OPEN'
+                      ? 'size-1.5 rounded-full bg-emerald-500'
+                      : 'size-1.5 rounded-full bg-amber-500'
+                  }
+                />
+                {board.session.status}
+              </Badge>
+              <Badge tone="default" className="gap-1.5 font-semibold">
+                <Radio className="size-3" />
+                {connection.toUpperCase()}
+              </Badge>
+            </div>
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Link to={`/sessions/${id}`}>
-            <Button type="button" variant="outline">
-              Session detail
-            </Button>
-          </Link>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="gap-1.5"
+            onClick={() => setDetailOpen(true)}
+          >
+            <Info className="size-4 text-muted-foreground" />
+            Session detail
+          </Button>
           {board.session.status === 'SCHEDULED' || board.session.status === 'DELAYED' ? (
             <Button
               type="button"
               disabled={busy}
+              className="gap-1.5"
               onClick={() => void run(() => api(`/clinic/sessions/${id}/open`, { method: 'POST', json: {} }))}
             >
+              <Play className="size-4" />
               Open session
             </Button>
           ) : null}
           {board.session.status === 'OPEN' ? (
             <Button
               type="button"
-              variant="secondary"
+              variant="outline"
               disabled={busy}
+              className="gap-1.5"
               onClick={() => {
                 setPauseReasonChoice(pauseReasons[0] ?? 'OTHER');
                 setPauseCustomReason('');
                 setPauseDialogOpen(true);
               }}
             >
+              <Pause className="size-4 text-muted-foreground" />
               Pause
             </Button>
           ) : null}
@@ -283,18 +391,22 @@ export function SessionQueuePage() {
             <Button
               type="button"
               disabled={busy}
+              className="gap-1.5"
               onClick={() => void run(() => api(`/clinic/sessions/${id}/resume`, { method: 'POST', json: {} }))}
             >
+              <Play className="size-4" />
               Resume
             </Button>
           ) : null}
           <Button
             type="button"
             disabled={busy || board.session.status !== 'OPEN'}
+            className="gap-1.5"
             onClick={() =>
               void run(() => api(`/clinic/sessions/${id}/queue/call-next`, { method: 'POST', json: {} }))
             }
           >
+            <Play className="size-4" />
             Call Next
           </Button>
           {canComplete ? (
@@ -303,102 +415,251 @@ export function SessionQueuePage() {
               variant="outline"
               disabled={busy || patientWithDoctor}
               title={patientWithDoctor ? 'Finish the current consultation first' : undefined}
+              className="gap-1.5"
               onClick={() => setConfirmComplete(true)}
             >
+              <CheckCircle2 className="size-4 text-primary" />
               Complete session
             </Button>
           ) : null}
         </div>
       </div>
 
-      {confirmComplete && canComplete ? (
-        <Card className="border-amber-300 bg-amber-50/60 dark:border-amber-500/30 dark:bg-amber-500/10">
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm">
-            <p>
-              Complete this session and set it to <strong>Closed</strong>?
+      {/* Patient Flow Strip */}
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/80 bg-card px-4 py-2.5 text-xs">
+        <span className="mr-1 flex items-center gap-1.5 font-medium text-muted-foreground">
+          <Users className="size-3.5" />
+          Patient Flow:
+        </span>
+        <span
+          className={
+            board.reserved.length > 0
+              ? 'inline-flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 font-medium text-foreground'
+              : 'inline-flex items-center gap-1.5 rounded-md bg-muted/50 px-2.5 py-1 text-muted-foreground'
+          }
+        >
+          <Calendar className="size-3.5" />
+          Booked ({board.reserved.length})
+        </span>
+        <ArrowRight className="size-3.5 text-muted-foreground" />
+        <span
+          className={
+            board.waiting.length > 0
+              ? 'inline-flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 font-medium text-foreground'
+              : 'inline-flex items-center gap-1.5 rounded-md bg-muted/50 px-2.5 py-1 text-muted-foreground'
+          }
+        >
+          <Users className="size-3.5" />
+          Waiting ({board.waiting.length})
+        </span>
+        <ArrowRight className="size-3.5 text-muted-foreground" />
+        <span
+          className={
+            board.called.length > 0
+              ? 'inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2.5 py-1 font-semibold text-primary'
+              : 'inline-flex items-center gap-1.5 rounded-md bg-muted/50 px-2.5 py-1 text-muted-foreground'
+          }
+        >
+          <PhoneCall className="size-3.5" />
+          Called ({board.called.length})
+        </span>
+        <ArrowRight className="size-3.5 text-muted-foreground" />
+        <span
+          className={
+            board.inService.length > 0
+              ? 'inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2.5 py-1 font-semibold text-primary'
+              : 'inline-flex items-center gap-1.5 rounded-md bg-muted/50 px-2.5 py-1 text-muted-foreground'
+          }
+        >
+          <Stethoscope className="size-3.5" />
+          In service ({board.inService.length})
+        </span>
+        <ArrowRight className="size-3.5 text-muted-foreground" />
+        <span
+          className={
+            board.completed.length > 0
+              ? 'inline-flex items-center gap-1.5 rounded-md bg-emerald-500/10 px-2.5 py-1 font-semibold text-emerald-700 dark:text-emerald-300'
+              : 'inline-flex items-center gap-1.5 rounded-md bg-muted/50 px-2.5 py-1 text-muted-foreground'
+          }
+        >
+          <CheckCircle2 className="size-3.5" />
+          Completed ({board.completed.length})
+        </span>
+      </div>
+
+      <Dialog open={confirmComplete && canComplete} onOpenChange={setConfirmComplete}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Complete session</DialogTitle>
+            <DialogDescription>
+              Close this session?
               {unseenCount > 0
-                ? ` ${unseenCount} patient(s) not yet seen will be marked as no-show.`
-                : ' All booked patients have been seen.'}
-            </p>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setConfirmComplete(false);
-                  void run(() =>
-                    api(`/clinic/sessions/${id}/close`, {
-                      method: 'POST',
-                      json: { unresolvedPolicy: 'MARK_NO_SHOW', note: 'Completed by staff' },
-                    }),
-                  );
-                }}
-              >
-                Complete session
-              </Button>
-              <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirmComplete(false)}>
-                Keep open
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      ) : null}
+                ? ` ${unseenCount} unseen patient(s) will be marked no-show.`
+                : ' All patients seen.'}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setConfirmComplete(false)}
+            >
+              Keep open
+            </Button>
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setConfirmComplete(false);
+                void run(() =>
+                  api(`/clinic/sessions/${id}/close`, {
+                    method: 'POST',
+                    json: { unresolvedPolicy: 'MARK_NO_SHOW', note: 'Completed by staff' },
+                  }),
+                );
+              }}
+            >
+              Complete session
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {error ? <p className="text-sm text-red-700">{error}</p> : null}
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-1">
-          <CardHeader>
-            <h2 className="font-semibold">Now</h2>
+      <div className="grid gap-4 lg:grid-cols-12">
+        <Card className="shadow-none lg:col-span-5 lg:h-[240px]">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 px-5 pt-4 pb-2.5">
+            <h2 className="flex items-center gap-2 text-base font-semibold">
+              <PhoneCall className="size-4 text-primary" />
+              Now
+            </h2>
+            {board.currentInService ? (
+              <Badge tone="active" className="gap-1.5 font-medium">
+                <span className="size-1.5 rounded-full bg-emerald-500" />
+                In Service
+              </Badge>
+            ) : board.currentCalled ? (
+              <Badge tone="pending" className="gap-1.5 font-medium">
+                <span className="size-1.5 rounded-full bg-amber-500" />
+                Called
+              </Badge>
+            ) : (
+              <Badge tone="default">Idle</Badge>
+            )}
           </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="rounded-lg bg-teal-500/10 p-4 text-center">
-              <p className="text-xs uppercase tracking-wide text-primary">Called</p>
-              <p className="text-4xl font-semibold text-primary">
-                {board.currentCalled ? `#${board.currentCalled.queueDisplay}` : '—'}
-              </p>
+          <CardContent className="space-y-2.5 px-5 pt-0 pb-4">
+            <div className="rounded-xl border border-primary/15 bg-primary/5 px-4 py-3">
+              {nowPrimary ? (
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <p className="text-[11px] font-semibold tracking-wider text-primary uppercase">
+                      {nowPrimaryLabel}
+                    </p>
+                    <p className="mt-0.5 font-mono text-3xl font-bold tracking-tight text-primary tabular-nums">
+                      #{nowPrimary.queueDisplay}
+                    </p>
+                  </div>
+                  <div className="min-w-0 text-left sm:text-right">
+                    <p className="truncate text-base font-semibold text-foreground">
+                      {nowPrimary.patientFullName ?? 'Patient'}
+                    </p>
+                    <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground sm:justify-end">
+                      {formatPatientDetails(nowPrimary).map((part, idx) => (
+                        <span
+                          key={part}
+                          className={idx === 0 && nowPrimary.patientNumber ? 'font-mono' : undefined}
+                        >
+                          {idx > 0 ? <span className="mr-1.5 text-border">|</span> : null}
+                          {part}
+                        </span>
+                      ))}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="py-2 text-center">
+                  <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                    No active patient
+                  </p>
+                  <p className="mt-0.5 font-mono text-2xl font-semibold text-muted-foreground">—</p>
+                </div>
+              )}
             </div>
-            <div className="rounded-lg bg-muted/40 p-4 text-center">
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">In service</p>
-              <p className="text-3xl font-semibold text-foreground">
-                {board.currentInService ? `#${board.currentInService.queueDisplay}` : '—'}
-              </p>
+
+            <div className="grid grid-cols-2 divide-x divide-border rounded-lg border border-border/80 bg-muted/20">
+              <div className="px-3 py-2 text-center">
+                <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+                  Called
+                </p>
+                <p className="mt-0.5 font-mono text-base font-semibold text-primary tabular-nums">
+                  {board.currentCalled ? `#${board.currentCalled.queueDisplay}` : '—'}
+                </p>
+              </div>
+              <div className="px-3 py-2 text-center">
+                <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+                  In service
+                </p>
+                <p className="mt-0.5 font-mono text-base font-semibold text-foreground tabular-nums">
+                  {board.currentInService ? `#${board.currentInService.queueDisplay}` : '—'}
+                </p>
+              </div>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <h2 className="font-semibold">Waiting ({board.waiting.length})</h2>
+        <Card className="shadow-none lg:col-span-7 lg:h-[240px]">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 px-5 pt-4 pb-2.5">
+            <h2 className="flex items-center gap-2 text-base font-semibold">
+              <Users className="size-4 text-primary" />
+              Waiting ({board.waiting.length})
+            </h2>
+            {board.waiting[0] ? (
+              <Badge tone="default" className="font-mono">
+                Next: #{board.waiting[0].queueDisplay}
+              </Badge>
+            ) : null}
           </CardHeader>
-          <CardContent className="space-y-2">
+          <CardContent className="flex-1 space-y-2 overflow-y-auto px-5 pt-0 pb-4">
             {board.waiting.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No checked-in patients waiting.</p>
+              <p className="py-3 text-center text-sm text-muted-foreground">
+                No checked-in patients waiting.
+              </p>
             ) : (
-              board.waiting.map((entry) => (
+              board.waiting.map((entry, index) => (
                 <EntryRow
                   key={entry.id}
                   entry={entry}
+                  index={index}
                   actions={
                     <>
                       <Button
                         size="sm"
                         variant="outline"
                         disabled={busy}
+                        className="gap-1.5"
                         onClick={() => {
                           setHoldReasonChoice(HOLD_REASONS[0]);
                           setHoldCustomReason('');
                           setHoldTarget(entry);
                         }}
                       >
+                        <Pause className="size-3.5 text-muted-foreground" />
                         Hold
                       </Button>
                       <Button
                         size="sm"
                         variant="outline"
                         disabled={busy}
-                        onClick={() => setSkipId(entry.id)}
+                        className="gap-1.5"
+                        onClick={() => {
+                          setSkipReasonChoice(SKIP_REASONS[0]);
+                          setSkipCustomReason('');
+                          setSkipTarget(entry);
+                        }}
                       >
+                        <SkipForward className="size-3.5 text-muted-foreground" />
                         Skip
                       </Button>
                     </>
@@ -410,111 +671,190 @@ export function SessionQueuePage() {
         </Card>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <h2 className="font-semibold">Called / In service</h2>
+      <div className="grid gap-4 lg:grid-cols-12">
+        <Card className="shadow-none lg:col-span-5 lg:h-[270px]">
+          <CardHeader className="px-5 pt-4 pb-2.5">
+            <h2 className="flex items-center gap-2 text-base font-semibold">
+              <Stethoscope className="size-4 text-primary" />
+              Called / In service
+              <span className="text-sm font-normal text-muted-foreground">(Current session)</span>
+            </h2>
           </CardHeader>
-          <CardContent className="space-y-2">
-            {[...board.called, ...board.inService].map((entry) => (
-              <EntryRow
-                key={entry.id}
-                entry={entry}
-                actions={
-                  entry.state === 'CALLED' ? (
-                    <>
+          <CardContent className="flex-1 space-y-2 overflow-y-auto px-5 pt-0 pb-4">
+            {[...board.called, ...board.inService].length === 0 ? (
+              <p className="py-3 text-center text-sm text-muted-foreground">
+                No patient currently called or in service.
+              </p>
+            ) : (
+              [...board.called, ...board.inService].map((entry) => (
+                <EntryRow
+                  key={entry.id}
+                  entry={entry}
+                  actions={
+                    entry.state === 'CALLED' ? (
+                      <>
+                        <Button
+                          size="sm"
+                          disabled={busy}
+                          className="gap-1.5"
+                          onClick={() =>
+                            void run(() =>
+                              api(`/clinic/queue/${entry.id}/start-turn`, { method: 'POST', json: {} }),
+                            )
+                          }
+                        >
+                          <Play className="size-3.5" />
+                          Start consultation
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          className="gap-1.5"
+                          onClick={() => {
+                            setSkipReasonChoice(SKIP_REASONS[0]);
+                            setSkipCustomReason('');
+                            setSkipTarget(entry);
+                          }}
+                        >
+                          <SkipForward className="size-3.5 text-muted-foreground" />
+                          Skip
+                        </Button>
+                      </>
+                    ) : (
                       <Button
                         size="sm"
                         disabled={busy}
+                        className="gap-1.5"
                         onClick={() =>
                           void run(() =>
-                            api(`/clinic/queue/${entry.id}/start-turn`, { method: 'POST', json: {} }),
+                            api(`/clinic/queue/${entry.id}/finish-turn`, { method: 'POST', json: {} }),
                           )
                         }
                       >
-                        Start consultation
+                        <CheckCircle2 className="size-3.5" />
+                        Complete consultation
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() =>
-                          void run(() =>
-                            api(`/clinic/queue/${entry.id}/recall`, { method: 'POST', json: {} }),
-                          )
-                        }
-                      >
-                        Recall
-                      </Button>
-                      <Button size="sm" variant="outline" disabled={busy} onClick={() => setSkipId(entry.id)}>
-                        Skip
-                      </Button>
-                    </>
-                  ) : (
-                    <Button
-                      size="sm"
-                      disabled={busy}
-                      onClick={() =>
-                        void run(() =>
-                          api(`/clinic/queue/${entry.id}/finish-turn`, { method: 'POST', json: {} }),
-                        )
-                      }
-                    >
-                      Complete consultation
-                    </Button>
-                  )
-                }
-              />
-            ))}
+                    )
+                  }
+                />
+              ))
+            )}
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <h2 className="font-semibold">Booked (not checked in) / Held / Skipped</h2>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {[...board.reserved, ...board.held, ...board.skipped].map((entry) => (
-              <EntryRow
-                key={entry.id}
-                entry={entry}
-                actions={
-                  <>
-                    {entry.state === 'RESERVED' ? (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={busy}
-                        onClick={() =>
-                          void run(() =>
-                            api(`/clinic/appointments/${entry.appointmentId}/check-in`, {
-                              method: 'POST',
-                              json: {},
-                            }),
-                          )
-                        }
-                      >
-                        Check in
-                      </Button>
-                    ) : null}
-                    {entry.state === 'HELD' || entry.state === 'SKIPPED' ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() =>
-                          void run(() =>
-                            api(`/clinic/queue/${entry.id}/restore`, { method: 'POST', json: {} }),
-                          )
-                        }
-                      >
-                        Restore
-                      </Button>
-                    ) : null}
-                  </>
+        <Card className="shadow-none lg:col-span-7 lg:h-[270px]">
+          <CardHeader className="space-y-2.5 px-5 pt-4 pb-2.5">
+            <h2 className="flex items-center gap-2 text-base font-semibold">
+              <Calendar className="size-4 text-primary" />
+              Booked (not checked in) / Held / Skipped
+            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1 rounded-lg bg-muted/60 p-1">
+                <button
+                  type="button"
+                  onClick={() => setSecondaryTab('booked')}
+                  className={
+                    secondaryTab === 'booked'
+                      ? 'cursor-pointer rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground shadow-xs'
+                      : 'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
+                  }
+                >
+                  Booked ({board.reserved.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSecondaryTab('held')}
+                  className={
+                    secondaryTab === 'held'
+                      ? 'cursor-pointer rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground shadow-xs'
+                      : 'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
+                  }
+                >
+                  Hold ({board.held.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSecondaryTab('skipped')}
+                  className={
+                    secondaryTab === 'skipped'
+                      ? 'cursor-pointer rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground shadow-xs'
+                      : 'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
+                  }
+                >
+                  Skipped ({board.skipped.length})
+                </button>
+              </div>
+              <Badge
+                tone="active"
+                className="gap-1 font-medium"
+                title={
+                  board.completed.length
+                    ? `Completed: ${board.completed.map((c) => `#${c.queueDisplay}`).join(', ')}`
+                    : undefined
                 }
-              />
-            ))}
+              >
+                <CheckCircle2 className="size-3" />
+                Completed ({board.completed.length})
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent className="flex-1 space-y-2 overflow-y-auto px-5 pt-0 pb-4">
+            {secondaryList.length === 0 ? (
+              <p className="py-3 text-center text-sm text-muted-foreground">
+                {secondaryTab === 'booked'
+                  ? 'No booked patients waiting to check in.'
+                  : secondaryTab === 'held'
+                    ? 'No patients currently on hold.'
+                    : 'No skipped patients.'}
+              </p>
+            ) : (
+              secondaryList.map((entry) => (
+                <EntryRow
+                  key={entry.id}
+                  entry={entry}
+                  actions={
+                    <>
+                      {entry.state === 'RESERVED' ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          className="gap-1.5"
+                          onClick={() =>
+                            void run(() =>
+                              api(`/clinic/appointments/${entry.appointmentId}/check-in`, {
+                                method: 'POST',
+                                json: {},
+                              }),
+                            )
+                          }
+                        >
+                          <CheckCircle2 className="size-3.5 text-primary" />
+                          Check in
+                        </Button>
+                      ) : null}
+                      {entry.state === 'HELD' || entry.state === 'SKIPPED' ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          className="gap-1.5"
+                          onClick={() =>
+                            void run(() =>
+                              api(`/clinic/queue/${entry.id}/restore`, { method: 'POST', json: {} }),
+                            )
+                          }
+                        >
+                          <RotateCcw className="size-3.5 text-muted-foreground" />
+                          Restore
+                        </Button>
+                      ) : null}
+                    </>
+                  }
+                />
+              ))
+            )}
             {board.completed.length ? (
               <p className="pt-2 text-xs text-muted-foreground">
                 Completed: {board.completed.map((c) => `#${c.queueDisplay}`).join(', ')}
@@ -524,43 +864,124 @@ export function SessionQueuePage() {
         </Card>
       </div>
 
-      {skipId ? (
-        <Card>
-          <CardHeader>
-            <h2 className="font-semibold">Skip patient</h2>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <Input
-              placeholder="Reason"
-              value={skipReason}
-              onChange={(e) => setSkipReason(e.target.value)}
-            />
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                disabled={busy || skipReason.trim().length < 3}
-                onClick={() => {
-                  const target = skipId;
-                  void run(() =>
-                    api(`/clinic/queue/${target}/skip`, {
-                      method: 'POST',
-                      json: { reason: skipReason.trim() },
-                    }),
-                  ).then(() => {
-                    setSkipId(null);
-                    setSkipReason('');
-                  });
-                }}
+      {/* Skip Patient Reason Dialog */}
+      <Dialog
+        open={Boolean(skipTarget)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSkipTarget(null);
+            setSkipCustomReason('');
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <SkipForward className="size-5 text-muted-foreground" />
+              Skip Patient
+            </DialogTitle>
+            <DialogDescription>
+              {skipTarget ? (
+                <>
+                  Skip{' '}
+                  <span className="font-mono font-semibold text-foreground">
+                    #{skipTarget.queueDisplay}
+                  </span>
+                  {skipTarget.patientFullName ? ` (${skipTarget.patientFullName})` : ''}? Can be restored
+                  later.
+                </>
+              ) : null}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="skip-patient-reason-select">Reason *</Label>
+              <select
+                id="skip-patient-reason-select"
+                value={skipReasonChoice}
+                onChange={(e) => setSkipReasonChoice(e.target.value)}
+                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
               >
-                Confirm skip
-              </Button>
-              <Button type="button" variant="outline" onClick={() => setSkipId(null)}>
-                Cancel
-              </Button>
+                {SKIP_REASONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+                <option value="OTHER">Other (specify)</option>
+              </select>
             </div>
-          </CardContent>
-        </Card>
-      ) : null}
+            {skipReasonChoice === 'OTHER' ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="skip-patient-custom-reason">Custom Reason *</Label>
+                <Input
+                  id="skip-patient-custom-reason"
+                  placeholder="Enter reason (min 3 characters)"
+                  value={skipCustomReason}
+                  onChange={(e) => setSkipCustomReason(e.target.value)}
+                  autoFocus
+                />
+                {skipCustomReason.trim().length > 0 && skipCustomReason.trim().length < 3 ? (
+                  <p className="text-xs text-destructive">Reason must be at least 3 characters.</p>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setSkipTarget(null);
+                setSkipCustomReason('');
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={
+                busy ||
+                (skipReasonChoice === 'OTHER' && skipCustomReason.trim().length < 3)
+              }
+              onClick={() => {
+                if (!skipTarget) return;
+                const targetId = skipTarget.id;
+                const reason =
+                  skipReasonChoice === 'OTHER' ? skipCustomReason.trim() : skipReasonChoice;
+                void run(() =>
+                  api(`/clinic/queue/${targetId}/skip`, {
+                    method: 'POST',
+                    json: { reason },
+                  }),
+                ).then(() => {
+                  setSkipTarget(null);
+                  setSkipCustomReason('');
+                });
+              }}
+            >
+              Confirm Skip
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <SessionDetailDialog
+        open={detailOpen}
+        onOpenChange={setDetailOpen}
+        sessionId={id ?? null}
+        onUpdated={() => void load()}
+        onBookAppointment={(session) => {
+          setBookingDefaults({ sessionId: session.id, doctorId: session.doctorId });
+          setBookingOpen(true);
+        }}
+      />
+
+      <AppointmentBookingDialog
+        open={bookingOpen}
+        onOpenChange={setBookingOpen}
+        defaults={bookingDefaults}
+        onBooked={() => void load()}
+      />
 
       {/* Pause Session Reason Dialog */}
       <Dialog open={pauseDialogOpen} onOpenChange={setPauseDialogOpen}>
@@ -571,7 +992,7 @@ export function SessionQueuePage() {
               Pause Session
             </DialogTitle>
             <DialogDescription>
-              Select a reason for pausing this consultation session. This will be recorded with a timestamp in Session Detail.
+              Select a reason for pausing this session.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -648,7 +1069,7 @@ export function SessionQueuePage() {
           <DialogHeader>
             <DialogTitle>Place Patient on Hold</DialogTitle>
             <DialogDescription>
-              Select a reason for placing{' '}
+              Place{' '}
               <strong className="text-foreground">
                 #{holdTarget?.queueDisplay} {holdTarget?.patientFullName}
               </strong>{' '}

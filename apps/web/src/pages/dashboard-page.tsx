@@ -311,8 +311,8 @@ export function DashboardPage() {
         {metrics ? (
           <DashboardKpiGrid kpis={metrics.kpis} loading={loading} />
         ) : loading ? (
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
-            {[1, 2, 3, 4, 5].map((i) => (
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+            {[1, 2, 3, 4].map((i) => (
               <Card key={i} className={`h-28 sm:h-32 animate-pulse bg-muted/30 ${i === 1 ? 'col-span-2 sm:col-span-1' : ''}`} />
             ))}
           </div>

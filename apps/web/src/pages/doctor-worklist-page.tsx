@@ -232,7 +232,7 @@ export function DoctorWorklistPage() {
       {/* KPI Cards Grid (4 Cards) */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {/* Total Patients */}
-        <Card className="border-border shadow-xs">
+        <Card className="border-primary/25 bg-linear-to-br from-primary/10 via-card to-card shadow-xs">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Total Assigned Today

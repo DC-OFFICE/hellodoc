@@ -15,10 +15,12 @@ export function CancellationReasonField({
   id,
   reasons,
   onChange,
+  label = 'Cancellation reason',
 }: {
   id: string;
   reasons: string[];
   onChange: (reason: string) => void;
+  label?: string;
 }) {
   const [selected, setSelected] = useState('');
   const [custom, setCustom] = useState('');
@@ -27,7 +29,7 @@ export function CancellationReasonField({
     <div className="space-y-3">
       <div>
         <Label htmlFor={id}>
-          Cancellation reason <span className="text-destructive">*</span>
+          {label} <span className="text-destructive">*</span>
         </Label>
         <select
           id={id}

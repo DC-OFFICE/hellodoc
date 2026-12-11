@@ -35,6 +35,7 @@ import {
 } from '@/components/service-form-dialog';
 import { api, ApiError } from '@/lib/api';
 import { useClinicAuth } from '@/lib/auth';
+import { notify } from '@/lib/notify';
 
 export function ServicesPage() {
   const { user } = useClinicAuth();
@@ -42,7 +43,6 @@ export function ServicesPage() {
   const [services, setServices] = useState<ServiceRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   // Filter & Search state
   const [search, setSearch] = useState('');
@@ -139,7 +139,7 @@ export function ServicesPage() {
       setServices((prev) =>
         prev.map((s) => (s.id === serviceToToggle.id ? { ...s, active: nextActive } : s)),
       );
-      setNotice(
+      notify.success(
         `Service "${serviceToToggle.name}" (${serviceToToggle.code}) marked as ${nextActive ? 'Active' : 'Inactive'}.`,
       );
       setServiceToToggle(null);
@@ -184,21 +184,6 @@ export function ServicesPage() {
         ) : null}
       </div>
 
-      {notice && (
-        <Alert className="border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900/40 dark:bg-emerald-950/20 dark:text-emerald-200">
-          <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
-          <AlertDescription className="flex items-center justify-between">
-            <span>{notice}</span>
-            <button
-              onClick={() => setNotice(null)}
-              className="text-xs font-semibold hover:underline"
-            >
-              Dismiss
-            </button>
-          </AlertDescription>
-        </Alert>
-      )}
-
       {error && (
         <Alert variant="destructive">
           <AlertCircle className="size-4" />
@@ -208,12 +193,12 @@ export function ServicesPage() {
 
       {/* KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="shadow-none">
+        <Card className="border-primary/25 bg-linear-to-br from-primary/10 via-card to-card shadow-none">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
               Total Services
             </CardTitle>
-            <Layers className="size-4 text-muted-foreground" />
+            <Layers className="size-4 text-primary" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{kpis.total}</div>
@@ -221,7 +206,7 @@ export function ServicesPage() {
           </CardContent>
         </Card>
 
-        <Card className="shadow-none">
+        <Card className="border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card shadow-none">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
               Active Services
@@ -238,12 +223,12 @@ export function ServicesPage() {
           </CardContent>
         </Card>
 
-        <Card className="shadow-none">
+        <Card className="border-amber-500/25 bg-linear-to-br from-amber-500/10 via-card to-card shadow-none">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
               Inactive / Archived
             </CardTitle>
-            <Archive className="size-4 text-muted-foreground" />
+            <Archive className="size-4 text-amber-600 dark:text-amber-400" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-muted-foreground">{kpis.inactive}</div>
@@ -251,12 +236,12 @@ export function ServicesPage() {
           </CardContent>
         </Card>
 
-        <Card className="shadow-none">
+        <Card className="border-sky-500/25 bg-linear-to-br from-sky-500/10 via-card to-card shadow-none">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
               Average Service Fee
             </CardTitle>
-            <DollarSign className="size-4 text-primary" />
+            <DollarSign className="size-4 text-sky-600 dark:text-sky-400" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
@@ -344,7 +329,7 @@ export function ServicesPage() {
                       ) : null}
                     </TableCell>
                     <TableCell className="text-right font-semibold text-foreground">
-                      LKR {Number(service.price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {Number(service.price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </TableCell>
                     <TableCell className="text-center">
                       <div className="flex items-center justify-center gap-2">
@@ -410,7 +395,7 @@ export function ServicesPage() {
             service={selectedService}
             existingCodes={services.map((s) => s.code)}
             onSuccess={() => {
-              setNotice(
+              notify.success(
                 selectedService
                   ? `Service "${selectedService.name}" updated successfully.`
                   : 'New billing service registered successfully.',
@@ -425,7 +410,7 @@ export function ServicesPage() {
             onOpenChange={setDeleteOpen}
             service={serviceToDelete}
             onSuccess={(msg) => {
-              setNotice(msg);
+              notify.success(msg);
               void loadServices();
             }}
           />

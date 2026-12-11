@@ -50,6 +50,15 @@ export function DoctorDeactivateDialog({
   }, [doctor]);
 
   const blocked = Boolean(future && future.booked.length > 0);
+  const bookedDates = future?.booked.map((s) => s.localDate).sort() ?? [];
+  const bookedFrom = bookedDates[0] ?? '';
+  const bookedTo = bookedDates[bookedDates.length - 1] ?? '';
+  const viewSessionsParams = new URLSearchParams();
+  if (doctor?.id) viewSessionsParams.set('doctorId', doctor.id);
+  if (bookedFrom) viewSessionsParams.set('from', bookedFrom);
+  if (bookedTo) viewSessionsParams.set('to', bookedTo);
+  viewSessionsParams.set('status', 'ALL');
+  const viewSessionsHref = `/sessions?${viewSessionsParams.toString()}`;
 
   const deactivate = async () => {
     if (!doctor || !future) return;
@@ -79,39 +88,49 @@ export function DoctorDeactivateDialog({
         <DialogHeader>
           <DialogTitle>Deactivate {doctor?.displayName}</DialogTitle>
           <DialogDescription>
-            An inactive doctor cannot be booked and gets no new sessions from weekly schedules.
+            Doctor won&apos;t accept new bookings or scheduled sessions.
           </DialogDescription>
         </DialogHeader>
 
-        {!future && !error ? <p className="text-sm text-muted-foreground">Checking future sessions…</p> : null}
+        {!future && !error ? <p className="text-sm text-muted-foreground">Checking sessions…</p> : null}
 
         {future ? (
           <div className="space-y-3 text-sm">
             {future.unbookedCount > 0 ? (
-              <p>
-                <strong>{future.unbookedCount}</strong> future scheduled session(s) have no bookings. They will be
-                cancelled, and this doctor&apos;s weekly schedule templates will be set to inactive.
+              <p className="text-muted-foreground">
+                <strong className="text-foreground">{future.unbookedCount}</strong> unbooked session(s) will be
+                cancelled and weekly schedules paused.
               </p>
             ) : null}
-            {future.unbookedCount === 0 && !blocked ? <p>This doctor has no future scheduled sessions.</p> : null}
+            {future.unbookedCount === 0 && !blocked ? (
+              <p className="text-muted-foreground">No upcoming sessions.</p>
+            ) : null}
             {blocked ? (
               <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
                 <p className="font-medium">
-                  {future.booked.length} future session(s) already have booked patients. Reschedule or cancel those
-                  appointments and sessions first, then deactivate the doctor.
+                  {future.booked.length} session(s) have booked patients. Cancel or reschedule them first:
                 </p>
-                <ul className="space-y-1">
-                  {future.booked.map((s) => (
-                    <li key={s.id}>
-                      <Link className="underline" to={`/sessions/${s.id}`}>
-                        {s.localDate} · {timeRange(s.startAt, s.endAt)}
-                      </Link>{' '}
-                      · {s.bookings} booking(s)
-                    </li>
-                  ))}
+                <ul className="max-h-32 space-y-1 overflow-y-auto text-xs">
+                  {future.booked.map((s) => {
+                    const sessionParams = new URLSearchParams({
+                      ...(doctor?.id ? { doctorId: doctor.id } : {}),
+                      from: s.localDate,
+                      to: s.localDate,
+                      status: 'ALL',
+                      detail: s.id,
+                    });
+                    return (
+                      <li key={s.id}>
+                        <Link className="underline" to={`/sessions?${sessionParams.toString()}`}>
+                          {s.localDate} · {timeRange(s.startAt, s.endAt)}
+                        </Link>{' '}
+                        · {s.bookings} booking(s)
+                      </li>
+                    );
+                  })}
                 </ul>
-                <Link className="inline-block font-medium underline" to={`/sessions?doctorId=${doctor?.id}`}>
-                  Open this doctor&apos;s sessions
+                <Link className="inline-block text-xs font-medium underline" to={viewSessionsHref}>
+                  View sessions →
                 </Link>
               </div>
             ) : null}
@@ -133,8 +152,8 @@ export function DoctorDeactivateDialog({
             {busy
               ? 'Deactivating…'
               : future && future.unbookedCount > 0
-                ? `Cancel ${future.unbookedCount} session(s) & deactivate`
-                : 'Deactivate doctor'}
+                ? `Cancel ${future.unbookedCount} & deactivate`
+                : 'Deactivate'}
           </Button>
         </DialogFooter>
       </DialogContent>

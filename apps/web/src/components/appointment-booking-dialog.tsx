@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Calendar, Check, ClipboardCheck, Info, Loader2, Lock, MapPin, Phone, Search, Stethoscope, User, X } from 'lucide-react';
+import { Calendar, Check, ClipboardCheck, Info, Loader2, Lock, MapPin, Phone, Search, User, X } from 'lucide-react';
+import { DoctorAvatar } from '@/components/doctor-avatar';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -93,6 +94,7 @@ export function AppointmentBookingDialog({
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [sessionId, setSessionId] = useState('');
   const [availability, setAvailability] = useState<SessionAvailability | null>(null);
+  const [activeBookingSessionIds, setActiveBookingSessionIds] = useState<Set<string>>(new Set());
   const [bookingSource, setBookingSource] = useState<'PHONE' | 'WALK_IN'>('PHONE');
   const [notes, setNotes] = useState('');
   const [step, setStep] = useState<'form' | 'confirm' | 'done'>('form');
@@ -188,6 +190,7 @@ export function AppointmentBookingDialog({
     setBookingSource('PHONE');
     setNotes('');
     setAvailability(null);
+    setActiveBookingSessionIds(new Set());
     idempotencyKeyRef.current = crypto.randomUUID();
 
     api<{ items: Doctor[] }>('/clinic/doctors?status=ACTIVE&limit=100', { toast: false })
@@ -267,9 +270,34 @@ export function AppointmentBookingDialog({
       .catch(() => setAvailability(null));
   }, [open, sessionId]);
 
+  useEffect(() => {
+    if (!open || !selectedPatient?.id) {
+      setActiveBookingSessionIds(new Set());
+      return;
+    }
+    let active = true;
+    api<{ items: Appointment[] }>(
+      `/clinic/appointments?patientId=${selectedPatient.id}&status=CONFIRMED&limit=100`,
+      { toast: false },
+    )
+      .then((data) => {
+        if (!active) return;
+        setActiveBookingSessionIds(new Set(data.items.map((a) => a.sessionId)));
+      })
+      .catch(() => {
+        if (active) setActiveBookingSessionIds(new Set());
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, selectedPatient?.id]);
+
   const selectedSession = useMemo(
     () => sessions.find((s) => s.id === sessionId) ?? null,
     [sessions, sessionId],
+  );
+  const selectedSessionHasActiveBooking = Boolean(
+    sessionId && activeBookingSessionIds.has(sessionId),
   );
 
   const goConfirm = () => {
@@ -282,6 +310,12 @@ export function AppointmentBookingDialog({
     }
     if (!sessionId || !availability?.bookable) {
       const message = 'Select a bookable session with remaining capacity';
+      setError(message);
+      notify.validation(message);
+      return;
+    }
+    if (selectedSessionHasActiveBooking) {
+      const message = 'Patient already has an active booking in this session';
       setError(message);
       notify.validation(message);
       return;
@@ -341,9 +375,18 @@ export function AppointmentBookingDialog({
             <span className="text-muted-foreground">Patient:</span> {created.patientFullName} (
             {created.patientNumber})
           </p>
-          <p>
-            <span className="text-muted-foreground">Doctor:</span> {created.doctorDisplayName}
-          </p>
+          <div className="flex items-center gap-2">
+            <span className="text-muted-foreground">Doctor:</span>
+            {created.doctorId ? (
+              <DoctorAvatar
+                doctorId={created.doctorId}
+                displayName={created.doctorDisplayName ?? 'Doctor'}
+                size="sm"
+                className="shrink-0"
+              />
+            ) : null}
+            <span>{created.doctorDisplayName}</span>
+          </div>
           <p>
             <span className="text-muted-foreground">Date:</span> {created.localDate}
           </p>
@@ -569,25 +612,38 @@ export function AppointmentBookingDialog({
                   {sessionsOnDate.length ? (
                     <SelectGroup>
                       <SelectLabel>Sessions on {sessionDate}</SelectLabel>
-                      {sessionsOnDate.map((s) => (
-                        <SelectItem key={s.id} value={s.id}>
-                          {formatSessionLabel(s)} · cap {s.capacity}
-                        </SelectItem>
-                      ))}
+                      {sessionsOnDate.map((s) => {
+                        const hasActive = activeBookingSessionIds.has(s.id);
+                        return (
+                          <SelectItem key={s.id} value={s.id} disabled={hasActive}>
+                            {formatSessionLabel(s)} · cap {s.capacity}
+                            {hasActive ? ' · Active booking exists' : ''}
+                          </SelectItem>
+                        );
+                      })}
                     </SelectGroup>
                   ) : null}
                   {laterSessions.length ? (
                     <SelectGroup>
                       <SelectLabel>Next available sessions</SelectLabel>
-                      {laterSessions.map((s) => (
-                        <SelectItem key={s.id} value={s.id}>
-                          {formatSessionLabel(s)} · cap {s.capacity}
-                        </SelectItem>
-                      ))}
+                      {laterSessions.map((s) => {
+                        const hasActive = activeBookingSessionIds.has(s.id);
+                        return (
+                          <SelectItem key={s.id} value={s.id} disabled={hasActive}>
+                            {formatSessionLabel(s)} · cap {s.capacity}
+                            {hasActive ? ' · Active booking exists' : ''}
+                          </SelectItem>
+                        );
+                      })}
                     </SelectGroup>
                   ) : null}
                 </SelectContent>
               </Select>
+              {selectedSessionHasActiveBooking ? (
+                <p className="text-sm font-medium text-destructive">
+                  This patient already has an active booking in this session.
+                </p>
+              ) : null}
               {doctorId && !sessionsLoading && sessionsOnDate.length === 0 ? (
                 <p className="text-sm text-amber-700 dark:text-amber-300">
                   No consultation sessions available for the selected date.
@@ -690,9 +746,15 @@ export function AppointmentBookingDialog({
             </div>
 
             <div className="flex items-start gap-2.5 rounded-lg border border-border bg-card p-3">
-              <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                <Stethoscope className="size-3.5" />
-              </div>
+              <DoctorAvatar
+                doctorId={selectedSession.doctorId || doctorId}
+                displayName={
+                  selectedSession.doctorDisplayName ??
+                  doctors.find((d) => d.id === doctorId)?.displayName ??
+                  'Doctor'
+                }
+                className="mt-0.5 size-8 shrink-0"
+              />
               <div className="min-w-0">
                 <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                   Doctor
@@ -787,7 +849,7 @@ export function AppointmentBookingDialog({
         <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
           Cancel
         </Button>
-        <Button type="button" onClick={goConfirm}>
+        <Button type="button" onClick={goConfirm} disabled={selectedSessionHasActiveBooking}>
           Review booking
         </Button>
       </>

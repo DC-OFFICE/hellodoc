@@ -317,7 +317,7 @@ export function DateRangePicker({
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <div className={cn('relative inline-flex items-center', className)}>
+      <div className={cn('relative flex w-full items-center', className)}>
         <PopoverTrigger asChild>
           <Button
             id={id}

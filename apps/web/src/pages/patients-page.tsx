@@ -1,13 +1,38 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
-import { Eye, Pencil } from 'lucide-react';
+import {
+  CalendarDays,
+  CheckCircle2,
+  ChevronDown,
+  Eye,
+  LayoutGrid,
+  List,
+  Pencil,
+  Phone,
+  Plus,
+  RotateCcw,
+  Search,
+  Users,
+  UserX,
+  X,
+} from 'lucide-react';
 import { TableActionButton } from '@/components/action-buttons';
 import { PatientFormDialog } from '@/components/patient-form-dialog';
+import { PatientAvatar } from '@/components/patient-avatar';
 import { useClinicAuth } from '@/lib/auth';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { Calendar } from '@/components/ui/calendar';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -22,8 +47,14 @@ import {
   displayPatientAge,
   formatRegisteredDate,
 } from '@/features/patients/utils/patient-display';
+import { cn } from '@/lib/utils';
 import { api, ApiError } from '@/lib/api';
 import type { Patient } from '@/lib/clinic-types';
+
+function formatSexLabel(sex: Patient['sex']): string | null {
+  if (!sex || sex === 'UNKNOWN') return null;
+  return sex.charAt(0).toUpperCase() + sex.slice(1).toLowerCase();
+}
 
 /** Doctors see patients through their worklist only, not the clinic-wide directory. */
 export function PatientsPage() {
@@ -39,15 +70,26 @@ function PatientsDirectory() {
   const [q, setQ] = useState('');
   const [phone, setPhone] = useState('');
   const [status, setStatus] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ACTIVE');
+  const [registeredDate, setRegisteredDate] = useState('');
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [limit, setLimit] = useState(10);
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+  const [counts, setCounts] = useState<{
+    all: number;
+    active: number;
+    inactive: number;
+    thisMonth: number;
+  } | null>(null);
   const [applied, setApplied] = useState<{
     q: string;
     phone: string;
     status: 'ALL' | 'ACTIVE' | 'INACTIVE';
-  }>({ q: '', phone: '', status: 'ACTIVE' });
+    from: string;
+    to: string;
+  }>({ q: '', phone: '', status: 'ACTIVE', from: '', to: '' });
 
   // Dialog state
   const [formOpen, setFormOpen] = useState(false);
@@ -123,6 +165,8 @@ function PatientsDirectory() {
               limit: String(limit),
               offset: String(offset),
               ...(applied.q.trim() ? { q: applied.q.trim() } : {}),
+              ...(applied.from ? { from: applied.from } : {}),
+              ...(applied.to ? { to: applied.to } : {}),
               sortBy: 'createdAt',
               sortDir: 'desc',
             })}`,
@@ -136,14 +180,48 @@ function PatientsDirectory() {
     }
   }, [applied, limit, offset]);
 
+  const loadCounts = useCallback(async () => {
+    try {
+      const now = new Date();
+      const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+      const monthEndDate = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+      const monthEnd = `${monthEndDate.getFullYear()}-${String(monthEndDate.getMonth() + 1).padStart(2, '0')}-${String(monthEndDate.getDate()).padStart(2, '0')}`;
+      const [allRes, activeRes, inactiveRes, thisMonthRes] = await Promise.all([
+        api<{ total: number }>('/clinic/patients?status=ALL&limit=1', { toast: false }),
+        api<{ total: number }>('/clinic/patients?status=ACTIVE&limit=1', { toast: false }),
+        api<{ total: number }>('/clinic/patients?status=INACTIVE&limit=1', { toast: false }),
+        api<{ total: number }>(
+          `/clinic/patients?status=ALL&from=${monthStart}&to=${monthEnd}&limit=1`,
+          { toast: false },
+        ),
+      ]);
+      setCounts({
+        all: allRes.total,
+        active: activeRes.total,
+        inactive: inactiveRes.total,
+        thisMonth: thisMonthRes.total,
+      });
+    } catch {
+      // Non-critical summary counts
+    }
+  }, []);
+
   useEffect(() => {
     void load();
   }, [load]);
 
   useEffect(() => {
+    void loadCounts();
+  }, [loadCounts]);
+
+  useEffect(() => {
     setOffset(0);
-    setApplied((prev) => (prev.status === status ? prev : { ...prev, status }));
-  }, [status]);
+    setApplied((prev) =>
+      prev.status === status && prev.from === registeredDate && prev.to === registeredDate
+        ? prev
+        : { ...prev, status, from: registeredDate, to: registeredDate },
+    );
+  }, [status, registeredDate]);
 
   useEffect(() => {
     const handle = window.setTimeout(() => {
@@ -155,67 +233,288 @@ function PatientsDirectory() {
     return () => window.clearTimeout(handle);
   }, [q, phone]);
 
+  const monthLabel = new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+  const kpiCards = [
+    {
+      icon: Users,
+      iconBg: 'bg-primary/10 text-primary',
+      cardClass: 'border-primary/25 bg-linear-to-br from-primary/10 via-card to-card',
+      label: 'Total Patients',
+      value: counts?.all,
+      hint: 'All registered records',
+    },
+    {
+      icon: CheckCircle2,
+      iconBg: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+      cardClass: 'border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card',
+      label: 'Active Patients',
+      value: counts?.active,
+      hint: 'Available for booking',
+    },
+    {
+      icon: UserX,
+      iconBg: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+      cardClass: 'border-amber-500/25 bg-linear-to-br from-amber-500/10 via-card to-card',
+      label: 'Inactive Patients',
+      value: counts?.inactive,
+      hint: 'Deactivated profiles',
+    },
+    {
+      icon: CalendarDays,
+      iconBg: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+      cardClass: 'border-sky-500/25 bg-linear-to-br from-sky-500/10 via-card to-card',
+      label: 'Registered This Month',
+      value: counts?.thisMonth,
+      hint: `New in ${monthLabel}`,
+    },
+  ];
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">Patients</h1>
+          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">
+            Patients
+          </h1>
           <p className="mt-0.5 hidden text-sm text-muted-foreground sm:block">
             Register, search and manage your clinic&apos;s patient records.
           </p>
         </div>
-        <Button type="button" onClick={openCreate}>
-          + Register Patient
+        <Button type="button" onClick={openCreate} className="cursor-pointer gap-1.5">
+          <Plus className="size-4" />
+          Register Patient
         </Button>
       </div>
 
-      <Card>
-        <CardHeader className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
-          <Input
-            placeholder="Search name or patient ID"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            className="lg:max-w-xs"
-          />
-          <Input
-            placeholder="Phone (e.g. 0771234567)"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            className="lg:max-w-xs"
-          />
-          <select
-            className="h-9 rounded-md border border-input bg-background text-foreground px-3 text-sm shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
-            value={status}
-            onChange={(e) => setStatus(e.target.value as typeof status)}
-          >
-            <option value="ACTIVE">Active</option>
-            <option value="INACTIVE">Inactive</option>
-            <option value="ALL">All</option>
-          </select>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => {
-              setQ('');
-              setPhone('');
-              setStatus('ACTIVE');
-              setOffset(0);
-              setApplied({ q: '', phone: '', status: 'ACTIVE' });
-            }}
-          >
-            Clear
-          </Button>
+      {/* Summary KPI Cards */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {kpiCards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <Card key={card.label} className={cn('shadow-none', card.cardClass)}>
+              <CardContent className="flex items-center gap-3.5 p-4">
+                <div
+                  className={cn(
+                    'flex size-10 shrink-0 items-center justify-center rounded-xl',
+                    card.iconBg,
+                  )}
+                >
+                  <Icon className="size-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-medium text-muted-foreground">{card.label}</p>
+                  {typeof card.value === 'number' ? (
+                    <p className="mt-0.5 text-2xl font-bold tracking-tight text-foreground tabular-nums">
+                      {card.value.toLocaleString()}
+                    </p>
+                  ) : (
+                    <Skeleton className="mt-1 h-7 w-14" />
+                  )}
+                  <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{card.hint}</p>
+                </div>
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
+
+      <Card className="overflow-hidden shadow-none">
+        <CardHeader className="gap-4 border-b border-border/70 pb-4">
+          <div className="flex items-center gap-3">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Users className="size-4" />
+            </div>
+            <div>
+              <CardTitle className="text-base font-semibold">Patient directory</CardTitle>
+              <CardDescription className="text-xs">
+                Search by name, patient ID, phone number or status.
+              </CardDescription>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-1 flex-wrap items-center gap-2.5">
+              <div className="relative min-w-[14rem] flex-1 sm:max-w-xs">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder="Search by name or patient ID..."
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  className="h-9 pl-8"
+                />
+              </div>
+              <div className="relative min-w-[12rem] sm:max-w-[13rem]">
+                <Phone className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder="Phone (e.g. 0771234567)"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="h-9 pl-8"
+                />
+              </div>
+              <Select
+                value={status}
+                onValueChange={(value) => setStatus(value as typeof status)}
+              >
+                <SelectTrigger className="h-9 w-36">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ACTIVE">Active</SelectItem>
+                  <SelectItem value="INACTIVE">Inactive</SelectItem>
+                  <SelectItem value="ALL">All Statuses</SelectItem>
+                </SelectContent>
+              </Select>
+              <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className={cn(
+                      'h-9 w-full shrink-0 cursor-pointer justify-between gap-2 px-3 font-normal sm:w-44',
+                      !registeredDate && 'text-muted-foreground',
+                    )}
+                  >
+                    <span className="inline-flex min-w-0 items-center gap-2 truncate">
+                      <CalendarDays className="size-4 shrink-0 text-muted-foreground" />
+                      <span className="truncate">
+                        {registeredDate
+                          ? formatRegisteredDate(`${registeredDate}T12:00:00`)
+                          : 'Registered date'}
+                      </span>
+                    </span>
+                    {registeredDate ? (
+                      <span
+                        role="button"
+                        aria-label="Clear registered date"
+                        className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRegisteredDate('');
+                          setOffset(0);
+                        }}
+                      >
+                        <X className="size-3.5" />
+                      </span>
+                    ) : (
+                      <span className="flex size-5 shrink-0 items-center justify-center">
+                        <ChevronDown className="size-3.5 text-muted-foreground" />
+                      </span>
+                    )}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0" align="start">
+                  <Calendar
+                    mode="single"
+                    captionLayout="dropdown"
+                    selected={
+                      registeredDate ? new Date(`${registeredDate}T12:00:00`) : undefined
+                    }
+                    onSelect={(date) => {
+                      if (!date) {
+                        setRegisteredDate('');
+                      } else {
+                        const y = date.getFullYear();
+                        const m = String(date.getMonth() + 1).padStart(2, '0');
+                        const d = String(date.getDate()).padStart(2, '0');
+                        setRegisteredDate(`${y}-${m}-${d}`);
+                      }
+                      setOffset(0);
+                      setDatePickerOpen(false);
+                    }}
+                  />
+                  <div className="flex items-center justify-between border-t border-border/70 px-3 py-2 text-xs">
+                    <button
+                      type="button"
+                      className="cursor-pointer font-medium text-foreground hover:text-primary"
+                      onClick={() => {
+                        const now = new Date();
+                        const y = now.getFullYear();
+                        const m = String(now.getMonth() + 1).padStart(2, '0');
+                        const d = String(now.getDate()).padStart(2, '0');
+                        setRegisteredDate(`${y}-${m}-${d}`);
+                        setOffset(0);
+                        setDatePickerOpen(false);
+                      }}
+                    >
+                      Today
+                    </button>
+                    {registeredDate ? (
+                      <button
+                        type="button"
+                        className="cursor-pointer font-medium text-muted-foreground hover:text-foreground"
+                        onClick={() => {
+                          setRegisteredDate('');
+                          setOffset(0);
+                          setDatePickerOpen(false);
+                        }}
+                      >
+                        Clear
+                      </button>
+                    ) : null}
+                  </div>
+                </PopoverContent>
+              </Popover>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-9 cursor-pointer gap-1.5"
+                onClick={() => {
+                  setQ('');
+                  setPhone('');
+                  setStatus('ACTIVE');
+                  setRegisteredDate('');
+                  setOffset(0);
+                  setApplied({ q: '', phone: '', status: 'ACTIVE', from: '', to: '' });
+                }}
+              >
+                <RotateCcw className="size-3.5 text-muted-foreground" />
+                Clear
+              </Button>
+            </div>
+
+            <div
+              className="inline-flex w-fit items-center rounded-lg border border-border bg-muted/40 p-0.5"
+              role="group"
+              aria-label="View mode"
+            >
+              <Button
+                type="button"
+                size="icon"
+                variant={viewMode === 'list' ? 'default' : 'ghost'}
+                className="size-8 cursor-pointer"
+                aria-label="List view"
+                aria-pressed={viewMode === 'list'}
+                onClick={() => setViewMode('list')}
+              >
+                <List className="size-4" />
+              </Button>
+              <Button
+                type="button"
+                size="icon"
+                variant={viewMode === 'grid' ? 'default' : 'ghost'}
+                className="size-8 cursor-pointer"
+                aria-label="Grid view"
+                aria-pressed={viewMode === 'grid'}
+                onClick={() => setViewMode('grid')}
+              >
+                <LayoutGrid className="size-4" />
+              </Button>
+            </div>
+          </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className="p-0">
           {loading && items.length === 0 ? (
-            <div className="space-y-2">
+            <div className="space-y-2 p-6">
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
             </div>
           ) : null}
           {error ? (
-            <div className="space-y-2">
+            <div className="space-y-2 p-6">
               <p className="text-sm text-destructive">{error}</p>
               <Button type="button" variant="secondary" onClick={() => void load()}>
                 Retry
@@ -223,7 +522,7 @@ function PatientsDirectory() {
             </div>
           ) : null}
           {!loading && !error && items.length === 0 ? (
-            <div className="py-10 text-center">
+            <div className="py-12 text-center">
               <p className="text-sm text-muted-foreground">No patients found.</p>
               <div className="mt-3">
                 <Button type="button" variant="secondary" onClick={openCreate}>
@@ -234,72 +533,190 @@ function PatientsDirectory() {
           ) : null}
           {items.length > 0 ? (
             <div
-              className={`overflow-hidden rounded-lg border border-border/80 bg-card shadow-2xs transition-opacity duration-150 ${
-                loading ? 'pointer-events-none opacity-60' : ''
-              }`}
+              className={cn(
+                'transition-opacity duration-150',
+                loading && 'pointer-events-none opacity-60',
+              )}
             >
-              <Table>
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead>Patient ID</TableHead>
-                    <TableHead>Patient Name</TableHead>
-                    <TableHead>Age / DOB</TableHead>
-                    <TableHead>Primary Contact</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Registered</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {items.map((patient) => (
-                    <TableRow key={patient.id}>
-                      <TableCell className="font-mono text-xs tracking-wide text-muted-foreground">
-                        {patient.patientNumber}
-                      </TableCell>
-                      <TableCell className="font-medium text-foreground">
-                        {patient.preferredName || patient.fullName}
-                        {patient.preferredName ? (
-                          <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
-                            {patient.fullName}
-                          </span>
-                        ) : null}
-                      </TableCell>
-                      <TableCell className="text-sm text-foreground">
-                        {displayPatientAge(patient)}
-                      </TableCell>
-                      <TableCell className="text-sm text-foreground">
-                        {patient.primaryContact?.displayValue ?? '—'}
-                      </TableCell>
-                      <TableCell>
-                        <Badge tone={patient.status === 'ACTIVE' ? 'active' : 'suspended'}>
-                          {patient.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {formatRegisteredDate(patient.createdAt)}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <TableActionButton
-                            asChild
-                            label={`View ${patient.preferredName || patient.fullName}`}
-                          >
-                            <Link to={`/patients/${patient.id}`}>
-                              <Eye className="size-3.5" />
-                            </Link>
-                          </TableActionButton>
-                          <TableActionButton
-                            label={`Edit ${patient.preferredName || patient.fullName}`}
-                            onClick={() => openEdit(patient.id)}
-                          >
-                            <Pencil className="size-3.5" />
-                          </TableActionButton>
-                        </div>
-                      </TableCell>
+              {viewMode === 'list' ? (
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-muted/30 hover:bg-muted/30">
+                      <TableHead className="h-10 py-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        Patient ID
+                      </TableHead>
+                      <TableHead className="h-10 py-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        Patient Name
+                      </TableHead>
+                      <TableHead className="h-10 py-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        Age
+                      </TableHead>
+                      <TableHead className="h-10 py-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        Primary Contact
+                      </TableHead>
+                      <TableHead className="h-10 py-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        Status
+                      </TableHead>
+                      <TableHead className="h-10 py-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        Registered
+                      </TableHead>
+                      <TableHead className="h-10 py-2 text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        Actions
+                      </TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {items.map((patient) => {
+                      const sexLabel = formatSexLabel(patient.sex);
+                      const displayName = patient.preferredName || patient.fullName;
+
+                      return (
+                        <TableRow key={patient.id}>
+                          <TableCell className="py-2.5 font-mono text-xs tracking-wide text-muted-foreground">
+                            {patient.patientNumber}
+                          </TableCell>
+                          <TableCell className="py-2.5 font-medium text-foreground">
+                            <div className="flex items-center gap-3">
+                              <PatientAvatar
+                                patientId={patient.id}
+                                displayName={displayName}
+                                status={patient.status}
+                                size="default"
+                                className="shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <div className="truncate">{displayName}</div>
+                                {sexLabel ? (
+                                  <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+                                    {sexLabel}
+                                  </span>
+                                ) : null}
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell className="py-2.5 text-sm text-foreground">
+                            {displayPatientAge(patient, { includeDob: false })}
+                          </TableCell>
+                          <TableCell className="py-2.5 text-sm text-foreground">
+                            {patient.primaryContact?.displayValue ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                <Phone className="size-3.5 text-muted-foreground" />
+                                {patient.primaryContact.displayValue}
+                              </span>
+                            ) : (
+                              '—'
+                            )}
+                          </TableCell>
+                          <TableCell className="py-2.5">
+                            <Badge
+                              tone={patient.status === 'ACTIVE' ? 'active' : 'suspended'}
+                              className="gap-1.5 font-medium"
+                            >
+                              <span
+                                className={
+                                  patient.status === 'ACTIVE'
+                                    ? 'size-1.5 rounded-full bg-emerald-500'
+                                    : 'size-1.5 rounded-full bg-rose-500'
+                                }
+                              />
+                              {patient.status === 'ACTIVE' ? 'Active' : 'Inactive'}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="py-2.5 text-sm text-muted-foreground">
+                            {formatRegisteredDate(patient.createdAt)}
+                          </TableCell>
+                          <TableCell className="py-2.5 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <TableActionButton asChild label={`View ${displayName}`}>
+                                <Link to={`/patients/${patient.id}`}>
+                                  <Eye className="size-3.5" />
+                                </Link>
+                              </TableActionButton>
+                              <TableActionButton
+                                label={`Edit ${displayName}`}
+                                onClick={() => openEdit(patient.id)}
+                              >
+                                <Pencil className="size-3.5" />
+                              </TableActionButton>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              ) : (
+                <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {items.map((patient) => {
+                    const sexLabel = formatSexLabel(patient.sex);
+                    const displayName = patient.preferredName || patient.fullName;
+                    return (
+                      <div
+                        key={patient.id}
+                        className="flex flex-col justify-between gap-3 rounded-xl border border-border/80 bg-card p-4 transition-colors hover:bg-muted/20"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <PatientAvatar
+                              patientId={patient.id}
+                              displayName={displayName}
+                              status={patient.status}
+                              size="default"
+                              className="shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <p className="font-mono text-xs text-muted-foreground">
+                                {patient.patientNumber}
+                              </p>
+                              <p className="mt-0.5 truncate text-sm font-semibold text-foreground">
+                                {displayName}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {[displayPatientAge(patient, { includeDob: false }), sexLabel]
+                                  .filter((v) => v && v !== '—')
+                                  .join(' · ') || '—'}
+                              </p>
+                            </div>
+                          </div>
+                          <Badge
+                            tone={patient.status === 'ACTIVE' ? 'active' : 'suspended'}
+                            className="shrink-0 gap-1.5 font-medium"
+                          >
+                            <span
+                              className={
+                                patient.status === 'ACTIVE'
+                                  ? 'size-1.5 rounded-full bg-emerald-500'
+                                  : 'size-1.5 rounded-full bg-rose-500'
+                              }
+                            />
+                            {patient.status === 'ACTIVE' ? 'Active' : 'Inactive'}
+                          </Badge>
+                        </div>
+
+                        <div className="flex items-center justify-between border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Phone className="size-3.5" />
+                            {patient.primaryContact?.displayValue ?? '—'}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <TableActionButton asChild label={`View ${displayName}`}>
+                              <Link to={`/patients/${patient.id}`}>
+                                <Eye className="size-3.5" />
+                              </Link>
+                            </TableActionButton>
+                            <TableActionButton
+                              label={`Edit ${displayName}`}
+                              onClick={() => openEdit(patient.id)}
+                            >
+                              <Pencil className="size-3.5" />
+                            </TableActionButton>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               <div className="border-t border-border/70 bg-muted/20 px-4 py-3">
                 <TablePagination
                   total={total}
@@ -323,7 +740,10 @@ function PatientsDirectory() {
         open={formOpen}
         onOpenChange={closeForm}
         patientId={editingPatientId}
-        onSaved={() => void load()}
+        onSaved={() => {
+          void load();
+          void loadCounts();
+        }}
       />
     </div>
   );

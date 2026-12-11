@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { DayPicker } from 'react-day-picker';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { buttonVariants } from '@/components/ui/button';
 
@@ -16,16 +16,20 @@ function Calendar({ className, classNames, showOutsideDays = true, ...props }: C
       classNames={{
         months: 'flex flex-col sm:flex-row gap-4',
         month: 'space-y-3',
-        month_caption: 'flex justify-center pt-1 relative items-center',
-        caption_label: 'text-sm font-medium',
+        month_caption: 'flex justify-center pt-1 pb-2 relative items-center',
+        caption_label: 'text-sm font-semibold inline-flex items-center gap-1',
+        dropdowns: 'flex items-center gap-3',
+        dropdown_root:
+          'relative inline-flex items-center px-1 py-0.5 text-sm font-semibold hover:text-primary transition-colors',
+        dropdown: 'absolute inset-0 opacity-0 cursor-pointer',
         nav: 'flex items-center gap-1',
         button_previous: cn(
           buttonVariants({ variant: 'outline' }),
-          'absolute left-1 size-7 bg-transparent p-0 opacity-70 hover:opacity-100',
+          'absolute left-1 top-1 size-8 rounded-lg bg-background p-0 text-foreground/80 hover:bg-muted',
         ),
         button_next: cn(
           buttonVariants({ variant: 'outline' }),
-          'absolute right-1 size-7 bg-transparent p-0 opacity-70 hover:opacity-100',
+          'absolute right-1 top-1 size-8 rounded-lg bg-background p-0 text-foreground/80 hover:bg-muted',
         ),
         month_grid: 'w-full border-collapse space-y-1',
         weekdays: 'flex',
@@ -34,11 +38,11 @@ function Calendar({ className, classNames, showOutsideDays = true, ...props }: C
         day: 'relative p-0 text-center text-sm focus-within:relative focus-within:z-20',
         day_button: cn(
           buttonVariants({ variant: 'ghost' }),
-          'size-8 p-0 font-normal aria-selected:opacity-100',
+          'size-8 rounded-full p-0 font-normal aria-selected:opacity-100',
         ),
         selected:
-          'bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground focus:bg-primary focus:text-primary-foreground rounded-md',
-        today: 'bg-accent text-accent-foreground rounded-md',
+          'bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground focus:bg-primary focus:text-primary-foreground rounded-full',
+        today: 'bg-accent text-accent-foreground rounded-full',
         outside: 'text-muted-foreground opacity-50',
         disabled: 'text-muted-foreground opacity-50',
         range_middle: 'aria-selected:bg-accent aria-selected:text-accent-foreground',
@@ -46,12 +50,11 @@ function Calendar({ className, classNames, showOutsideDays = true, ...props }: C
         ...classNames,
       }}
       components={{
-        Chevron: ({ orientation }) =>
-          orientation === 'left' ? (
-            <ChevronLeft className="size-4" />
-          ) : (
-            <ChevronRight className="size-4" />
-          ),
+        Chevron: ({ orientation }) => {
+          if (orientation === 'left') return <ChevronLeft className="size-4" />;
+          if (orientation === 'right') return <ChevronRight className="size-4" />;
+          return <ChevronDown className="size-3.5 text-muted-foreground" />;
+        },
       }}
       {...props}
     />

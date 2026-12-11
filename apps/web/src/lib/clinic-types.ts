@@ -132,15 +132,57 @@ export type Appointment = {
 };
 
 /**
- * Status shown to staff: a confirmed appointment reads "CHECKED IN" once the patient has checked in,
- * and a cancelled appointment reads "CANCELLED SESSION" when its consultation session was cancelled.
+ * Status shown to staff: a confirmed appointment reflects queue progress
+ * (CHECKED IN -> CALLED -> IN SERVICE -> COMPLETED), and a cancelled
+ * appointment reads "CANCELLED SESSION" when its consultation session was cancelled.
  */
 export function appointmentDisplayStatus(
-  a: Pick<Appointment, 'status' | 'checkedInAt'> & { sessionStatus?: string | null },
+  a: Pick<Appointment, 'status' | 'checkedInAt'> & {
+    calledAt?: string | null;
+    consultationStartedAt?: string | null;
+    consultationEndedAt?: string | null;
+    sessionStatus?: string | null;
+  },
 ): string {
-  if (a.status === 'CONFIRMED' && a.checkedInAt) return 'CHECKED IN';
+  if (a.status === 'CONFIRMED') {
+    if (a.consultationEndedAt) return 'COMPLETED';
+    if (a.consultationStartedAt) return 'IN SERVICE';
+    if (a.calledAt) return 'CALLED';
+    if (a.checkedInAt) return 'CHECKED IN';
+  }
   if (a.status === 'CANCELLED' && a.sessionStatus === 'CANCELLED') return 'CANCELLED SESSION';
   return a.status;
+}
+
+import type { BadgeTone } from '@/components/ui/badge';
+
+/** Distinct badge tone for each appointment display status. */
+export function appointmentDisplayStatusTone(
+  a: Pick<Appointment, 'status' | 'checkedInAt'> & {
+    calledAt?: string | null;
+    consultationStartedAt?: string | null;
+    consultationEndedAt?: string | null;
+    sessionStatus?: string | null;
+  },
+): BadgeTone {
+  const display = appointmentDisplayStatus(a);
+  switch (display) {
+    case 'COMPLETED':
+      return 'active';
+    case 'IN SERVICE':
+      return 'violet';
+    case 'CALLED':
+      return 'pending';
+    case 'CHECKED IN':
+      return 'default';
+    case 'CONFIRMED':
+      return 'info';
+    case 'CANCELLED':
+    case 'CANCELLED SESSION':
+      return 'failed';
+    default:
+      return 'suspended';
+  }
 }
 
 export type SessionAvailability = {

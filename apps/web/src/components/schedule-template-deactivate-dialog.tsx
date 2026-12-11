@@ -1,4 +1,8 @@
 import { useState } from 'react';
+import {
+  CancellationReasonField,
+  SESSION_CANCELLATION_REASONS,
+} from '@/components/cancellation-reason-field';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -8,7 +12,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Label } from '@/components/ui/label';
 import { ApiError } from '@/lib/api';
 
 /** Confirms deactivation of a weekly schedule template and requires a reason. */
@@ -48,24 +51,18 @@ export function ScheduleTemplateDeactivateDialog({
         <DialogHeader>
           <DialogTitle>Deactivate weekly schedule</DialogTitle>
           <DialogDescription>
-            Deactivate the {templateLabel} schedule. Upcoming sessions from this schedule that have no
-            bookings will be cancelled. Sessions with bookings are kept for you to review.
+            Deactivate {templateLabel}? Unbooked sessions will be cancelled; booked ones are kept for review.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
-          <Label htmlFor="template-deactivate-reason">
-            Reason for deactivation <span className="text-destructive">*</span>
-          </Label>
-          <textarea
+          <CancellationReasonField
             id="template-deactivate-reason"
-            className="min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            value={reason}
-            maxLength={500}
-            onChange={(e) => {
-              setReason(e.target.value);
+            label="Reason for deactivation"
+            reasons={SESSION_CANCELLATION_REASONS}
+            onChange={(value) => {
+              setReason(value);
               setError(null);
             }}
-            placeholder="Required. At least 3 characters."
           />
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
         </div>

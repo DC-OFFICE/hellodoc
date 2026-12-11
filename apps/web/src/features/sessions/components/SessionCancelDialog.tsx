@@ -50,9 +50,7 @@ export function SessionCancelDialog({
         <DialogHeader>
           <DialogTitle>Cancel consultation session</DialogTitle>
           <DialogDescription>
-            Cancel the session for {doctorName}. This cannot be undone. All confirmed appointments in
-            this session will be cancelled and the patients will be notified by SMS,
-            including the reason below.
+            Cancel {doctorName}&apos;s session? Appointments will be cancelled and patients notified by SMS.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">

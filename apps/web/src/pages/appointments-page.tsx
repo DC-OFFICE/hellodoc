@@ -4,9 +4,10 @@ import {
   AppointmentBookingDialog,
   type AppointmentBookingDefaults,
 } from '@/components/appointment-booking-dialog';
-import { Eye } from 'lucide-react';
+import { CalendarClock, CalendarDays, CheckCircle2, Eye, XCircle } from 'lucide-react';
 import { ResetButton, TableActionButton } from '@/components/action-buttons';
-import { AppointmentSessionPicker } from '@/components/appointment-session-picker';
+import { DoctorAvatar } from '@/components/doctor-avatar';
+import { PatientAvatar } from '@/components/patient-avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -23,16 +24,34 @@ import {
 } from '@/components/ui/table';
 import { TablePagination } from '@/components/ui/table-pagination';
 import { clinicTodayIso } from '@/features/sessions/utils/session-formatters';
+import { cn } from '@/lib/utils';
 import { api, ApiError } from '@/lib/api';
-import type { Appointment, ConsultationSession, Doctor } from '@/lib/clinic-types';
-import { appointmentDisplayStatus } from '@/lib/clinic-types';
-import { formatClinicDateTime, formatClinicTime } from '@/lib/visit-timings';
+import type { Appointment, Doctor } from '@/lib/clinic-types';
+import { appointmentDisplayStatus, appointmentDisplayStatusTone } from '@/lib/clinic-types';
 
 function formatTimeRange(startAt: string | null, endAt: string | null) {
   if (!startAt || !endAt) return '—';
   const opts: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', hour12: true };
   return `${new Date(startAt).toLocaleTimeString('en-US', opts)} – ${new Date(endAt).toLocaleTimeString('en-US', opts)}`;
 }
+
+type AppointmentStatusFilter =
+  | 'ALL'
+  | 'CONFIRMED'
+  | 'CHECKED_IN'
+  | 'CALLED'
+  | 'IN_SERVICE'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'RESCHEDULED';
+
+const CONFIRMED_DISPLAY_STATUS_MAP: Partial<Record<AppointmentStatusFilter, string>> = {
+  CONFIRMED: 'CONFIRMED',
+  CHECKED_IN: 'CHECKED IN',
+  CALLED: 'CALLED',
+  IN_SERVICE: 'IN SERVICE',
+  COMPLETED: 'COMPLETED',
+};
 
 export function AppointmentsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -43,13 +62,13 @@ export function AppointmentsPage() {
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
   const [doctorId, setDoctorId] = useState('');
-  const [status, setStatus] = useState<'ALL' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED'>('CONFIRMED');
+  const [status, setStatus] = useState<AppointmentStatusFilter>('CONFIRMED');
   const [q, setQ] = useState('');
   const [applied, setApplied] = useState<{
     from: string;
     to: string;
     doctorId: string;
-    status: 'ALL' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED';
+    status: AppointmentStatusFilter;
     q: string;
   }>({ from: today, to: today, doctorId: '', status: 'CONFIRMED', q: '' });
   const [offset, setOffset] = useState(0);
@@ -58,28 +77,12 @@ export function AppointmentsPage() {
   const [error, setError] = useState<string | null>(null);
   const [bookOpen, setBookOpen] = useState(false);
   const [bookDefaults, setBookDefaults] = useState<AppointmentBookingDefaults>({});
-  // With a doctor selected, appointments are shown one consultation session at a time.
-  const [selectedSession, setSelectedSession] = useState<ConsultationSession | null>(null);
-  const [sessionsRefreshKey, setSessionsRefreshKey] = useState(0);
-  const sessionMode = Boolean(applied.doctorId);
-  // Actual open/close times of the selected session (from the session detail API).
-  const [sessionTimes, setSessionTimes] = useState<{ openedAt: string | null; closedAt: string | null } | null>(null);
-
-  useEffect(() => {
-    setSessionTimes(null);
-    if (!selectedSession) return;
-    let cancelled = false;
-    api<ConsultationSession>(`/clinic/sessions/${selectedSession.id}`, { toast: false })
-      .then((s) => {
-        if (!cancelled) setSessionTimes({ openedAt: s.openedAt ?? null, closedAt: s.closedAt ?? null });
-      })
-      .catch(() => {
-        if (!cancelled) setSessionTimes(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedSession]);
+  const [counts, setCounts] = useState<{
+    all: number;
+    confirmed: number;
+    rescheduled: number;
+    cancelled: number;
+  } | null>(null);
 
   const openBook = useCallback((defaults: AppointmentBookingDefaults = {}) => {
     setBookDefaults(defaults);
@@ -112,43 +115,93 @@ export function AppointmentsPage() {
   }, [searchParams, openBook]);
 
   const load = useCallback(async () => {
-    if (applied.doctorId && !selectedSession) {
-      setItems([]);
-      setTotal(0);
-      setError(null);
-      setLoading(false);
-      return;
-    }
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({
-        limit: String(limit),
-        offset: String(offset),
-        status: applied.status,
-      });
-      if (applied.doctorId && selectedSession) {
-        params.set('sessionId', selectedSession.id);
+      const targetDisplayStatus = CONFIRMED_DISPLAY_STATUS_MAP[applied.status];
+      if (targetDisplayStatus) {
+        const allConfirmed: Appointment[] = [];
+        for (let page = 0; page < 10; page += 1) {
+          const params = new URLSearchParams({
+            limit: '100',
+            offset: String(page * 100),
+            status: 'CONFIRMED',
+            from: applied.from,
+            to: applied.to,
+          });
+          if (applied.doctorId) params.set('doctorId', applied.doctorId);
+          if (applied.q.trim()) params.set('q', applied.q.trim());
+          const data = await api<{ items: Appointment[]; total: number }>(
+            `/clinic/appointments?${params}`,
+          );
+          allConfirmed.push(...data.items);
+          if (data.items.length < 100) break;
+        }
+        const filtered = allConfirmed.filter(
+          (item) => appointmentDisplayStatus(item) === targetDisplayStatus,
+        );
+        setItems(filtered.slice(offset, offset + limit));
+        setTotal(filtered.length);
       } else {
-        params.set('from', applied.from);
-        params.set('to', applied.to);
+        const params = new URLSearchParams({
+          limit: String(limit),
+          offset: String(offset),
+          status: applied.status,
+          from: applied.from,
+          to: applied.to,
+        });
+        if (applied.doctorId) params.set('doctorId', applied.doctorId);
+        if (applied.q.trim()) params.set('q', applied.q.trim());
+        const data = await api<{ items: Appointment[]; total: number }>(
+          `/clinic/appointments?${params}`,
+        );
+        setItems(data.items);
+        setTotal(data.total);
       }
-      if (applied.q.trim()) params.set('q', applied.q.trim());
-      const data = await api<{ items: Appointment[]; total: number }>(
-        `/clinic/appointments?${params}`,
-      );
-      setItems(data.items);
-      setTotal(data.total);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load appointments');
     } finally {
       setLoading(false);
     }
-  }, [applied, offset, selectedSession]);
+  }, [applied, limit, offset]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const loadCounts = useCallback(async () => {
+    try {
+      const base = new URLSearchParams({
+        limit: '1',
+        from: applied.from,
+        to: applied.to,
+      });
+      if (applied.doctorId) base.set('doctorId', applied.doctorId);
+      const makeParams = (s: 'ALL' | 'CONFIRMED' | 'RESCHEDULED' | 'CANCELLED') => {
+        const p = new URLSearchParams(base);
+        p.set('status', s);
+        return p.toString();
+      };
+      const [allRes, confirmedRes, rescheduledRes, cancelledRes] = await Promise.all([
+        api<{ total: number }>(`/clinic/appointments?${makeParams('ALL')}`, { toast: false }),
+        api<{ total: number }>(`/clinic/appointments?${makeParams('CONFIRMED')}`, { toast: false }),
+        api<{ total: number }>(`/clinic/appointments?${makeParams('RESCHEDULED')}`, { toast: false }),
+        api<{ total: number }>(`/clinic/appointments?${makeParams('CANCELLED')}`, { toast: false }),
+      ]);
+      setCounts({
+        all: allRes.total,
+        confirmed: confirmedRes.total,
+        rescheduled: rescheduledRes.total,
+        cancelled: cancelledRes.total,
+      });
+    } catch {
+      // Non-critical summary counts
+    }
+  }, [applied.doctorId, applied.from, applied.to]);
+
+  useEffect(() => {
+    void loadCounts();
+  }, [loadCounts]);
 
   useEffect(() => {
     api<{ items: Doctor[] }>('/clinic/doctors?status=ACTIVE&limit=100', { toast: false })
@@ -160,9 +213,6 @@ export function AppointmentsPage() {
   useEffect(() => {
     setOffset(0);
     setApplied((prev) => {
-      if (prev.doctorId !== doctorId) {
-        setSelectedSession(null);
-      }
       if (
         prev.from === from &&
         prev.to === to &&
@@ -183,8 +233,48 @@ export function AppointmentsPage() {
     return () => window.clearTimeout(handle);
   }, [q]);
 
+  const rangeHint =
+    applied.from === today && applied.to === today
+      ? 'Scheduled for today'
+      : 'In selected date range';
+
+  const kpiCards = [
+    {
+      icon: CalendarDays,
+      iconBg: 'bg-primary/10 text-primary',
+      cardClass: 'border-primary/25 bg-linear-to-br from-primary/10 via-card to-card',
+      label: 'Total Appointments',
+      value: counts?.all,
+      hint: rangeHint,
+    },
+    {
+      icon: CheckCircle2,
+      iconBg: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+      cardClass: 'border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card',
+      label: 'Confirmed',
+      value: counts?.confirmed,
+      hint: 'Active bookings',
+    },
+    {
+      icon: CalendarClock,
+      iconBg: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+      cardClass: 'border-amber-500/25 bg-linear-to-br from-amber-500/10 via-card to-card',
+      label: 'Rescheduled',
+      value: counts?.rescheduled,
+      hint: 'Moved to another slot',
+    },
+    {
+      icon: XCircle,
+      iconBg: 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
+      cardClass: 'border-rose-500/25 bg-linear-to-br from-rose-500/10 via-card to-card',
+      label: 'Cancelled',
+      value: counts?.cancelled,
+      hint: 'Cancelled bookings',
+    },
+  ];
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">Appointments</h1>
@@ -197,14 +287,44 @@ export function AppointmentsPage() {
         </Button>
       </div>
 
+      {/* Summary KPI Cards */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {kpiCards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <Card key={card.label} className={cn('shadow-none', card.cardClass)}>
+              <CardContent className="flex items-center gap-3.5 p-4">
+                <div
+                  className={cn(
+                    'flex size-10 shrink-0 items-center justify-center rounded-xl',
+                    card.iconBg,
+                  )}
+                >
+                  <Icon className="size-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-medium text-muted-foreground">{card.label}</p>
+                  {typeof card.value === 'number' ? (
+                    <p className="mt-0.5 text-2xl font-bold tracking-tight text-foreground tabular-nums">
+                      {card.value.toLocaleString()}
+                    </p>
+                  ) : (
+                    <Skeleton className="mt-1 h-7 w-14" />
+                  )}
+                  <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{card.hint}</p>
+                </div>
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
+
       <Card>
         <CardHeader className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end">
           <div className="min-w-56">
             <label className="mb-1 block text-xs text-muted-foreground">Date Range</label>
             <DateRangePicker
               value={{ from, to }}
-              disabled={Boolean(doctorId)}
-              title={doctorId ? 'With a doctor selected, pick a session below instead' : undefined}
               align="start"
               onChange={(next) => {
                 setFrom(next.from);
@@ -232,9 +352,13 @@ export function AppointmentsPage() {
             <select
               className="h-9 rounded-md border border-input bg-background text-foreground px-3 text-sm shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
               value={status}
-              onChange={(e) => setStatus(e.target.value as typeof status)}
+              onChange={(e) => setStatus(e.target.value as AppointmentStatusFilter)}
             >
               <option value="CONFIRMED">Confirmed</option>
+              <option value="CHECKED_IN">Checked In</option>
+              <option value="CALLED">Called</option>
+              <option value="IN_SERVICE">In Service</option>
+              <option value="COMPLETED">Completed</option>
               <option value="CANCELLED">Cancelled</option>
               <option value="RESCHEDULED">Rescheduled</option>
               <option value="ALL">All</option>
@@ -255,60 +379,12 @@ export function AppointmentsPage() {
               setStatus('CONFIRMED');
               setQ('');
               setOffset(0);
-              setSelectedSession(null);
               setApplied({ from: today, to: today, doctorId: '', status: 'CONFIRMED', q: '' });
             }}
           />
         </CardHeader>
         <CardContent className="space-y-4">
-          {sessionMode ? (
-            <AppointmentSessionPicker
-              doctorId={applied.doctorId}
-              selectedSessionId={selectedSession?.id ?? ''}
-              refreshKey={sessionsRefreshKey}
-              onSelect={(session) => {
-                setOffset(0);
-                setSelectedSession(session);
-              }}
-            />
-          ) : null}
-          {sessionMode && selectedSession ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-sm">
-              <div>
-                <span className="font-semibold text-foreground">
-                  {selectedSession.doctorDisplayName ?? 'Doctor'} · {selectedSession.localDate}
-                </span>
-                <span className="text-muted-foreground">
-                  {' '}
-                  · {formatTimeRange(selectedSession.startAt, selectedSession.endAt)} · Capacity{' '}
-                  {selectedSession.capacity}
-                </span>
-                <div className="text-xs text-muted-foreground">
-                  Actually opened: {formatClinicDateTime(sessionTimes?.openedAt, selectedSession.timezone)}
-                  {' · '}
-                  Actually closed: {formatClinicDateTime(sessionTimes?.closedAt, selectedSession.timezone)}
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {selectedSession.status === 'SCHEDULED' || selectedSession.status === 'OPEN' ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      openBook({ doctorId: selectedSession.doctorId, sessionId: selectedSession.id })
-                    }
-                  >
-                    Book into this session
-                  </Button>
-                ) : null}
-                <Button asChild type="button" size="sm" variant="secondary">
-                  <Link to={`/sessions/${selectedSession.id}/queue`}>Queue Board</Link>
-                </Button>
-              </div>
-            </div>
-          ) : null}
-          {sessionMode && !selectedSession ? null : loading && items.length === 0 ? (
+          {loading && items.length === 0 ? (
             <div className="space-y-2">
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
@@ -322,7 +398,7 @@ export function AppointmentsPage() {
               </Button>
             </div>
           ) : null}
-          {!loading && !error && items.length === 0 && !(sessionMode && !selectedSession) ? (
+          {!loading && !error && items.length === 0 ? (
             <div className="py-10 text-center">
               <p className="text-sm text-muted-foreground">No appointments found for these filters.</p>
               <Button
@@ -346,20 +422,9 @@ export function AppointmentsPage() {
                   <TableRow className="hover:bg-transparent">
                     <TableHead>Queue</TableHead>
                     <TableHead>Patient</TableHead>
-                    {sessionMode ? null : (
-                      <>
-                        <TableHead>Doctor</TableHead>
-                        <TableHead>Date</TableHead>
-                        <TableHead>Session</TableHead>
-                      </>
-                    )}
-                    {sessionMode ? (
-                      <>
-                        <TableHead>Checked in</TableHead>
-                        <TableHead>Consult start</TableHead>
-                        <TableHead>Consult end</TableHead>
-                      </>
-                    ) : null}
+                    <TableHead>Doctor</TableHead>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Session</TableHead>
                     <TableHead>Source</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
@@ -372,40 +437,41 @@ export function AppointmentsPage() {
                         {item.queueDisplay}
                       </TableCell>
                       <TableCell>
-                        <div className="font-medium text-foreground">{item.patientFullName}</div>
-                        <div className="font-mono text-xs text-muted-foreground">{item.patientNumber}</div>
+                        <div className="flex items-center gap-2.5">
+                          <PatientAvatar
+                            patientId={item.patientId}
+                            displayName={item.patientFullName ?? 'Patient'}
+                            size="sm"
+                            className="shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-medium text-foreground">{item.patientFullName}</div>
+                            <div className="font-mono text-xs text-muted-foreground">{item.patientNumber}</div>
+                          </div>
+                        </div>
                       </TableCell>
-                      {sessionMode ? null : (
-                        <>
-                          <TableCell>{item.doctorDisplayName ?? '—'}</TableCell>
-                          <TableCell>{item.localDate ?? '—'}</TableCell>
-                          <TableCell className="text-sm">
-                            {formatTimeRange(item.startAt, item.endAt)}
-                          </TableCell>
-                        </>
-                      )}
-                      {sessionMode ? (
-                        <>
-                          <TableCell className="text-sm">{formatClinicTime(item.checkedInAt, item.timezone ?? undefined)}</TableCell>
-                          <TableCell className="text-sm">
-                            {formatClinicTime(item.consultationStartedAt, item.timezone ?? undefined)}
-                          </TableCell>
-                          <TableCell className="text-sm">
-                            {formatClinicTime(item.consultationEndedAt, item.timezone ?? undefined)}
-                          </TableCell>
-                        </>
-                      ) : null}
+                      <TableCell>
+                        {item.doctorId ? (
+                          <div className="flex items-center gap-2">
+                            <DoctorAvatar
+                              doctorId={item.doctorId}
+                              displayName={item.doctorDisplayName ?? 'Doctor'}
+                              size="sm"
+                              className="shrink-0"
+                            />
+                            <span>{item.doctorDisplayName ?? '—'}</span>
+                          </div>
+                        ) : (
+                          (item.doctorDisplayName ?? '—')
+                        )}
+                      </TableCell>
+                      <TableCell>{item.localDate ?? '—'}</TableCell>
+                      <TableCell className="text-sm">
+                        {formatTimeRange(item.startAt, item.endAt)}
+                      </TableCell>
                       <TableCell>{item.bookingSource}</TableCell>
                       <TableCell>
-                        <Badge
-                          tone={
-                            item.status === 'CONFIRMED'
-                              ? 'active'
-                              : item.status === 'CANCELLED'
-                                ? 'suspended'
-                                : 'pending'
-                          }
-                        >
+                        <Badge tone={appointmentDisplayStatusTone(item)}>
                           {appointmentDisplayStatus(item)}
                         </Badge>
                       </TableCell>
@@ -447,7 +513,7 @@ export function AppointmentsPage() {
         defaults={bookDefaults}
         onBooked={() => {
           void load();
-          setSessionsRefreshKey((k) => k + 1);
+          void loadCounts();
         }}
       />
     </div>

@@ -5,12 +5,13 @@ import {
   ChevronRight,
   Eye,
   FileText,
-  Plus,
+  Receipt,
   Search,
   Store,
 } from 'lucide-react';
 import { ResetButton, TableActionButton } from '@/components/action-buttons';
 import { InvoiceFormDialog } from '@/components/invoice-form-dialog';
+import { PatientAvatar } from '@/components/patient-avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -185,48 +186,27 @@ export function InvoicesPage() {
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">Invoicing & POS</h1>
-          <p className="mt-0.5 hidden text-sm text-muted-foreground sm:block">
-            Review clinic invoices, track settlements, or process rapid front-desk point-of-sale checkouts.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => handleTabChange(activeTab === 'pos' ? 'invoices' : 'pos')}
-            className="gap-1.5 cursor-pointer text-xs"
-          >
-            {activeTab === 'pos' ? (
-              <>
-                <FileText className="size-3.5" />
-                View Invoices Table
-              </>
-            ) : (
-              <>
-                <Store className="size-3.5" />
-                Open POS Register
-              </>
-            )}
-          </Button>
-          <Button type="button" size="sm" onClick={openCreate} className="gap-1.5 cursor-pointer text-xs">
-            <Plus className="size-3.5" />
-            New invoice
-          </Button>
-        </div>
+      <div>
+        <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">Invoicing &amp; POS</h1>
+        <p className="mt-0.5 hidden text-sm text-muted-foreground sm:block">
+          Review clinic invoices, track settlements, or process rapid front-desk point-of-sale checkouts.
+        </p>
       </div>
 
       {/* Tabs Container */}
       <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
-        <TabsList className="grid w-full max-w-xs grid-cols-2">
-          <TabsTrigger value="pos" className="gap-1.5 cursor-pointer text-xs">
+        <TabsList className="inline-flex h-auto gap-1 bg-muted/60 p-1">
+          <TabsTrigger
+            value="pos"
+            className="gap-1.5 cursor-pointer text-xs sm:text-sm data-[state=active]:border-primary/35 data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none"
+          >
             <Store className="size-4" />
             <span>POS Register</span>
           </TabsTrigger>
-          <TabsTrigger value="invoices" className="gap-1.5 cursor-pointer text-xs">
+          <TabsTrigger
+            value="invoices"
+            className="gap-1.5 cursor-pointer text-xs sm:text-sm data-[state=active]:border-primary/35 data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none"
+          >
             <FileText className="size-4" />
             <span>Invoices</span>
           </TabsTrigger>
@@ -246,14 +226,21 @@ export function InvoicesPage() {
         {/* TAB 2: Invoices Historical Table                         */}
         {/* ======================================================== */}
         <TabsContent value="invoices" className="space-y-4 outline-none">
-          <Card className="overflow-hidden shadow-none border-border">
-            <CardHeader className="gap-4 border-0 pb-4">
+          <Card className="overflow-hidden border-border shadow-none">
+            <CardHeader className="gap-4 border-b border-border/70 pb-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="space-y-1">
-                  <CardTitle className="text-base font-semibold">Invoice list</CardTitle>
-                  <CardDescription>Search by invoice number, patient name, or ID.</CardDescription>
+                <div className="flex items-center gap-3">
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <Receipt className="size-4" />
+                  </div>
+                  <div className="space-y-0.5">
+                    <CardTitle className="text-base font-semibold">Invoice list</CardTitle>
+                    <CardDescription className="text-xs">
+                      Search by invoice number, patient name, or ID.
+                    </CardDescription>
+                  </div>
                 </div>
-                <div className="relative sm:w-64">
+                <div className="relative sm:w-72">
                   <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     value={q}
@@ -268,7 +255,7 @@ export function InvoicesPage() {
               </div>
 
               {/* Date range, Payment Method, and Status filters */}
-              <div className="grid grid-cols-1 gap-3 border-t border-border/60 pt-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
+              <div className="grid grid-cols-1 gap-3 border-t border-border/60 pt-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_1fr_1fr_auto] lg:items-end">
                 <div className="space-y-1">
                   <Label htmlFor="inv-date-range" className="text-xs text-muted-foreground">
                     Date Range
@@ -276,7 +263,6 @@ export function InvoicesPage() {
                   <DateRangePicker
                     id="inv-date-range"
                     value={{ from: fromDate, to: toDate }}
-                    allowClear
                     align="start"
                     className="w-full"
                     onChange={(next) => {
@@ -339,12 +325,12 @@ export function InvoicesPage() {
               {error ? <p className="px-6 py-4 text-sm text-destructive">{error}</p> : null}
               <Table>
                 <TableHeader>
-                  <TableRow className="hover:bg-transparent">
+                  <TableRow className="bg-muted/30 hover:bg-muted/30">
                     <TableHead>Invoice</TableHead>
                     <TableHead>Patient</TableHead>
-                    <TableHead className="text-right">Total (LKR)</TableHead>
-                    <TableHead className="text-right">Paid (LKR)</TableHead>
-                    <TableHead className="text-right">Balance (LKR)</TableHead>
+                    <TableHead>Total (LKR)</TableHead>
+                    <TableHead>Paid (LKR)</TableHead>
+                    <TableHead>Balance (LKR)</TableHead>
                     <TableHead>Payment Method</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
@@ -365,28 +351,44 @@ export function InvoicesPage() {
                       const label = item.status === 'ISSUED' ? item.settlement : item.status;
                       return (
                         <TableRow key={item.id}>
-                          <TableCell className="font-medium font-mono text-xs text-foreground">
+                          <TableCell className="py-3 font-mono text-xs font-medium text-foreground">
                             {item.invoiceNumber ?? 'Draft'}
                           </TableCell>
-                          <TableCell className="text-foreground">
-                            <div className="font-medium text-sm">{item.patientName}</div>
-                            <span className="font-mono text-xs text-muted-foreground">
-                              {item.patientNumber}
-                            </span>
+                          <TableCell className="py-3 text-foreground">
+                            <div className="flex items-center gap-2.5">
+                              <PatientAvatar
+                                patientId={item.patientNumber || item.id}
+                                displayName={item.patientName}
+                                size="sm"
+                                className="shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <div className="truncate text-sm font-medium">{item.patientName}</div>
+                                <span className="font-mono text-xs text-muted-foreground">
+                                  {item.patientNumber}
+                                </span>
+                              </div>
+                            </div>
                           </TableCell>
-                          <TableCell className="text-right tabular-nums font-semibold font-mono text-xs">
+                          <TableCell className="py-3 font-mono text-xs font-semibold tabular-nums text-foreground">
                             {item.invoiceTotal}
                           </TableCell>
-                          <TableCell className="text-right tabular-nums text-muted-foreground font-mono text-xs">
+                          <TableCell className="py-3 font-mono text-xs tabular-nums text-muted-foreground">
                             {item.paid}
                           </TableCell>
-                          <TableCell className="text-right tabular-nums text-muted-foreground font-mono text-xs">
+                          <TableCell
+                            className={`py-3 font-mono text-xs tabular-nums ${
+                              item.balance !== '0.00'
+                                ? 'font-semibold text-amber-700 dark:text-amber-300'
+                                : 'text-muted-foreground'
+                            }`}
+                          >
                             {item.balance}
                           </TableCell>
-                          <TableCell className="text-sm text-foreground">
+                          <TableCell className="py-3 text-sm text-foreground">
                             {paymentMethodLabel(item.paymentMethods)}
                           </TableCell>
-                          <TableCell>
+                          <TableCell className="py-3">
                             {isDraft ? (
                               <Link
                                 to={`/billing/invoices/${item.id}`}
@@ -399,7 +401,7 @@ export function InvoicesPage() {
                               <Badge tone={statusTone(item.status, item.settlement)}>{label}</Badge>
                             )}
                           </TableCell>
-                          <TableCell className="text-right">
+                          <TableCell className="py-3 text-right">
                             <div className="flex items-center justify-end gap-1.5">
                               <TableActionButton
                                 asChild
