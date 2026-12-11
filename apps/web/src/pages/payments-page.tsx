@@ -34,7 +34,7 @@ export function PaymentsPage() {
               <th>Invoice</th>
               <th>Patient</th>
               <th>Method</th>
-              <th>Amount</th>
+              <th>Amount (LKR)</th>
             </tr>
           </thead>
           <tbody>
@@ -44,7 +44,7 @@ export function PaymentsPage() {
                 <td>{item.invoice_number}</td>
                 <td>{item.patient_name}</td>
                 <td>{item.method}</td>
-                <td>LKR {item.amount}</td>
+                <td>{item.amount}</td>
               </tr>
             ))}
           </tbody>

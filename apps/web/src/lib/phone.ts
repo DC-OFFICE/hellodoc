@@ -6,9 +6,13 @@
 const SRI_LANKA_MOBILE_RE = /^(?:\+94|94|0)7[0124-8]\d{7}$/;
 
 export const SRI_LANKA_MOBILE_MESSAGE =
-  'Enter a valid Sri Lankan mobile number, e.g. 0771234567 or +94771234567';
+  'Enter a valid 10-digit Sri Lankan mobile number (e.g. 0771234567)';
 
-export const SRI_LANKA_MOBILE_HINT = 'Format: 07XXXXXXXX or +947XXXXXXXX';
+export const SRI_LANKA_MOBILE_HINT = 'Format: 07XXXXXXXX (10 digits)';
+
+export function sanitizePhoneInput(raw: string): string {
+  return raw.replace(/\D/g, '').slice(0, 10);
+}
 
 export function isSriLankanMobile(raw: string | undefined | null): boolean {
   if (!raw) return false;

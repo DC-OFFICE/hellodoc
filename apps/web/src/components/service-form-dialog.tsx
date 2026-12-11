@@ -377,7 +377,7 @@ export function DeleteServiceDialog({
             Delete Billing Service
           </DialogTitle>
           <DialogDescription>
-            Are you sure you want to remove <strong>{service.name}</strong> ({service.code})?
+            Remove <strong>{service.name}</strong> ({service.code})?
           </DialogDescription>
         </DialogHeader>
 
@@ -388,15 +388,9 @@ export function DeleteServiceDialog({
           </Alert>
         )}
 
-        <div className="rounded-md border border-amber-200 bg-amber-50/50 p-3 text-xs text-amber-900 space-y-1.5 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-200">
-          <p className="font-semibold flex items-center gap-1.5">
-            <AlertCircle className="size-4 text-amber-600 dark:text-amber-400" />
-            Financial Record Integrity Guard
-          </p>
-          <p>
-            If this service is referenced in any past patient invoices, it will be safely <strong>deactivated and archived</strong> instead of permanently deleted so historical billing and receipt history remain complete.
-          </p>
-        </div>
+        <p className="rounded-md border border-amber-200 bg-amber-50/50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-200">
+          Services used in past invoices will be archived instead of deleted.
+        </p>
 
         <DialogFooter className="gap-2 pt-2">
           <Button
@@ -413,7 +407,7 @@ export function DeleteServiceDialog({
             onClick={handleDelete}
             disabled={submitting}
           >
-            {submitting ? 'Removing…' : 'Confirm Delete / Archive'}
+            {submitting ? 'Removing…' : 'Delete'}
           </Button>
         </DialogFooter>
       </DialogContent>

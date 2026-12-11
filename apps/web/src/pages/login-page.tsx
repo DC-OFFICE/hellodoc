@@ -26,10 +26,14 @@ export function LoginPage() {
   const [serverError, setServerError] = useState<string | null>(null);
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
+    mode: 'onChange',
     defaultValues: { email: '', password: '' },
   });
 
   if (!loading && user) {
+    if (user.mustChangePassword) {
+      return <Navigate to="/change-password" replace />;
+    }
     const home =
       user.role === 'clinic_doctor'
         ? '/doctor/worklist'
@@ -51,6 +55,10 @@ export function LoginPage() {
         });
         if (!result.user) throw new Error('Login failed');
         setUser(result.user);
+        if (result.user.mustChangePassword) {
+          navigate('/change-password', { replace: true });
+          return;
+        }
         navigate(
           result.user.role === 'clinic_doctor'
             ? '/doctor/worklist'
@@ -91,7 +99,16 @@ export function LoginPage() {
             <form className="space-y-4" onSubmit={onSubmit} noValidate>
               <div className="space-y-1.5">
                 <Label htmlFor="email">Email</Label>
-                <Input id="email" type="email" autoComplete="username" {...form.register('email')} />
+                <Input
+                  id="email"
+                  type="email"
+                  autoComplete="username"
+                  aria-invalid={Boolean(form.formState.errors.email)}
+                  {...form.register('email')}
+                />
+                {form.formState.errors.email ? (
+                  <p className="text-xs text-destructive">{form.formState.errors.email.message}</p>
+                ) : null}
               </div>
               <PasswordField
                 id="password"

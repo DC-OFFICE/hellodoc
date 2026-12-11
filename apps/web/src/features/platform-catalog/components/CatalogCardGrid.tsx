@@ -41,7 +41,7 @@ export function CatalogCardGrid({
   onClearFilters,
   onAddClick,
 }: CatalogCardGridProps) {
-  if (loading) {
+  if (loading && items.length === 0) {
     return (
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {Array.from({ length: 8 }).map((_, idx) => (
@@ -94,7 +94,11 @@ export function CatalogCardGrid({
   }
 
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+    <div
+      className={`grid grid-cols-1 gap-3 transition-opacity duration-150 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 ${
+        loading ? 'pointer-events-none opacity-60' : ''
+      }`}
+    >
       {items.map((item) => (
         <CatalogItemCard
           key={item.id}

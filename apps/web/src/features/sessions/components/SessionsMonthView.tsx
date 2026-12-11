@@ -1,5 +1,15 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { DoctorAvatar } from '@/components/doctor-avatar';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import type { ConsultationSession } from '@/lib/clinic-types';
 import {
@@ -38,8 +48,9 @@ export function SessionsMonthView({
   onCreateDate: (date: string) => void;
   onSelectSession: (sessionId: string) => void;
   /** Opens the week containing this date, used by "+N more". */
-  onOpenWeek: (date: string) => void;
+  onOpenWeek?: (date: string) => void;
 }) {
+  const [dayModalDate, setDayModalDate] = useState<string | null>(null);
   const today = clinicTodayIso();
   const month = anchorDate.slice(0, 7);
   const days = monthGridDates(anchorDate);
@@ -50,6 +61,7 @@ export function SessionsMonthView({
     byDate.set(session.localDate, list);
   }
   const agendaDays = days.filter((date) => date.startsWith(month) && byDate.has(date));
+  const dayModalSessions = dayModalDate ? (byDate.get(dayModalDate) ?? []) : [];
 
   return (
     <div className="space-y-4">
@@ -146,7 +158,14 @@ export function SessionsMonthView({
                           chipTone(session.status),
                         )}
                       >
-                        <span className="block truncate font-medium">{session.doctorDisplayName}</span>
+                        <span className="flex items-center gap-1">
+                          <DoctorAvatar
+                            doctorId={session.doctorId}
+                            displayName={session.doctorDisplayName ?? 'Doctor'}
+                            className="size-4 shrink-0"
+                          />
+                          <span className="truncate font-medium">{session.doctorDisplayName}</span>
+                        </span>
                         <span className="block truncate opacity-80">{time}</span>
                       </button>
                     );
@@ -154,8 +173,11 @@ export function SessionsMonthView({
                   {hiddenCount > 0 ? (
                     <button
                       type="button"
-                      className="px-1 text-[11px] font-medium text-primary hover:underline"
-                      onClick={() => onOpenWeek(date)}
+                      className="cursor-pointer px-1 text-[11px] font-medium text-primary hover:underline"
+                      onClick={() => {
+                        if (onOpenWeek) onOpenWeek(date);
+                        else setDayModalDate(date);
+                      }}
                     >
                       +{hiddenCount} more
                     </button>
@@ -200,11 +222,19 @@ export function SessionsMonthView({
                   onClick={() => onSelectSession(session.id)}
                   className="flex w-full cursor-pointer items-start justify-between gap-2 rounded-md border px-3 py-2 text-left hover:bg-muted/50"
                 >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium break-words">{session.doctorDisplayName}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatSessionTime(session.startAt, session.endAt, session.timezone)}
-                    </p>
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <DoctorAvatar
+                      doctorId={session.doctorId}
+                      displayName={session.doctorDisplayName ?? 'Doctor'}
+                      size="sm"
+                      className="shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium break-words">{session.doctorDisplayName}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatSessionTime(session.startAt, session.endAt, session.timezone)}
+                      </p>
+                    </div>
                   </div>
                   <SessionStatusBadge status={session.status} />
                 </button>
@@ -213,6 +243,86 @@ export function SessionsMonthView({
           </div>
         ))}
       </div>
+
+      {/* All sessions for a busy day (+N more) */}
+      <Dialog
+        open={Boolean(dayModalDate)}
+        onOpenChange={(open) => {
+          if (!open) setDayModalDate(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              {dayModalDate
+                ? new Date(`${dayModalDate}T12:00:00`).toLocaleDateString('en-GB', {
+                    weekday: 'long',
+                    day: 'numeric',
+                    month: 'long',
+                    year: 'numeric',
+                  })
+                : 'Sessions'}
+            </DialogTitle>
+            <DialogDescription>
+              {dayModalSessions.length} consultation{' '}
+              {dayModalSessions.length === 1 ? 'session' : 'sessions'} scheduled. Click any session
+              to view details.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1">
+            {dayModalSessions.map((session) => (
+              <button
+                key={session.id}
+                type="button"
+                onClick={() => {
+                  setDayModalDate(null);
+                  onSelectSession(session.id);
+                }}
+                className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5 text-left transition-colors hover:bg-muted/50"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <DoctorAvatar
+                    doctorId={session.doctorId}
+                    displayName={session.doctorDisplayName ?? 'Doctor'}
+                    size="sm"
+                    className="shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-foreground">
+                      {session.doctorDisplayName}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {formatSessionTime(session.startAt, session.endAt, session.timezone)} · cap{' '}
+                      {session.capacity}
+                    </p>
+                  </div>
+                </div>
+                <SessionStatusBadge status={session.status} />
+              </button>
+            ))}
+          </div>
+          <DialogFooter className="sm:justify-between">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              onClick={() => {
+                if (!dayModalDate) return;
+                const d = dayModalDate;
+                setDayModalDate(null);
+                onCreateDate(d);
+              }}
+            >
+              <Plus className="size-3.5" />
+              Add session
+            </Button>
+            <Button type="button" variant="secondary" onClick={() => setDayModalDate(null)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -260,7 +260,7 @@ export function PlatformCatalogPage({
         />
       )}
 
-      {!loading && total > 0 ? (
+      {total > 0 ? (
         <TablePagination
           total={total}
           limit={limit}
@@ -271,6 +271,7 @@ export function PlatformCatalogPage({
             setLimit(nextLimit);
             setQuery((current) => ({ ...current, offset: 0 }));
           }}
+          disabled={loading}
           className="rounded-lg border border-border bg-card px-4 py-3 shadow-xs"
         />
       ) : null}

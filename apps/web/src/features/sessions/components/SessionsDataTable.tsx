@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   flexRender,
   getCoreRowModel,
@@ -9,22 +9,11 @@ import {
   useReactTable,
   type ColumnDef,
 } from '@tanstack/react-table';
-import { ArrowDown, ArrowUp, ArrowUpDown, MoreHorizontal } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Eye, ListOrdered, Pencil, XCircle } from 'lucide-react';
+import { TableActionButton } from '@/components/action-buttons';
+import { DoctorAvatar } from '@/components/doctor-avatar';
 import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { TablePagination } from '@/components/ui/table-pagination';
 import {
   Table,
   TableBody,
@@ -60,7 +49,6 @@ export function SessionsDataTable({
   onPageChange,
   onPageSizeChange,
   onCancel,
-  onCreate,
   onSelectSession,
 }: {
   data: SessionRow[];
@@ -94,11 +82,24 @@ export function SessionsDataTable({
           </Button>
         ),
         cell: ({ row }) => (
-          <div className="min-w-[10rem]">
-            <p className="font-medium text-foreground">{row.original.doctorDisplayName}</p>
-            {row.original.specialization ? (
-              <p className="text-xs text-muted-foreground">{row.original.specialization}</p>
-            ) : null}
+          <div className="flex min-w-[10rem] items-center gap-3">
+            <DoctorAvatar
+              doctorId={row.original.doctorId}
+              displayName={row.original.doctorDisplayName ?? 'Doctor'}
+              className="size-9 shrink-0"
+            />
+            <div className="min-w-0">
+              <Link
+                to={`/doctors/${row.original.doctorId}`}
+                onClick={(e) => e.stopPropagation()}
+                className="block truncate font-medium text-foreground hover:text-primary hover:underline"
+              >
+                {row.original.doctorDisplayName}
+              </Link>
+              {row.original.specialization ? (
+                <p className="truncate text-xs text-muted-foreground">{row.original.specialization}</p>
+              ) : null}
+            </div>
           </div>
         ),
       },
@@ -191,61 +192,57 @@ export function SessionsDataTable({
       },
       {
         id: 'actions',
-        header: 'Actions',
+        header: () => <div className="text-right">Actions</div>,
         enableSorting: false,
         cell: ({ row }) => {
           const session = row.original;
           const canModify = canModifySession(session.status, session.startAt);
           return (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Actions for ${session.doctorDisplayName}`}
-                >
-                  <MoreHorizontal className="size-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
-                <DropdownMenuItem
-                  onClick={() =>
-                    onSelectSession
-                      ? onSelectSession(session.id, false)
-                      : navigate(`/sessions?detail=${session.id}`)
-                  }
-                >
-                  View details
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => navigate(`/sessions/${session.id}/queue`)}>
-                  Manage queue
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  disabled={!canModify}
-                  onClick={() =>
-                    onSelectSession
-                      ? onSelectSession(session.id, true)
-                      : navigate(`/sessions?detail=${session.id}&edit=1`)
-                  }
-                >
-                  Edit session
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  disabled={!canModify}
-                  className="text-destructive focus:text-destructive"
-                  onClick={() => setCancelTarget(session)}
-                >
-                  Cancel session
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <div
+              className="flex items-center justify-end gap-1.5"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <TableActionButton
+                label="View details"
+                onClick={() =>
+                  onSelectSession
+                    ? onSelectSession(session.id, false)
+                    : navigate(`/sessions?detail=${session.id}`)
+                }
+              >
+                <Eye className="size-3.5" />
+              </TableActionButton>
+              <TableActionButton
+                label="Manage queue"
+                onClick={() => navigate(`/sessions/${session.id}/queue`)}
+              >
+                <ListOrdered className="size-3.5" />
+              </TableActionButton>
+              <TableActionButton
+                label="Edit session"
+                disabled={!canModify}
+                onClick={() =>
+                  onSelectSession
+                    ? onSelectSession(session.id, true)
+                    : navigate(`/sessions?detail=${session.id}&edit=1`)
+                }
+              >
+                <Pencil className="size-3.5" />
+              </TableActionButton>
+              <TableActionButton
+                label="Cancel session"
+                tone="destructive"
+                disabled={!canModify}
+                onClick={() => setCancelTarget(session)}
+              >
+                <XCircle className="size-3.5" />
+              </TableActionButton>
+            </div>
           );
         },
       },
     ],
-    [navigate],
+    [navigate, onSelectSession],
   );
 
   const table = useReactTable({
@@ -269,10 +266,6 @@ export function SessionsDataTable({
       if (next.pageSize !== pageSize) onPageSizeChange(next.pageSize);
     },
   });
-
-  const pageCount = table.getPageCount();
-  const showingFrom = data.length === 0 ? 0 : pageIndex * pageSize + 1;
-  const showingTo = Math.min((pageIndex + 1) * pageSize, data.length);
 
   return (
     <div className="space-y-3">
@@ -311,63 +304,15 @@ export function SessionsDataTable({
           </TableBody>
         </Table>
 
-        <div className="flex flex-col gap-3 border-t border-border/70 bg-muted/20 px-4 py-3 sm:flex-row sm:items-center sm:justify-between text-xs text-muted-foreground">
-          <p>
-            Showing {showingFrom}–{showingTo} of {data.length}
-            {data.length > 0 ? (
-              <>
-                {' · '}
-                <button
-                  type="button"
-                  className="font-medium text-primary hover:underline"
-                  onClick={onCreate}
-                >
-                  Create session
-                </button>
-              </>
-            ) : null}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-muted-foreground">Rows per page:</span>
-            <Select
-              value={String(pageSize)}
-              onValueChange={(v) => onPageSizeChange(Number(v))}
-            >
-              <SelectTrigger className="h-8 w-24 bg-background text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {[10, 20, 30, 50].map((n) => (
-                  <SelectItem key={n} value={String(n)} className="text-xs">
-                    {n}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-8 px-2.5 text-xs"
-              disabled={pageIndex <= 0}
-              onClick={() => onPageChange(pageIndex)}
-            >
-              Previous
-            </Button>
-            <span className="text-xs tabular-nums text-foreground font-medium px-1">
-              Page {pageIndex + 1} of {Math.max(pageCount, 1)}
-            </span>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-8 px-2.5 text-xs"
-              disabled={pageIndex + 1 >= pageCount}
-              onClick={() => onPageChange(pageIndex + 2)}
-            >
-              Next
-            </Button>
-          </div>
+        <div className="border-t border-border/70 bg-muted/20 px-4 py-3">
+          <TablePagination
+            total={data.length}
+            limit={pageSize}
+            offset={pageIndex * pageSize}
+            pageSizeOptions={[10, 20, 30, 50]}
+            onPageChange={(newOffset) => onPageChange(Math.floor(newOffset / pageSize) + 1)}
+            onLimitChange={onPageSizeChange}
+          />
         </div>
       </div>
 

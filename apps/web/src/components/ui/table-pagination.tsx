@@ -1,4 +1,12 @@
-import { Button } from '@/components/ui/button';
+import {
+  Pagination,
+  PaginationContent,
+  PaginationEllipsis,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+} from '@/components/ui/pagination';
 import {
   Select,
   SelectContent,
@@ -17,6 +25,20 @@ export interface TablePaginationProps {
   onLimitChange: (newLimit: number) => void;
   disabled?: boolean;
   className?: string;
+}
+
+function buildPageItems(currentPage: number, pageCount: number): Array<number | 'ellipsis-left' | 'ellipsis-right'> {
+  if (pageCount <= 5) {
+    return Array.from({ length: pageCount }, (_, i) => i + 1);
+  }
+  const items: Array<number | 'ellipsis-left' | 'ellipsis-right'> = [1];
+  const start = Math.max(2, currentPage - 1);
+  const end = Math.min(pageCount - 1, currentPage + 1);
+  if (start > 2) items.push('ellipsis-left');
+  for (let p = start; p <= end; p += 1) items.push(p);
+  if (end < pageCount - 1) items.push('ellipsis-right');
+  items.push(pageCount);
+  return items;
 }
 
 export function TablePagination({
@@ -40,16 +62,11 @@ export function TablePagination({
   const canPrevious = safeOffset > 0 && !disabled;
   const canNext = safeOffset + safeLimit < total && !disabled;
 
-  const handlePrevious = () => {
-    if (!canPrevious) return;
-    const nextOffset = Math.max(0, safeOffset - safeLimit);
-    onPageChange(nextOffset);
-  };
-
-  const handleNext = () => {
-    if (!canNext) return;
-    const nextOffset = safeOffset + safeLimit;
-    onPageChange(nextOffset);
+  const goToPage = (page: number) => {
+    if (disabled) return;
+    const clamped = Math.max(1, Math.min(pageCount, page));
+    const nextOffset = (clamped - 1) * safeLimit;
+    if (nextOffset !== safeOffset) onPageChange(nextOffset);
   };
 
   const handleLimitChange = (value: string) => {
@@ -58,6 +75,8 @@ export function TablePagination({
       onLimitChange(nextLimit);
     }
   };
+
+  const pageItems = buildPageItems(currentPage, pageCount);
 
   return (
     <div
@@ -89,31 +108,55 @@ export function TablePagination({
         </span>
       </div>
 
-      <div className="flex items-center gap-1.5">
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-8 px-2.5 text-xs"
-          disabled={!canPrevious}
-          onClick={handlePrevious}
-        >
-          Previous
-        </Button>
-        <span className="px-2 font-medium tabular-nums text-foreground">
-          Page {currentPage} of {pageCount}
-        </span>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-8 px-2.5 text-xs"
-          disabled={!canNext}
-          onClick={handleNext}
-        >
-          Next
-        </Button>
-      </div>
+      <Pagination className="mx-0 w-auto justify-end">
+        <PaginationContent>
+          <PaginationItem>
+            <PaginationPrevious
+              href="#"
+              aria-disabled={!canPrevious}
+              tabIndex={canPrevious ? 0 : -1}
+              className={cn(!canPrevious && 'pointer-events-none opacity-50')}
+              onClick={(e) => {
+                e.preventDefault();
+                if (canPrevious) goToPage(currentPage - 1);
+              }}
+            />
+          </PaginationItem>
+          {pageItems.map((item) =>
+            typeof item === 'number' ? (
+              <PaginationItem key={item}>
+                <PaginationLink
+                  href="#"
+                  isActive={item === currentPage}
+                  className={cn(disabled && 'pointer-events-none opacity-50')}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    goToPage(item);
+                  }}
+                >
+                  {item}
+                </PaginationLink>
+              </PaginationItem>
+            ) : (
+              <PaginationItem key={item}>
+                <PaginationEllipsis />
+              </PaginationItem>
+            ),
+          )}
+          <PaginationItem>
+            <PaginationNext
+              href="#"
+              aria-disabled={!canNext}
+              tabIndex={canNext ? 0 : -1}
+              className={cn(!canNext && 'pointer-events-none opacity-50')}
+              onClick={(e) => {
+                e.preventDefault();
+                if (canNext) goToPage(currentPage + 1);
+              }}
+            />
+          </PaginationItem>
+        </PaginationContent>
+      </Pagination>
     </div>
   );
 }

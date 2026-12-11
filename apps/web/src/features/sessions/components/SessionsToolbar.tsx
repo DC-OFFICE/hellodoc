@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Filter, LayoutGrid, List, RotateCcw, Search } from 'lucide-react';
+import { CalendarDays, Filter, LayoutGrid, List, Search } from 'lucide-react';
+import { ResetButton } from '@/components/action-buttons';
 import { Button } from '@/components/ui/button';
+import { DateRangePicker } from '@/components/ui/date-range-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -24,7 +26,6 @@ type Props = {
   filters: SessionFilters;
   doctors: Doctor[];
   onChange: (patch: Partial<SessionFilters>) => void;
-  onApply: () => void;
   onReset: () => void;
 };
 
@@ -42,7 +43,7 @@ function FilterFields({
   setSearchDraft: (v: string) => void;
 }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6 xl:items-end">
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5 xl:items-end">
       <div className="xl:col-span-2">
         <Label htmlFor="session-search">Search</Label>
         <div className="relative">
@@ -76,21 +77,13 @@ function FilterFields({
         </Select>
       </div>
       <div>
-        <Label htmlFor="from">From</Label>
-        <Input
-          id="from"
-          type="date"
-          value={filters.from}
-          onChange={(e) => onChange({ from: e.target.value })}
-        />
-      </div>
-      <div>
-        <Label htmlFor="to">To</Label>
-        <Input
-          id="to"
-          type="date"
-          value={filters.to}
-          onChange={(e) => onChange({ to: e.target.value })}
+        <Label htmlFor="session-date-range">Date Range</Label>
+        <DateRangePicker
+          id="session-date-range"
+          value={{ from: filters.from, to: filters.to }}
+          align="start"
+          className="w-full"
+          onChange={(next) => onChange({ from: next.from, to: next.to })}
         />
       </div>
       <div>
@@ -115,7 +108,7 @@ function FilterFields({
   );
 }
 
-export function SessionsToolbar({ filters, doctors, onChange, onApply, onReset }: Props) {
+export function SessionsToolbar({ filters, doctors, onChange, onReset }: Props) {
   const [searchDraft, setSearchDraft] = useState(filters.q);
   const [sheetOpen, setSheetOpen] = useState(false);
 
@@ -130,12 +123,24 @@ export function SessionsToolbar({ filters, doctors, onChange, onApply, onReset }
 
   const setView = (view: SessionViewMode) => onChange({ view });
 
+  const handleReset = () => {
+    setSearchDraft('');
+    onReset();
+  };
+
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold text-foreground">All sessions</h2>
-          <p className="text-xs text-muted-foreground">Filter, sort and review consultation periods</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <CalendarDays className="size-4.5" />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold text-foreground">All sessions</h2>
+            <p className="text-xs text-muted-foreground">
+              Filter, sort and review consultation periods.
+            </p>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="hidden items-center rounded-md border border-border bg-muted/40 p-0.5 md:flex">
@@ -181,27 +186,16 @@ export function SessionsToolbar({ filters, doctors, onChange, onApply, onReset }
                   <Button
                     type="button"
                     className="flex-1"
-                    onClick={() => {
-                      onApply();
-                      setSheetOpen(false);
-                    }}
+                    onClick={() => setSheetOpen(false)}
                   >
-                    Apply
+                    Done
                   </Button>
-                  <Button type="button" variant="secondary" onClick={onReset}>
-                    Reset
-                  </Button>
+                  <ResetButton onClick={handleReset} />
                 </div>
               </div>
             </SheetContent>
           </Sheet>
-          <Button type="button" variant="secondary" size="sm" onClick={onReset}>
-            <RotateCcw className="size-4" />
-            Reset
-          </Button>
-          <Button type="button" size="sm" onClick={onApply}>
-            Apply
-          </Button>
+          <ResetButton onClick={handleReset} />
         </div>
       </div>
 

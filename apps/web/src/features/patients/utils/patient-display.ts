@@ -1,8 +1,12 @@
-export function displayPatientAge(input: {
-  dateOfBirth: string | null;
-  approximateAgeYears: number | null;
-  ageRecordedOn: string | null;
-}): string {
+export function displayPatientAge(
+  input: {
+    dateOfBirth: string | null;
+    approximateAgeYears: number | null;
+    ageRecordedOn: string | null;
+  },
+  options?: { includeDob?: boolean },
+): string {
+  const includeDob = options?.includeDob ?? true;
   if (input.dateOfBirth) {
     const dob = new Date(`${input.dateOfBirth}T12:00:00`);
     if (Number.isNaN(dob.getTime())) return '—';
@@ -10,10 +14,10 @@ export function displayPatientAge(input: {
     let age = today.getFullYear() - dob.getFullYear();
     const m = today.getMonth() - dob.getMonth();
     if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) age -= 1;
-    return `${age} yrs (DOB ${input.dateOfBirth})`;
+    return includeDob ? `${age} yrs (DOB ${input.dateOfBirth})` : `${age} yrs`;
   }
   if (input.approximateAgeYears != null) {
-    const recorded = input.ageRecordedOn ? ` · recorded ${input.ageRecordedOn}` : '';
+    const recorded = includeDob && input.ageRecordedOn ? ` · recorded ${input.ageRecordedOn}` : '';
     return `~${input.approximateAgeYears} yrs${recorded}`;
   }
   return '—';

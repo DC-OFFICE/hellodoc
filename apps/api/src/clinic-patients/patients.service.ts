@@ -272,6 +272,14 @@ export class PatientsService {
       params.push(status);
       where.push(`p.status = $${params.length}`);
     }
+    if (query.from) {
+      params.push(query.from);
+      where.push(`p.created_at >= $${params.length}::date`);
+    }
+    if (query.to) {
+      params.push(query.to);
+      where.push(`p.created_at < ($${params.length}::date + INTERVAL '1 day')`);
+    }
     if (q) {
       params.push(`%${q.toLowerCase()}%`);
       const qIdx = params.length;
