@@ -1,0 +1,202 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { BookOpenCheck } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import type { StockItem, StockLedgerEntry } from '@/features/inventory/types';
+import { api, ApiError } from '@/lib/api';
+
+export function StockLedgerPage() {
+  const [stockItemId, setStockItemId] = useState('ALL');
+  const [inOutType, setInOutType] = useState('ALL');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+
+  const { data: itemsData } = useQuery({
+    queryKey: ['inventory-stock-items', ''],
+    queryFn: () => api<{ items: StockItem[] }>('/clinic/inventory/stock-items'),
+  });
+
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['inventory-stock-ledger', stockItemId, inOutType, fromDate, toDate],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (stockItemId !== 'ALL') params.set('stockItemId', stockItemId);
+      if (inOutType !== 'ALL') params.set('inOutType', inOutType);
+      if (fromDate) params.set('from', fromDate);
+      if (toDate) params.set('to', toDate);
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      return api<{ items: StockLedgerEntry[] }>(`/clinic/inventory/stock-ledger${qs}`);
+    },
+  });
+
+  const stockItems = itemsData?.items ?? [];
+  const entries = data?.items ?? [];
+
+  const clearFilters = () => {
+    setStockItemId('ALL');
+    setInOutType('ALL');
+    setFromDate('');
+    setToDate('');
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Stock Ledger</h1>
+        <p className="text-sm text-muted-foreground">
+          100% automated stock movement history generated from GRNs (In) and POS sales (Out).
+        </p>
+      </div>
+
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>
+            {error instanceof ApiError ? error.message : 'Failed to load stock ledger'}
+          </AlertDescription>
+        </Alert>
+      )}
+
+      <Card>
+        <CardHeader className="space-y-4">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <BookOpenCheck className="h-4 w-4 text-muted-foreground" />
+            Automated Ledger Entries ({entries.length})
+          </CardTitle>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
+            <Select value={stockItemId} onValueChange={setStockItemId}>
+              <SelectTrigger>
+                <SelectValue placeholder="Filter by item" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All Stock Items</SelectItem>
+                {stockItems.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    {item.name} ({item.brandName})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select value={inOutType} onValueChange={setInOutType}>
+              <SelectTrigger>
+                <SelectValue placeholder="Filter by type" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All Types (GRN &amp; Sell)</SelectItem>
+                <SelectItem value="GRN">GRN (Stock In)</SelectItem>
+                <SelectItem value="SELL">Sell (Stock Out)</SelectItem>
+              </SelectContent>
+            </Select>
+
+            <Input
+              type="date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+              aria-label="From date"
+            />
+
+            <Input
+              type="date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+              aria-label="To date"
+            />
+
+            <Button variant="outline" onClick={clearFilters}>
+              Clear Filters
+            </Button>
+          </div>
+        </CardHeader>
+
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Date</TableHead>
+                <TableHead>Item Name</TableHead>
+                <TableHead>Measurement Type</TableHead>
+                <TableHead>In/Out Type</TableHead>
+                <TableHead className="text-right">Credit (QTY In)</TableHead>
+                <TableHead className="text-right">Debit (QTY Out)</TableHead>
+                <TableHead className="text-right">Balance</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {isLoading ? (
+                <TableRow>
+                  <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
+                    Loading stock ledger...
+                  </TableCell>
+                </TableRow>
+              ) : entries.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
+                    No stock movements recorded yet.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                entries.map((entry) => (
+                  <TableRow key={entry.id}>
+                    <TableCell className="whitespace-nowrap text-sm">
+                      {new Date(entry.transactionDate).toLocaleString('en-LK', {
+                        year: 'numeric',
+                        month: 'short',
+                        day: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </TableCell>
+                    <TableCell className="font-medium">
+                      {entry.itemName}{' '}
+                      <span className="text-xs text-muted-foreground">({entry.brandName})</span>
+                    </TableCell>
+                    <TableCell>{entry.measurementType}</TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <Badge tone={entry.inOutType === 'GRN' ? 'active' : 'pending'}>
+                          {entry.inOutType === 'GRN' ? 'GRN' : 'Sell'}
+                        </Badge>
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {entry.referenceNumber}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-emerald-600">
+                      {entry.creditQty > 0 ? `+${entry.creditQty}` : '0'}
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-destructive">
+                      {entry.debitQty > 0 ? `-${entry.debitQty}` : '0'}
+                    </TableCell>
+                    <TableCell className="text-right font-mono font-semibold">
+                      {entry.balanceAfter}
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

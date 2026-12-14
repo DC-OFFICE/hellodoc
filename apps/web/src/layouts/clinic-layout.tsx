@@ -169,6 +169,26 @@ function buildBreadcrumbs(pathname: string, title?: string): Crumb[] {
     return [{ label: 'Clinic' }, { label: 'Dashboard' }];
   }
 
+  if (/^\/suppliers\/[^/]+/.test(pathname)) {
+    return [
+      { label: 'Clinic', to: '/dashboard' },
+      { label: 'Suppliers', to: '/suppliers' },
+      { label: 'Profile' },
+    ];
+  }
+  if (pathname.startsWith('/suppliers')) {
+    return [{ label: 'Clinic', to: '/dashboard' }, { label: 'Suppliers' }];
+  }
+  if (pathname.startsWith('/inventory/stock-master')) {
+    return [{ label: 'Clinic', to: '/dashboard' }, { label: 'Stock Master' }];
+  }
+  if (pathname.startsWith('/inventory/grns')) {
+    return [{ label: 'Clinic', to: '/dashboard' }, { label: 'GRN' }];
+  }
+  if (pathname.startsWith('/inventory/stock-ledger')) {
+    return [{ label: 'Clinic', to: '/dashboard' }, { label: 'Stock Ledger' }];
+  }
+
   return [{ label: 'HelloDoc', to: '/dashboard' }, { label: title ?? 'Clinic' }];
 }
 

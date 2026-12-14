@@ -1,0 +1,649 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { api, ApiError } from '@/lib/api';
+import { notify } from '@/lib/notify';
+import type { GrnSummary, StockItem, Supplier } from '../types';
+
+type AddedGrnItem = {
+  key: string;
+  stockItemId: string;
+  itemName: string;
+  brandName: string;
+  measurementType: string;
+  quantity: number;
+  buyingPrice: number;
+  sellingPrice: number;
+  lineTotal: number;
+};
+
+type CreateGrnDialogProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  suppliers: Supplier[];
+  stockItems: StockItem[];
+  onSuccess: (grn: GrnSummary) => void;
+};
+
+const GRN_PAYMENT_METHODS = [
+  { value: 'CASH', label: 'Cash' },
+  { value: 'CARD_EXTERNAL', label: 'Card' },
+  { value: 'BANK_TRANSFER', label: 'Bank Transfer' },
+] as const;
+
+function todayDateValue() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function buildGrnTimestamp(dateStr: string): string | undefined {
+  if (!dateStr) return undefined;
+  const now = new Date();
+  if (dateStr === todayDateValue()) {
+    return now.toISOString();
+  }
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(y, m - 1, d, now.getHours(), now.getMinutes(), now.getSeconds()).toISOString();
+}
+
+export function CreateGrnDialog({
+  open,
+  onOpenChange,
+  suppliers,
+  stockItems,
+  onSuccess,
+}: CreateGrnDialogProps) {
+  // 1. Header fields
+  const [supplierId, setSupplierId] = useState('');
+  const [grnDate, setGrnDate] = useState(todayDateValue());
+
+  // 2. Item entry form fields
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [selectedItemId, setSelectedItemId] = useState('');
+  const [qtyInput, setQtyInput] = useState('1');
+  const [buyingInput, setBuyingInput] = useState('0.00');
+  const [sellingInput, setSellingInput] = useState('0.00');
+  const [pricesEditable, setPricesEditable] = useState(false);
+
+  // 3. Added items list
+  const [addedItems, setAddedItems] = useState<AddedGrnItem[]>([]);
+
+  // 4. Payment fields
+  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'CARD_EXTERNAL' | 'BANK_TRANSFER'>(
+    'CASH',
+  );
+  const [paidAmountInput, setPaidAmountInput] = useState('0.00');
+  const [referenceNo, setReferenceNo] = useState('');
+
+  const [submitting, setSubmitting] = useState(false);
+
+  const stockMap = useMemo(
+    () => new Map(stockItems.map((item) => [item.id, item])),
+    [stockItems],
+  );
+
+  const resetItemDraft = () => {
+    setEditingKey(null);
+    setSelectedItemId('');
+    setQtyInput('1');
+    setBuyingInput('0.00');
+    setSellingInput('0.00');
+    setPricesEditable(false);
+  };
+
+  useEffect(() => {
+    if (open) {
+      setSupplierId(suppliers[0]?.id ?? '');
+      setGrnDate(todayDateValue());
+      setAddedItems([]);
+      resetItemDraft();
+      setPaymentMethod('CASH');
+      setPaidAmountInput('0.00');
+      setReferenceNo('');
+    }
+  }, [open, suppliers]);
+
+  const grandTotal = useMemo(
+    () => addedItems.reduce((sum, item) => sum + item.lineTotal, 0),
+    [addedItems],
+  );
+
+  const payingNow = useMemo(() => {
+    const parsed = Number(paidAmountInput);
+    if (Number.isNaN(parsed) || parsed < 0) return 0;
+    return parsed;
+  }, [paidAmountInput]);
+
+  const remainingAmount = useMemo(
+    () => Math.max(0, Math.round((grandTotal - payingNow) * 100) / 100),
+    [grandTotal, payingNow],
+  );
+
+  const handleSelectStockItem = (id: string) => {
+    setSelectedItemId(id);
+    setPricesEditable(false);
+    const item = stockMap.get(id);
+    if (item) {
+      setBuyingInput(item.buyingPrice);
+      setSellingInput(item.sellingPrice);
+    }
+  };
+
+  const draftLineTotal = useMemo(() => {
+    const q = Number(qtyInput) || 0;
+    const b = Number(buyingInput) || 0;
+    return Math.round(q * b * 100) / 100;
+  }, [qtyInput, buyingInput]);
+
+  const handleAddOrUpdateItem = () => {
+    const stockItem = stockMap.get(selectedItemId);
+    if (!stockItem) {
+      notify.error('Please select a stock item');
+      return;
+    }
+    const quantity = Number(qtyInput);
+    const buyingPrice = Number(buyingInput);
+    const sellingPrice = Number(sellingInput);
+
+    if (!(quantity > 0)) {
+      notify.error('Quantity must be greater than 0');
+      return;
+    }
+    if (Number.isNaN(buyingPrice) || buyingPrice < 0 || Number.isNaN(sellingPrice) || sellingPrice < 0) {
+      notify.error('Buying and selling prices cannot be negative');
+      return;
+    }
+
+    const lineTotal = Math.round(quantity * buyingPrice * 100) / 100;
+    const entry: AddedGrnItem = {
+      key: editingKey ?? crypto.randomUUID(),
+      stockItemId: stockItem.id,
+      itemName: stockItem.name,
+      brandName: stockItem.brandName,
+      measurementType: stockItem.measurementType,
+      quantity,
+      buyingPrice,
+      sellingPrice,
+      lineTotal,
+    };
+
+    if (editingKey) {
+      setAddedItems((prev) => prev.map((row) => (row.key === editingKey ? entry : row)));
+    } else {
+      setAddedItems((prev) => [...prev, entry]);
+    }
+    resetItemDraft();
+  };
+
+  const handleRowClickToEdit = (row: AddedGrnItem) => {
+    setEditingKey(row.key);
+    setSelectedItemId(row.stockItemId);
+    setQtyInput(String(row.quantity));
+    setBuyingInput(row.buyingPrice.toFixed(2));
+    setSellingInput(row.sellingPrice.toFixed(2));
+    setPricesEditable(true);
+  };
+
+  const handleRemoveItem = (key: string) => {
+    setAddedItems((prev) => prev.filter((row) => row.key !== key));
+    if (editingKey === key) {
+      resetItemDraft();
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supplierId) {
+      notify.error('Please select a supplier');
+      return;
+    }
+    if (addedItems.length === 0) {
+      notify.error('Add at least one stock item to the GRN');
+      return;
+    }
+
+    const paidAmount = paidAmountInput.trim() === '' ? 0 : Number(paidAmountInput);
+    if (Number.isNaN(paidAmount) || paidAmount < 0) {
+      notify.error('Paid amount cannot be negative');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const created = await api<GrnSummary>('/clinic/inventory/grns', {
+        method: 'POST',
+        toast: false,
+        json: {
+          supplierId,
+          grnDate: buildGrnTimestamp(grnDate),
+          items: addedItems.map((item) => ({
+            stockItemId: item.stockItemId,
+            quantity: item.quantity,
+            buyingPrice: item.buyingPrice,
+            sellingPrice: item.sellingPrice,
+          })),
+          ...(paidAmount > 0
+            ? {
+                payment: {
+                  amount: paidAmount,
+                  paymentMethod,
+                  referenceNo: referenceNo.trim() || undefined,
+                },
+              }
+            : {}),
+        },
+      });
+      notify.success(`GRN ${created.grnNumber} saved & stock updated`);
+      onSuccess(created);
+      onOpenChange(false);
+    } catch (err) {
+      notify.error(err instanceof ApiError ? err.message : 'Failed to create GRN');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[92vh] w-[96vw] max-w-7xl overflow-y-auto sm:max-w-7xl">
+        <DialogHeader>
+          <DialogTitle>Create Good Received Note (GRN)</DialogTitle>
+          <DialogDescription>
+            Select supplier &amp; date, add stock items on the left, set payment on the right, and
+            click any added row below to edit it.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Top Grid: Left = Supplier/Date + Add Stock Item (aligned), Right = Payment */}
+          <div className="grid gap-4 lg:grid-cols-12 lg:items-stretch">
+            {/* Left Column: Supplier & Date Card + Stock Item Entry Card */}
+            <div className="flex flex-col gap-4 lg:col-span-7">
+              <div className="grid gap-4 rounded-lg border bg-muted/20 p-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>
+                    Supplier <span className="text-destructive">*</span>
+                  </Label>
+                  <Select value={supplierId} onValueChange={setSupplierId}>
+                    <SelectTrigger>
+                      <SelectValue
+                        placeholder={
+                          suppliers.length ? 'Select supplier' : 'No suppliers registered'
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {suppliers.map((s) => (
+                        <SelectItem key={s.id} value={s.id}>
+                          {s.name} ({s.mobileNumber})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="grn-date">
+                    GRN Date <span className="text-destructive">*</span>
+                  </Label>
+                  <Input
+                    id="grn-date"
+                    type="date"
+                    value={grnDate}
+                    onChange={(e) => setGrnDate(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-1 flex-col justify-between space-y-3 rounded-lg border p-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-medium">
+                      {editingKey ? 'Edit Added Item' : 'Add Stock Item'}
+                    </span>
+                    {editingKey && <Badge tone="pending">Editing Row</Badge>}
+                  </div>
+                  <span className="font-mono text-xs text-muted-foreground">
+                    Line Total: LKR {draftLineTotal.toFixed(2)}
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Stock Item</Label>
+                    <Select value={selectedItemId} onValueChange={handleSelectStockItem}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select stock item..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {stockItems.map((item) => (
+                          <SelectItem key={item.id} value={item.id}>
+                            {item.name} ({item.brandName} · {item.measurementType})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">
+                        Qty{' '}
+                        {selectedItemId && stockMap.get(selectedItemId)
+                          ? `(${stockMap.get(selectedItemId)!.measurementType})`
+                          : ''}
+                      </Label>
+                      <Input
+                        type="number"
+                        step="1"
+                        min="1"
+                        value={qtyInput}
+                        onChange={(e) => setQtyInput(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <Label className="text-xs">Buying Price (LKR)</Label>
+                      </div>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        readOnly={!pricesEditable}
+                        className={!pricesEditable ? 'bg-muted/50 text-muted-foreground' : ''}
+                        value={buyingInput}
+                        onChange={(e) => setBuyingInput(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <Label className="text-xs">Selling Price (LKR)</Label>
+                        {selectedItemId && (
+                          <Button
+                            type="button"
+                            variant="link"
+                            size="sm"
+                            className="h-auto p-0 text-[11px]"
+                            onClick={() => setPricesEditable((prev) => !prev)}
+                          >
+                            <Pencil className="mr-1 h-3 w-3" />
+                            {pricesEditable ? 'Lock Prices' : 'Edit Prices'}
+                          </Button>
+                        )}
+                      </div>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        readOnly={!pricesEditable}
+                        className={!pricesEditable ? 'bg-muted/50 text-muted-foreground' : ''}
+                        value={sellingInput}
+                        onChange={(e) => setSellingInput(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  {pricesEditable && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Saving this GRN with edited prices will also update Stock Master prices.
+                    </p>
+                  )}
+
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={resetItemDraft}
+                    >
+                      <X className="mr-1.5 h-4 w-4" />
+                      Clear
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="default"
+                      onClick={handleAddOrUpdateItem}
+                    >
+                      {editingKey ? (
+                        <>
+                          <Check className="mr-1.5 h-4 w-4" />
+                          Update Item
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="mr-1.5 h-4 w-4" />
+                          Add to GRN
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Column: Payment & Grand Total */}
+            <div className="flex flex-col justify-between space-y-4 rounded-lg border bg-muted/20 p-4 lg:col-span-5">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between border-b pb-2.5">
+                  <div>
+                    <h3 className="text-sm font-medium">Payment</h3>
+                    <p className="text-[11px] text-muted-foreground">
+                      Leave paid amount at 0.00 to save as unpaid credit
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 rounded-md border bg-background p-3 text-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Invoice Total</span>
+                    <span className="font-mono font-semibold">LKR {grandTotal.toFixed(2)}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Paying Now</span>
+                    <span className="font-mono font-semibold text-emerald-600">
+                      LKR {payingNow.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between border-t pt-1.5">
+                    <span className="font-medium">Remaining</span>
+                    <span
+                      className={`font-mono font-semibold ${
+                        remainingAmount > 0 ? 'text-amber-600' : 'text-muted-foreground'
+                      }`}
+                    >
+                      LKR {remainingAmount.toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Payment Method</Label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {GRN_PAYMENT_METHODS.map((m) => (
+                      <Button
+                        key={m.value}
+                        type="button"
+                        size="sm"
+                        variant={paymentMethod === m.value ? 'default' : 'outline'}
+                        onClick={() => setPaymentMethod(m.value)}
+                      >
+                        {m.label}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <Label htmlFor="grn-paid-amount" className="text-xs">
+                    Paid Amount (LKR)
+                  </Label>
+                  <Input
+                    id="grn-paid-amount"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={paidAmountInput}
+                    onChange={(e) => setPaidAmountInput(e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label htmlFor="grn-payment-ref" className="text-xs">
+                    Reference No (Optional)
+                  </Label>
+                  <Input
+                    id="grn-payment-ref"
+                    placeholder="Card / Bank transfer ref..."
+                    value={referenceNo}
+                    onChange={(e) => setReferenceNo(e.target.value)}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom: Added Items Table (click row to edit) */}
+          <div className="rounded-lg border">
+            <div className="flex items-center justify-between border-b bg-muted/30 px-4 py-2.5">
+              <span className="text-sm font-medium">
+                GRN Items ({addedItems.length})
+              </span>
+              <span className="text-xs text-muted-foreground">
+                Click any row to edit its quantity or prices
+              </span>
+            </div>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Item</TableHead>
+                  <TableHead>Brand</TableHead>
+                  <TableHead className="text-right">Qty</TableHead>
+                  <TableHead className="text-right">Buying (LKR)</TableHead>
+                  <TableHead className="text-right">Selling (LKR)</TableHead>
+                  <TableHead className="text-right">Line Total (LKR)</TableHead>
+                  <TableHead className="w-20 text-right">Action</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {addedItems.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="h-20 text-center text-muted-foreground">
+                      No items added yet. Select an item above and click &ldquo;Add&rdquo;.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  addedItems.map((row) => {
+                    const isEditing = row.key === editingKey;
+                    return (
+                      <TableRow
+                        key={row.key}
+                        className={`cursor-pointer ${
+                          isEditing ? 'bg-primary/5' : 'hover:bg-muted/50'
+                        }`}
+                        onClick={() => handleRowClickToEdit(row)}
+                      >
+                        <TableCell className="font-medium">
+                          {row.itemName}{' '}
+                          <span className="text-xs text-muted-foreground">
+                            ({row.measurementType})
+                          </span>
+                        </TableCell>
+                        <TableCell>{row.brandName}</TableCell>
+                        <TableCell className="text-right">{row.quantity}</TableCell>
+                        <TableCell className="text-right font-mono">
+                          {row.buyingPrice.toFixed(2)}
+                        </TableCell>
+                        <TableCell className="text-right font-mono">
+                          {row.sellingPrice.toFixed(2)}
+                        </TableCell>
+                        <TableCell className="text-right font-mono font-medium">
+                          {row.lineTotal.toFixed(2)}
+                        </TableCell>
+                        <TableCell
+                          className="text-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="flex justify-end gap-1">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7"
+                              title="Edit row"
+                              onClick={() => handleRowClickToEdit(row)}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 text-destructive hover:text-destructive"
+                              title="Remove row"
+                              onClick={() => handleRemoveItem(row.key)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={submitting}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={submitting || addedItems.length === 0 || !supplierId}
+            >
+              {submitting ? 'Saving GRN...' : 'Save GRN'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
