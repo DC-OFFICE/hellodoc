@@ -307,9 +307,7 @@ export function InvoicesPage() {
                     <option value="ALL">All statuses</option>
                     <option value="DRAFT">Draft</option>
                     <option value="PAID">Paid</option>
-                    <option value="PARTIALLY_PAID">Partially Paid</option>
                     <option value="UNPAID">Unpaid</option>
-                    <option value="VOIDED">Voided</option>
                   </select>
                 </div>
                 <div className="flex items-end gap-2">
