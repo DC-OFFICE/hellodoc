@@ -29,6 +29,11 @@ import { InvoiceFormPage } from '@/pages/invoice-form-page';
 import { InvoicesPage } from '@/pages/invoices-page';
 import { PaymentsPage } from '@/pages/payments-page';
 import { ServicesPage } from '@/pages/services-page';
+import { GrnsPage } from '@/pages/grns-page';
+import { StockLedgerPage } from '@/pages/stock-ledger-page';
+import { StockMasterPage } from '@/pages/stock-master-page';
+import { SupplierProfilePage } from '@/pages/supplier-profile-page';
+import { SuppliersPage } from '@/pages/suppliers-page';
 import { AppointmentDetailPage } from '@/pages/appointment-detail-page';
 import { AppointmentFormPage } from '@/pages/appointment-form-page';
 import { AppointmentsPage } from '@/pages/appointments-page';
@@ -126,6 +131,11 @@ export default function App() {
                   <Route path="/billing/services" element={<ServicesPage />} />
                   <Route path="/billing/payments" element={<PaymentsPage />} />
                   <Route path="/billing/reports" element={<BillingReportsPage />} />
+                  <Route path="/suppliers" element={<SuppliersPage />} />
+                  <Route path="/suppliers/:id" element={<SupplierProfilePage />} />
+                  <Route path="/inventory/stock-master" element={<StockMasterPage />} />
+                  <Route path="/inventory/grns" element={<GrnsPage />} />
+                  <Route path="/inventory/stock-ledger" element={<StockLedgerPage />} />
                   <Route path="/settings/billing" element={<BillingSettingsPage />} />
                   <Route path="/settings/security" element={<Navigate to="/dashboard" replace />} />
                   <Route path="/notifications" element={<NotificationsPage />} />

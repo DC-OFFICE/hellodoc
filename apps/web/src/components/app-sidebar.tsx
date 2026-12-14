@@ -2,11 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
+  BookOpenCheck,
+  Boxes,
+  Building2,
   CalendarCheck2,
   CalendarClock,
   CalendarDays,
   ChevronRight,
   ChevronsUpDown,
+  ClipboardList,
   HeartPulse,
   LayoutDashboard,
   LogOut,
@@ -77,6 +81,13 @@ const cashierNav = [
   { title: 'Billing reports', to: '/billing/reports', icon: Receipt, enabled: true },
 ] as const;
 
+const clinicInventoryNav = [
+  { title: 'Suppliers', to: '/suppliers', icon: Building2 },
+  { title: 'Stock Master', to: '/inventory/stock-master', icon: Boxes },
+  { title: 'GRN', to: '/inventory/grns', icon: ClipboardList },
+  { title: 'Stock Ledger', to: '/inventory/stock-ledger', icon: BookOpenCheck },
+] as const;
+
 const managerSettingsNav = [
   { title: 'SMS Settings', to: '/settings/notifications', icon: Settings2 },
   { title: 'Billing settings', to: '/settings/billing', icon: Settings2 },
@@ -107,6 +118,17 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
           ? receptionistNav
           : managerNav;
 
+  const inventoryNavItems =
+    user?.role === 'clinic_doctor' || user?.role === 'clinic_receptionist'
+      ? ([] as const)
+      : clinicInventoryNav;
+
+  const isInventoryActive = inventoryNavItems.some(
+    (item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`)
+  );
+
+  const [inventoryOpen, setInventoryOpen] = useState(isInventoryActive);
+
   const settingsNavItems =
     user?.role === 'clinic_doctor' ||
     user?.role === 'clinic_cashier' ||
@@ -126,6 +148,13 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
     const isNowSettings = location.pathname.startsWith('/settings');
     if (!wasSettings && isNowSettings) {
       setSettingsOpen(true);
+    }
+    const wasInventory =
+      prevPathRef.current.startsWith('/inventory') || prevPathRef.current.startsWith('/suppliers');
+    const isNowInventory =
+      location.pathname.startsWith('/inventory') || location.pathname.startsWith('/suppliers');
+    if (!wasInventory && isNowInventory) {
+      setInventoryOpen(true);
     }
     prevPathRef.current = location.pathname;
   }, [location.pathname]);
@@ -177,6 +206,47 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
                   </SidebarMenuItem>
                 );
               })}
+
+              {inventoryNavItems.length > 0 ? (
+                <Collapsible
+                  open={inventoryOpen}
+                  onOpenChange={setInventoryOpen}
+                  className="group/collapsible"
+                >
+                  <SidebarMenuItem>
+                    <CollapsibleTrigger asChild>
+                      <SidebarMenuButton
+                        tooltip="Inventory"
+                        isActive={isInventoryActive && !inventoryOpen}
+                        className={isInventoryActive ? 'cursor-pointer font-medium' : 'cursor-pointer'}
+                      >
+                        <Boxes className="size-4" />
+                        <span>Inventory</span>
+                        <ChevronRight className="ml-auto size-4 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90 group-data-[collapsible=icon]:hidden" />
+                      </SidebarMenuButton>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <SidebarMenuSub>
+                        {inventoryNavItems.map((item) => {
+                          const active =
+                            location.pathname === item.to ||
+                            location.pathname.startsWith(`${item.to}/`);
+                          return (
+                            <SidebarMenuSubItem key={item.title}>
+                              <SidebarMenuSubButton asChild isActive={active}>
+                                <Link to={item.to}>
+                                  <item.icon className="size-4" />
+                                  <span>{item.title}</span>
+                                </Link>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                          );
+                        })}
+                      </SidebarMenuSub>
+                    </CollapsibleContent>
+                  </SidebarMenuItem>
+                </Collapsible>
+              ) : null}
 
               {settingsNavItems.length > 0 ? (
                 <Collapsible
