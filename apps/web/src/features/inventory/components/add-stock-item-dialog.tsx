@@ -20,6 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { SearchableSelect } from './searchable-select';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
 import { MEASUREMENT_TYPES, type StockBrand, type StockItem } from '../types';
@@ -156,21 +157,16 @@ export function AddStockItemDialog({
                 + New Brand
               </Button>
             </div>
-            <Select
+            <SearchableSelect
               value={brandId}
               onValueChange={(v) => setValue('brandId', v, { shouldValidate: true })}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder={availableBrands.length ? 'Select brand' : 'No active brands yet'} />
-              </SelectTrigger>
-              <SelectContent>
-                {availableBrands.map((b) => (
-                  <SelectItem key={b.id} value={b.id}>
-                    {b.active ? b.name : `${b.name} (Inactive)`}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              options={availableBrands.map((b) => ({
+                value: b.id,
+                label: b.active ? b.name : `${b.name} (Inactive)`,
+              }))}
+              placeholder={availableBrands.length ? 'Select brand' : 'No active brands yet'}
+              searchPlaceholder="Search brand..."
+            />
             {errors.brandId && (
               <p className="text-xs text-destructive">{errors.brandId.message}</p>
             )}

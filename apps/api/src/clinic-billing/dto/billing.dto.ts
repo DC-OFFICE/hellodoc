@@ -188,8 +188,17 @@ export class UpdateServiceDto {
 }
 
 export class InvoiceItemInput {
+  @IsOptional()
+  @IsIn(['SERVICE', 'STOCK'])
+  itemType?: 'SERVICE' | 'STOCK';
+
+  @IsOptional()
   @IsUUID()
-  serviceId!: string;
+  serviceId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  stockItemId?: string;
 
   /** Optional line text (e.g. a prescribed medicine); defaults to the service name. */
   @IsOptional()

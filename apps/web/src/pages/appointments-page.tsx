@@ -471,9 +471,14 @@ export function AppointmentsPage() {
                       </TableCell>
                       <TableCell>{item.bookingSource}</TableCell>
                       <TableCell>
-                        <Badge tone={appointmentDisplayStatusTone(item)}>
-                          {appointmentDisplayStatus(item)}
-                        </Badge>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge tone={appointmentDisplayStatusTone(item)}>
+                            {appointmentDisplayStatus(item)}
+                          </Badge>
+                          {item.rescheduledFromId && item.status !== 'RESCHEDULED' ? (
+                            <Badge tone="pending">Rescheduled</Badge>
+                          ) : null}
+                        </div>
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-1.5">

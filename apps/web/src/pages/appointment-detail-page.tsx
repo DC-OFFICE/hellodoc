@@ -48,6 +48,8 @@ export function AppointmentDetailPage() {
   const [appointment, setAppointment] = useState<Appointment | null>(null);
   /** For a RESCHEDULED appointment: the current booking that replaced it. */
   const [currentBooking, setCurrentBooking] = useState<Appointment | null>(null);
+  /** For a replacement appointment: the previous booking it was rescheduled from. */
+  const [previousBooking, setPreviousBooking] = useState<Appointment | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
@@ -64,11 +66,18 @@ export function AppointmentDetailPage() {
     try {
       const data = await api<Appointment>(`/clinic/appointments/${id}`);
       setAppointment(data);
-      setCurrentBooking(
+      const [nextBooking, prevBooking] = await Promise.all([
         data.status === 'RESCHEDULED' && data.rescheduledToId
-          ? await api<Appointment>(`/clinic/appointments/${data.rescheduledToId}`)
-          : null,
-      );
+          ? api<Appointment>(`/clinic/appointments/${data.rescheduledToId}`)
+          : Promise.resolve(null),
+        data.rescheduledFromId
+          ? api<Appointment>(`/clinic/appointments/${data.rescheduledFromId}`, { toast: false }).catch(
+              () => null,
+            )
+          : Promise.resolve(null),
+      ]);
+      setCurrentBooking(nextBooking);
+      setPreviousBooking(prevBooking);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load appointment');
     }
@@ -160,9 +169,12 @@ export function AppointmentDetailPage() {
           idempotencyKey: crypto.randomUUID(),
         },
       });
+      setShowReschedule(false);
+      setNewSessionId('');
+      setRescheduleReason('');
       navigate(`/appointments/${created.id}`);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Reschedule failed');
+    } catch {
+      // api() already displays the error toast
     } finally {
       setBusy(false);
     }
@@ -425,10 +437,7 @@ export function AppointmentDetailPage() {
             </div>
           </div>
 
-          {appointment.internalNotes ||
-          appointment.cancellationReason ||
-          (appointment.status === 'RESCHEDULED' && currentBooking) ||
-          appointment.rescheduledFromId ? (
+          {appointment.internalNotes || appointment.cancellationReason ? (
             <div className="mt-4 space-y-2 border-t border-border/60 pt-4 text-sm">
               {appointment.internalNotes ? (
                 <p>
@@ -441,6 +450,17 @@ export function AppointmentDetailPage() {
                   {appointment.cancellationReason}
                 </p>
               ) : null}
+            </div>
+          ) : null}
+
+          {(appointment.status === 'RESCHEDULED' && currentBooking) ||
+          appointment.rescheduledFromId ||
+          appointment.rescheduleReason ? (
+            <div className="mt-4 space-y-2 rounded-lg border border-border/60 bg-muted/25 p-4 text-sm">
+              <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <CalendarClock className="size-3.5" />
+                Rescheduling Details
+              </p>
               {appointment.status === 'RESCHEDULED' && currentBooking ? (
                 <p>
                   <span className="text-muted-foreground">Rescheduled to:</span>{' '}
@@ -458,8 +478,25 @@ export function AppointmentDetailPage() {
                     className="text-primary underline"
                     to={`/appointments/${appointment.rescheduledFromId}`}
                   >
-                    previous appointment
+                    {previousBooking ? previousBooking.bookingReference : 'previous appointment'}
                   </Link>
+                  {previousBooking?.localDate
+                    ? ` (${previousBooking.localDate}${
+                        previousBooking.startAt
+                          ? ` · ${new Date(previousBooking.startAt).toLocaleTimeString('en-US', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                              hour12: true,
+                            })}`
+                          : ''
+                      })`
+                    : ''}
+                </p>
+              ) : null}
+              {appointment.rescheduleReason ? (
+                <p>
+                  <span className="text-muted-foreground">Reason:</span>{' '}
+                  {appointment.rescheduleReason}
                 </p>
               ) : null}
             </div>
@@ -522,19 +559,30 @@ export function AppointmentDetailPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Reschedule Panel */}
-      {showReschedule ? (
-        <Card className="overflow-hidden">
-          <CardHeader className="flex-row items-center gap-2 border-b border-border/60 bg-muted/35 px-5 py-3.5">
-            <CalendarClock className="size-4 text-primary" />
-            <h2 className="text-sm font-semibold">Reschedule appointment</h2>
-          </CardHeader>
-          <CardContent className="space-y-4 p-5">
-            {actionTarget && actionTarget.id !== appointment.id ? (
-              <p className="text-sm text-muted-foreground">
-                This reschedules the current booking {actionTarget.bookingReference}.
-              </p>
-            ) : null}
+      {/* Reschedule Dialog */}
+      <Dialog
+        open={showReschedule}
+        onOpenChange={(open) => {
+          setShowReschedule(open);
+          if (!open) {
+            setNewSessionId('');
+            setRescheduleReason('');
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <CalendarClock className="size-4 text-primary" />
+              Reschedule appointment
+            </DialogTitle>
+            <DialogDescription>
+              {actionTarget && actionTarget.id !== appointment.id
+                ? `This reschedules the current booking ${actionTarget.bookingReference}.`
+                : 'Select a new scheduled session for this appointment.'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-1">
             <div className="space-y-1.5">
               <Label>New session</Label>
               <select
@@ -558,25 +606,26 @@ export function AppointmentDetailPage() {
             <div className="space-y-1.5">
               <Label>Reason (optional)</Label>
               <Input
+                placeholder="Optional reason for rescheduling"
                 value={rescheduleReason}
                 onChange={(e) => setRescheduleReason(e.target.value)}
               />
             </div>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                disabled={busy || !newSessionId}
-                onClick={() => void onReschedule()}
-              >
-                Confirm reschedule
-              </Button>
-              <Button type="button" variant="outline" onClick={() => setShowReschedule(false)}>
-                Close
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      ) : null}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setShowReschedule(false)}>
+              Close
+            </Button>
+            <Button
+              type="button"
+              disabled={busy || !newSessionId}
+              onClick={() => void onReschedule()}
+            >
+              Confirm reschedule
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

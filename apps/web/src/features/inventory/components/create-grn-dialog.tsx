@@ -12,13 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { SearchableSelect } from './searchable-select';
 import {
   Table,
   TableBody,
@@ -293,22 +287,16 @@ export function CreateGrnDialog({
                   <Label>
                     Supplier <span className="text-destructive">*</span>
                   </Label>
-                  <Select value={supplierId} onValueChange={setSupplierId}>
-                    <SelectTrigger>
-                      <SelectValue
-                        placeholder={
-                          suppliers.length ? 'Select supplier' : 'No suppliers registered'
-                        }
-                      />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {suppliers.map((s) => (
-                        <SelectItem key={s.id} value={s.id}>
-                          {s.name} ({s.mobileNumber})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <SearchableSelect
+                    value={supplierId}
+                    onValueChange={setSupplierId}
+                    options={suppliers.map((s) => ({
+                      value: s.id,
+                      label: `${s.name} (${s.mobileNumber})`,
+                    }))}
+                    placeholder={suppliers.length ? 'Select supplier' : 'No suppliers registered'}
+                    searchPlaceholder="Search supplier..."
+                  />
                 </div>
 
                 <div className="space-y-1.5">
@@ -340,18 +328,17 @@ export function CreateGrnDialog({
                 <div className="space-y-3">
                   <div className="space-y-1.5">
                     <Label className="text-xs">Stock Item</Label>
-                    <Select value={selectedItemId} onValueChange={handleSelectStockItem}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select stock item..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {stockItems.map((item) => (
-                          <SelectItem key={item.id} value={item.id}>
-                            {item.name} ({item.brandName} · {item.measurementType})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <SearchableSelect
+                      value={selectedItemId}
+                      onValueChange={handleSelectStockItem}
+                      options={stockItems.map((item) => ({
+                        value: item.id,
+                        label: `${item.name} (${item.brandName} · ${item.measurementType})`,
+                        sublabel: `Stock: ${item.currentStock} ${item.measurementType} · LKR ${item.sellingPrice}`,
+                      }))}
+                      placeholder="Select stock item..."
+                      searchPlaceholder="Search item or brand..."
+                    />
                   </div>
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">

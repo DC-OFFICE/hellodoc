@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpenCheck } from 'lucide-react';
+import { BookOpenCheck, RotateCcw } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import { DateRangePicker } from '@/components/ui/date-range-picker';
 import {
   Select,
   SelectContent,
@@ -13,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { SearchableSelect } from '@/features/inventory/components/searchable-select';
 import {
   Table,
   TableBody,
@@ -21,14 +22,18 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { TablePagination } from '@/components/ui/table-pagination';
+import { useClientPagination } from '@/features/inventory/hooks/use-pagination';
 import type { StockItem, StockLedgerEntry } from '@/features/inventory/types';
+import { clinicTodayIso } from '@/features/sessions/utils/session-formatters';
 import { api, ApiError } from '@/lib/api';
 
 export function StockLedgerPage() {
+  const today = useMemo(() => clinicTodayIso(), []);
   const [stockItemId, setStockItemId] = useState('ALL');
   const [inOutType, setInOutType] = useState('ALL');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [fromDate, setFromDate] = useState(today);
+  const [toDate, setToDate] = useState(today);
 
   const { data: itemsData } = useQuery({
     queryKey: ['inventory-stock-items', ''],
@@ -50,12 +55,13 @@ export function StockLedgerPage() {
 
   const stockItems = itemsData?.items ?? [];
   const entries = data?.items ?? [];
+  const entriesPager = useClientPagination(entries);
 
   const clearFilters = () => {
     setStockItemId('ALL');
     setInOutType('ALL');
-    setFromDate('');
-    setToDate('');
+    setFromDate(today);
+    setToDate(today);
   };
 
   return (
@@ -79,23 +85,23 @@ export function StockLedgerPage() {
         <CardHeader className="space-y-4">
           <CardTitle className="flex items-center gap-2 text-base">
             <BookOpenCheck className="h-4 w-4 text-muted-foreground" />
-            Automated Ledger Entries ({entries.length})
+            Automated Ledger Entries
           </CardTitle>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
-            <Select value={stockItemId} onValueChange={setStockItemId}>
-              <SelectTrigger>
-                <SelectValue placeholder="Filter by item" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">All Stock Items</SelectItem>
-                {stockItems.map((item) => (
-                  <SelectItem key={item.id} value={item.id}>
-                    {item.name} ({item.brandName})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+            <SearchableSelect
+              value={stockItemId}
+              onValueChange={setStockItemId}
+              options={[
+                { value: 'ALL', label: 'All Stock Items' },
+                ...stockItems.map((item) => ({
+                  value: item.id,
+                  label: `${item.name} (${item.brandName})`,
+                })),
+              ]}
+              placeholder="Filter by item"
+              searchPlaceholder="Search stock item..."
+            />
 
             <Select value={inOutType} onValueChange={setInOutType}>
               <SelectTrigger>
@@ -108,22 +114,18 @@ export function StockLedgerPage() {
               </SelectContent>
             </Select>
 
-            <Input
-              type="date"
-              value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
-              aria-label="From date"
+            <DateRangePicker
+              value={{ from: fromDate, to: toDate }}
+              onChange={({ from, to }) => {
+                setFromDate(from);
+                setToDate(to);
+              }}
+              placeholder="Select date range"
             />
 
-            <Input
-              type="date"
-              value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
-              aria-label="To date"
-            />
-
-            <Button variant="outline" onClick={clearFilters}>
-              Clear Filters
+            <Button variant="outline" onClick={clearFilters} title="Reset filters" className="gap-1.5">
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset
             </Button>
           </div>
         </CardHeader>
@@ -155,7 +157,7 @@ export function StockLedgerPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                entries.map((entry) => (
+                entriesPager.pagedItems.map((entry) => (
                   <TableRow key={entry.id}>
                     <TableCell className="whitespace-nowrap text-sm">
                       {new Date(entry.transactionDate).toLocaleString('en-LK', {
@@ -195,6 +197,15 @@ export function StockLedgerPage() {
               )}
             </TableBody>
           </Table>
+          <div className="mt-4 border-t border-border/70 pt-3">
+            <TablePagination
+              total={entriesPager.total}
+              limit={entriesPager.limit}
+              offset={entriesPager.offset}
+              onPageChange={entriesPager.setOffset}
+              onLimitChange={entriesPager.onLimitChange}
+            />
+          </div>
         </CardContent>
       </Card>
     </div>

@@ -12,7 +12,6 @@ import {
   FileSpreadsheet,
   FileText,
   Landmark,
-  Receipt,
   SearchX,
   Stethoscope,
   Users,
@@ -149,7 +148,6 @@ function collectionsToExport(report: CollectionsReport, clinicName?: string | nu
     ['Card recorded', report.cardExternal],
     ['Bank transfers recorded', report.bankTransfer],
     ['Total collections', report.collections],
-    ['Net collections', report.netCollections],
     ['Outstanding balances', report.outstanding],
   ];
   return {
@@ -180,7 +178,6 @@ const COLLECTION_METRIC_ICONS: Record<string, typeof Banknote> = {
   'Card recorded': CreditCard,
   'Bank transfers recorded': Landmark,
   'Total collections': Coins,
-  'Net collections': Receipt,
   'Outstanding balances': AlertTriangle,
   'Invoices issued': FileText,
   'Payments recorded': CreditCard,
@@ -398,7 +395,6 @@ export function BillingReportsPage() {
       ['Card recorded', formatDisplayMoney(collections.cardExternal)],
       ['Bank transfers recorded', formatDisplayMoney(collections.bankTransfer)],
       ['Total collections', formatDisplayMoney(collections.collections)],
-      ['Net collections', formatDisplayMoney(collections.netCollections)],
       ['Outstanding balances', formatDisplayMoney(collections.outstanding)],
       ['Invoices issued', String(collections.invoicesIssued)],
       ['Payments recorded', String(collections.paymentsRecorded)],
@@ -513,7 +509,7 @@ export function BillingReportsPage() {
                     </TableRow>
                   ) : (
                     collectionRows.map(([label, value]) => {
-                      const isTotal = label === 'Total collections' || label === 'Net collections';
+                      const isTotal = label === 'Total collections';
                       const isOutstanding = label === 'Outstanding balances';
                       const isPositiveOutstanding = isOutstanding && value !== 'LKR 0.00';
                       const Icon = COLLECTION_METRIC_ICONS[label] ?? FileText;
@@ -662,8 +658,6 @@ export function BillingReportsPage() {
                     const card = byLabel.get('Card (LKR)') ?? '0.00';
                     const bank = byLabel.get('Bank transfers (LKR)') ?? '0.00';
                     const totalCollections = byLabel.get('Total collections (LKR)') ?? '0.00';
-                    const netCollections = byLabel.get('Net collections (LKR)') ?? '0.00';
-                    const hasRefundDiff = totalCollections !== netCollections;
 
                     return (
                       <div className="grid grid-cols-1 gap-3 border-b border-border/50 px-6 pb-4 md:grid-cols-3">
@@ -729,14 +723,6 @@ export function BillingReportsPage() {
                           >
                             {formatCompactMoney(totalCollections)}
                           </p>
-                          {hasRefundDiff ? (
-                            <div className="mt-2.5 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-                              Net (after refunds):{' '}
-                              <strong className="text-foreground tabular-nums" title={`LKR ${netCollections}`}>
-                                {formatCompactMoney(netCollections)}
-                              </strong>
-                            </div>
-                          ) : null}
                         </div>
                       </div>
                     );
@@ -1000,7 +986,9 @@ export function BillingReportsPage() {
                   })()
                 ) : (
                   <div className="grid grid-cols-2 gap-3 border-b border-border/50 px-6 pb-4 sm:grid-cols-3 xl:grid-cols-4">
-                    {shownReport.summary.map((item) => {
+                    {shownReport.summary
+                      .filter((item) => item.label !== 'Net collections (LKR)')
+                      .map((item) => {
                       const formattedValue = item.value.startsWith('LKR ')
                         ? `LKR ${formatCompactMoney(item.value.slice(4))}`
                         : item.label.includes('(LKR)')

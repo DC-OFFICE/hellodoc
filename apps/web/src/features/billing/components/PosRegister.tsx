@@ -6,6 +6,7 @@ import {
   CreditCard,
   Building2,
   FileText,
+  Package,
   Pill,
   Plus,
   Printer,
@@ -42,7 +43,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { TablePagination } from '@/components/ui/table-pagination';
 import { PrintDocumentDialog } from '@/components/print-document-button';
+import { useClientPagination } from '@/features/inventory/hooks/use-pagination';
 import { formatSessionDate, formatSessionTime } from '@/features/sessions/utils/session-formatters';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
@@ -60,6 +63,18 @@ type Service = {
   name: string;
   description: string | null;
   price: string;
+  active: boolean;
+};
+
+type StockItem = {
+  id: string;
+  brandId: string;
+  brandName: string;
+  name: string;
+  measurementType: string;
+  buyingPrice: string;
+  sellingPrice: string;
+  currentStock: number;
   active: boolean;
 };
 
@@ -116,9 +131,13 @@ const CONTEXT_SELECT_CLASS =
 
 export type CartItem = {
   clientId: string;
-  serviceId: string;
+  itemType: 'SERVICE' | 'STOCK';
+  serviceId?: string;
+  stockItemId?: string;
   name: string;
   code: string;
+  measurementType?: string;
+  availableStock?: number;
   quantity: number;
   unitPrice: string;
   discount: string;
@@ -173,6 +192,7 @@ function standardVisitServices(services: Service[]): Array<{ svc: Service; fallb
 function standardVisitCart(services: Service[]): CartItem[] {
   return standardVisitServices(services).map(({ svc, fallbackPrice }) => ({
     clientId: crypto.randomUUID(),
+    itemType: 'SERVICE',
     serviceId: svc.id,
     name: svc.name,
     code: svc.code,
@@ -207,16 +227,49 @@ function CartLine({
   onUpdate: (clientId: string, patch: Partial<CartItem>) => void;
   onRemove: (clientId: string) => void;
 }) {
+  const isStock = item.itemType === 'STOCK';
+  const available = item.availableStock ?? 0;
+  const exceedsStock = isStock && item.quantity > available;
+
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-3 py-2.5 text-xs">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-2.5 py-2.5 text-xs">
       <div className="min-w-0">
         <p className="truncate font-medium text-foreground" title={item.name}>
           {item.name}
         </p>
+        {isStock ? (
+          <p
+            className={`mt-0.5 text-[10px] ${
+              exceedsStock ? 'font-medium text-destructive' : 'text-muted-foreground'
+            }`}
+          >
+            {item.code} · Avail: {available} {item.measurementType ?? ''}
+            {exceedsStock ? ' (Exceeds stock!)' : ''}
+          </p>
+        ) : (
+          <span className="inline-block rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:hidden">
+            {item.code}
+          </span>
+        )}
       </div>
-      <span className="hidden rounded-md bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-block">
-        {item.code}
-      </span>
+      <div className="flex shrink-0 items-center gap-1">
+        <span className="text-[11px] text-muted-foreground">Qty</span>
+        <Input
+          type="number"
+          min={1}
+          max={isStock ? Math.max(1, Math.min(99, available)) : 99}
+          value={item.quantity}
+          onChange={(e) => {
+            const parsed = parseInt(e.target.value, 10);
+            const nextQty = Number.isFinite(parsed) && parsed >= 1 ? Math.min(99, parsed) : 1;
+            onUpdate(item.clientId, { quantity: nextQty });
+          }}
+          aria-label={`Quantity of ${item.name}`}
+          className={`h-8 w-14 shrink-0 px-1.5 text-center font-mono text-xs ${
+            exceedsStock ? 'border-destructive text-destructive' : ''
+          }`}
+        />
+      </div>
       <div className="flex shrink-0 items-center gap-1.5">
         <span className="text-[11px] text-muted-foreground">LKR</span>
         <Input
@@ -249,6 +302,7 @@ export function PosRegister({
 }) {
   const [patients, setPatients] = useState<Patient[]>([]);
   const [services, setServices] = useState<Service[]>([]);
+  const [stockItems, setStockItems] = useState<StockItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Active selections
@@ -363,8 +417,10 @@ export function PosRegister({
 
   // Cart
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [catalogMode, setCatalogMode] = useState<'SERVICES' | 'STOCK'>('SERVICES');
   const [activeCategory, setActiveCategory] = useState<CategoryKey>('ALL');
   const [serviceSearch, setServiceSearch] = useState('');
+  const [stockSearch, setStockSearch] = useState('');
 
   // Payment
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
@@ -376,18 +432,28 @@ export function PosRegister({
   const [completedSale, setCompletedSale] = useState<CompletedSale | null>(null);
   const [printPreview, setPrintPreview] = useState<{ path: string; title: string } | null>(null);
 
-  // Load patients and billing services on mount
+  const loadStockItems = () => {
+    void api<{ items: StockItem[] }>('/clinic/inventory/stock-items?activeOnly=true', { toast: false })
+      .then((data) => setStockItems(data.items ?? []))
+      .catch(() => setStockItems([]));
+  };
+
+  // Load patients, billing services, and stock items on mount
   useEffect(() => {
     async function init() {
       setLoading(true);
       try {
-        const [patientsData, servicesData] = await Promise.all([
+        const [patientsData, servicesData, stockData] = await Promise.all([
           api<{ items: Patient[] }>('/clinic/patients?limit=100&status=ACTIVE'),
           api<{ items: Service[] }>('/clinic/billing/services'),
+          api<{ items: StockItem[] }>('/clinic/inventory/stock-items?activeOnly=true', { toast: false }).catch(
+            () => ({ items: [] as StockItem[] }),
+          ),
         ]);
         setPatients(patientsData.items ?? []);
         const active = (servicesData.items ?? []).filter((s) => s.active);
         setServices(active);
+        setStockItems(stockData.items ?? []);
 
         // Pre-seed cart with the standard visit fees if empty
         const initial = standardVisitCart(active);
@@ -442,16 +508,32 @@ export function PosRegister({
     });
   }, [services, activeCategory, serviceSearch]);
 
+  // Filtered stock items for catalog grid
+  const filteredStockItems = useMemo(() => {
+    const q = stockSearch.trim().toLowerCase();
+    if (!q) return stockItems;
+    return stockItems.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        s.brandName.toLowerCase().includes(q) ||
+        s.measurementType.toLowerCase().includes(q),
+    );
+  }, [stockItems, stockSearch]);
+
+  const servicesPager = useClientPagination(filteredServices, 10);
+  const stockPager = useClientPagination(filteredStockItems, 10);
+
   // Cart operations
   const addToCart = (svc: Service) => {
     setError(null);
     setCart((prev) => {
-      const existing = prev.find((item) => item.serviceId === svc.id);
+      const existing = prev.find((item) => item.itemType === 'SERVICE' && item.serviceId === svc.id);
       if (existing) return prev;
       return [
         ...prev,
         {
           clientId: crypto.randomUUID(),
+          itemType: 'SERVICE',
           serviceId: svc.id,
           name: svc.name,
           code: svc.code,
@@ -463,7 +545,48 @@ export function PosRegister({
     });
   };
 
+  const addStockToCart = (stock: StockItem) => {
+    setError(null);
+    if (stock.currentStock <= 0) {
+      notify.validation(`${stock.name} is out of stock (Available: 0).`);
+      return;
+    }
+    const existing = cart.find((item) => item.itemType === 'STOCK' && item.stockItemId === stock.id);
+    if (existing) {
+      if (existing.quantity + 1 > stock.currentStock) {
+        notify.validation(`Cannot add more ${stock.name}: only ${stock.currentStock} ${stock.measurementType} available in stock.`);
+        return;
+      }
+      if (existing.quantity + 1 > 99) {
+        notify.validation('Maximum quantity per invoice line is 99.');
+        return;
+      }
+      setCart((prev) =>
+        prev.map((item) =>
+          item.clientId === existing.clientId ? { ...item, quantity: item.quantity + 1 } : item,
+        ),
+      );
+      return;
+    }
+    setCart((prev) => [
+      ...prev,
+      {
+        clientId: crypto.randomUUID(),
+        itemType: 'STOCK',
+        stockItemId: stock.id,
+        name: stock.name,
+        code: stock.brandName,
+        measurementType: stock.measurementType,
+        availableStock: stock.currentStock,
+        quantity: 1,
+        unitPrice: stock.sellingPrice,
+        discount: '0.00',
+      },
+    ]);
+  };
+
   const updateCartItem = (clientId: string, patch: Partial<CartItem>) => {
+    setError(null);
     setCart((prev) =>
       prev.map((item) => (item.clientId === clientId ? { ...item, ...patch } : item)),
     );
@@ -487,8 +610,12 @@ export function PosRegister({
     () => new Set(standardVisitServices(services).map(({ svc }) => svc.id)),
     [services],
   );
-  const standardLines = cart.filter((item) => standardServiceIds.has(item.serviceId));
-  const additionalLines = cart.filter((item) => !standardServiceIds.has(item.serviceId));
+  const standardLines = cart.filter(
+    (item) => item.itemType === 'SERVICE' && item.serviceId && standardServiceIds.has(item.serviceId),
+  );
+  const additionalLines = cart.filter(
+    (item) => !(item.itemType === 'SERVICE' && item.serviceId && standardServiceIds.has(item.serviceId)),
+  );
 
   // Financial calculations
   const subtotal = useMemo(() => {
@@ -515,6 +642,41 @@ export function PosRegister({
   const changeDue = Math.max(0, tenderedNumber - grandTotal);
   const isShortCash = paymentMethod === 'CASH' && tenderedInput.trim() !== '' && Number(tenderedInput) < grandTotal;
 
+  const validateCartStock = (): string | null => {
+    for (const item of cart) {
+      if (item.itemType === 'STOCK') {
+        const avail = item.availableStock ?? 0;
+        if (avail <= 0) {
+          return `${item.name} is out of stock (Available: 0).`;
+        }
+        if (item.quantity < 1) {
+          return `Quantity for ${item.name} must be at least 1.`;
+        }
+        if (item.quantity > avail) {
+          return `Requested quantity (${item.quantity}) for ${item.name} exceeds available stock (${avail} ${item.measurementType ?? ''}).`;
+        }
+        if (item.quantity > 99) {
+          return `Maximum quantity per line is 99.`;
+        }
+      }
+    }
+    return null;
+  };
+
+  const buildInvoiceItemsPayload = () =>
+    cart.map((item) => ({
+      itemType: item.itemType,
+      serviceId: item.itemType === 'SERVICE' ? item.serviceId : undefined,
+      stockItemId: item.itemType === 'STOCK' ? item.stockItemId : undefined,
+      description:
+        item.itemType === 'STOCK'
+          ? `${item.name}${item.measurementType ? ` (${item.measurementType})` : ''}`
+          : undefined,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice.trim() || '0.00',
+      discount: item.discount.trim() || '0.00',
+    }));
+
   // Checkout Handler: Charge & Issue Receipt
   const handleChargeAndIssue = async () => {
     setError(null);
@@ -528,6 +690,11 @@ export function PosRegister({
       const message = 'Cart is empty. Please add at least one item from the catalog.';
       setError(message);
       notify.validation(message);
+      return;
+    }
+    const stockValidationError = validateCartStock();
+    if (stockValidationError) {
+      notify.validation(stockValidationError);
       return;
     }
     if (isShortCash) {
@@ -545,12 +712,7 @@ export function PosRegister({
         json: {
           patientId,
           appointmentId: appointmentId.trim() || undefined,
-          items: cart.map((item) => ({
-            serviceId: item.serviceId,
-            quantity: item.quantity,
-            unitPrice: item.unitPrice.trim() || '0.00',
-            discount: item.discount.trim() || '0.00',
-          })),
+          items: buildInvoiceItemsPayload(),
         },
       });
 
@@ -594,6 +756,7 @@ export function PosRegister({
 
       onInvoiceCreated?.();
       loadBillable();
+      loadStockItems();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to process POS checkout');
     } finally {
@@ -616,6 +779,11 @@ export function PosRegister({
       notify.validation(message);
       return;
     }
+    const stockValidationError = validateCartStock();
+    if (stockValidationError) {
+      notify.validation(stockValidationError);
+      return;
+    }
 
     setProcessing(true);
     try {
@@ -624,12 +792,7 @@ export function PosRegister({
         json: {
           patientId,
           appointmentId: appointmentId.trim() || undefined,
-          items: cart.map((item) => ({
-            serviceId: item.serviceId,
-            quantity: item.quantity,
-            unitPrice: item.unitPrice.trim() || '0.00',
-            discount: item.discount.trim() || '0.00',
-          })),
+          items: buildInvoiceItemsPayload(),
         },
       });
 
@@ -650,6 +813,7 @@ export function PosRegister({
     setRx(null);
     setTenderedInput('');
     loadStandardVisit();
+    loadStockItems();
   };
 
   return (
@@ -922,13 +1086,13 @@ export function PosRegister({
           </CardContent>
         </Card>
 
-        {/* Service Catalog Section */}
+        {/* Service & Stock Catalog Section */}
         <Card className="border-border shadow-none">
           <CardHeader className="space-y-3 pb-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle className="flex items-center gap-2 text-sm font-semibold">
                 <Sparkles className="size-4 text-primary" />
-                Add Services &amp; Items
+                Add Services &amp; Stock
               </CardTitle>
               <Button
                 type="button"
@@ -942,52 +1106,93 @@ export function PosRegister({
               </Button>
             </div>
 
-            {/* Category Filter Pills & Search */}
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    ['ALL', 'All Items'],
-                    ['CONSULT', 'Consultation'],
-                    ['MEDS', 'Medicines'],
-                    ['PROCEDURES', 'Procedures'],
-                    ['LAB', 'Lab Tests'],
-                  ] as const
-                ).map(([cat, label]) => (
-                  <Button
-                    key={cat}
-                    type="button"
-                    size="sm"
-                    variant={activeCategory === cat ? 'default' : 'outline'}
-                    onClick={() => setActiveCategory(cat)}
-                    className="h-7 cursor-pointer px-2.5 text-xs"
-                  >
-                    {label}
-                  </Button>
-                ))}
-              </div>
+            {/* Mode Switcher: Services vs Stock Items */}
+            <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+              <button
+                type="button"
+                onClick={() => setCatalogMode('SERVICES')}
+                className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  catalogMode === 'SERVICES'
+                    ? 'bg-background text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <Stethoscope className="size-3.5" />
+                Services
+              </button>
+              <button
+                type="button"
+                onClick={() => setCatalogMode('STOCK')}
+                className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  catalogMode === 'STOCK'
+                    ? 'bg-background text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <Package className="size-3.5" />
+                Stock Items
+              </button>
+            </div>
 
+            {/* Category Filter Pills & Search */}
+            {catalogMode === 'SERVICES' ? (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      ['ALL', 'All Items'],
+                      ['CONSULT', 'Consultation'],
+                      ['MEDS', 'Medicines'],
+                      ['PROCEDURES', 'Procedures'],
+                      ['LAB', 'Lab Tests'],
+                    ] as const
+                  ).map(([cat, label]) => (
+                    <Button
+                      key={cat}
+                      type="button"
+                      size="sm"
+                      variant={activeCategory === cat ? 'default' : 'outline'}
+                      onClick={() => setActiveCategory(cat)}
+                      className="h-7 cursor-pointer px-2.5 text-xs"
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    value={serviceSearch}
+                    onChange={(e) => setServiceSearch(e.target.value)}
+                    placeholder="Search services..."
+                    className="h-8 pl-8 text-xs"
+                  />
+                </div>
+              </div>
+            ) : (
               <div className="relative">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <Input
-                  value={serviceSearch}
-                  onChange={(e) => setServiceSearch(e.target.value)}
-                  placeholder="Search services or items..."
+                  value={stockSearch}
+                  onChange={(e) => setStockSearch(e.target.value)}
+                  placeholder="Search stock items by name or brand..."
                   className="h-8 pl-8 text-xs"
                 />
               </div>
-            </div>
+            )}
           </CardHeader>
 
           <CardContent>
             {loading ? (
               <div className="flex h-36 items-center justify-center text-xs text-muted-foreground gap-2">
                 <RefreshCw className="size-4 animate-spin text-primary" />
-                <span>Loading catalog services...</span>
+                <span>Loading catalog...</span>
               </div>
-            ) : (
-              /* Catalog table */
-              <Table containerClassName="max-h-[420px] overflow-y-auto rounded-lg border border-border">
+            ) : catalogMode === 'SERVICES' ? (
+              <>
+                {/* Services Catalog table */}
+                <Table containerClassName="max-h-[420px] overflow-y-auto rounded-lg border border-border">
                 <TableHeader className="sticky top-0 z-10 bg-muted">
                   <TableRow className="hover:bg-transparent">
                     <TableHead className="h-8 px-3">Service / Item</TableHead>
@@ -1006,8 +1211,8 @@ export function PosRegister({
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filteredServices.map((svc) => {
-                      const isInCart = cart.some((c) => c.serviceId === svc.id);
+                    servicesPager.pagedItems.map((svc) => {
+                      const isInCart = cart.some((c) => c.itemType === 'SERVICE' && c.serviceId === svc.id);
                       const alreadyAdded = isInCart;
                       return (
                         <TableRow key={svc.id} className={isInCart ? 'bg-primary/5 dark:bg-primary/10' : undefined}>
@@ -1048,6 +1253,106 @@ export function PosRegister({
                   )}
                 </TableBody>
               </Table>
+                <div className="mt-3">
+                  <TablePagination
+                    total={servicesPager.total}
+                    limit={servicesPager.limit}
+                    offset={servicesPager.offset}
+                    pageSizeOptions={[5, 10, 20, 30]}
+                    onPageChange={servicesPager.setOffset}
+                    onLimitChange={servicesPager.onLimitChange}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                {/* Stock Items Catalog table */}
+                <Table containerClassName="max-h-[420px] overflow-y-auto rounded-lg border border-border">
+                <TableHeader className="sticky top-0 z-10 bg-muted">
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="h-8 px-3">Stock Item</TableHead>
+                    <TableHead className="h-8 px-3 text-right">Available</TableHead>
+                    <TableHead className="h-8 px-3 text-right">Price (LKR)</TableHead>
+                    <TableHead className="h-8 w-20 px-3 text-right">
+                      <span className="sr-only">Add to bill</span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredStockItems.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={4} className="py-8 text-center text-xs text-muted-foreground">
+                        No stock items found
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    stockPager.pagedItems.map((stock) => {
+                      const inCart = cart.find((c) => c.itemType === 'STOCK' && c.stockItemId === stock.id);
+                      const outOfStock = stock.currentStock <= 0;
+                      return (
+                        <TableRow key={stock.id} className={inCart ? 'bg-primary/5 dark:bg-primary/10' : undefined}>
+                          <TableCell className="px-3 py-1.5 whitespace-normal">
+                            <div className="flex items-center gap-2">
+                              <Pill className="size-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                              <div className="min-w-0">
+                                <p className="text-xs font-medium text-foreground">{stock.name}</p>
+                                <p className="text-[10px] text-muted-foreground">
+                                  {stock.brandName} · {stock.measurementType}
+                                </p>
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell className="px-3 py-1.5 text-right">
+                            {outOfStock ? (
+                              <Badge tone="suspended" className="text-[10px]">
+                                Out of stock (0)
+                              </Badge>
+                            ) : (
+                              <span className="font-mono text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                                {stock.currentStock} {stock.measurementType}
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell className="px-3 py-1.5 text-right text-xs font-semibold tabular-nums">
+                            {Number(stock.sellingPrice).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                          </TableCell>
+                          <TableCell className="px-3 py-1.5 text-right">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              onClick={() => addStockToCart(stock)}
+                              aria-label={`Add ${stock.name}`}
+                              className={`cursor-pointer ${
+                                outOfStock ? 'text-muted-foreground opacity-60' : 'text-primary'
+                              }`}
+                            >
+                              {inCart ? (
+                                `+1 (${inCart.quantity})`
+                              ) : (
+                                <>
+                                  <Plus className="size-3" /> Add
+                                </>
+                              )}
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
+                <div className="mt-3">
+                  <TablePagination
+                    total={stockPager.total}
+                    limit={stockPager.limit}
+                    offset={stockPager.offset}
+                    pageSizeOptions={[5, 10, 20, 30]}
+                    onPageChange={stockPager.setOffset}
+                    onLimitChange={stockPager.onLimitChange}
+                  />
+                </div>
+              </>
             )}
           </CardContent>
         </Card>

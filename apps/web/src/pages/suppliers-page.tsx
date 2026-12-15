@@ -1,13 +1,20 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Mail, MapPin, Phone, Plus, Power, Search } from 'lucide-react';
+import { Building2, Mail, MapPin, Phone, Plus, Power, RotateCcw, Search } from 'lucide-react';
 import { ConfirmActionDialog } from '@/components/confirm-action-dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import {
   Table,
   TableBody,
@@ -16,7 +23,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { TablePagination } from '@/components/ui/table-pagination';
 import { AddSupplierDialog } from '@/features/inventory/components/add-supplier-dialog';
+import { useClientPagination } from '@/features/inventory/hooks/use-pagination';
 import type { Supplier } from '@/features/inventory/types';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
@@ -25,6 +34,7 @@ export function SuppliersPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [addOpen, setAddOpen] = useState(false);
   const [toggleTarget, setToggleTarget] = useState<Supplier | null>(null);
   const [toggling, setToggling] = useState(false);
@@ -38,6 +48,12 @@ export function SuppliersPage() {
   });
 
   const suppliers = data?.items ?? [];
+  const filteredSuppliers = suppliers.filter((s) => {
+    if (statusFilter === 'active' && !s.active) return false;
+    if (statusFilter === 'inactive' && s.active) return false;
+    return true;
+  });
+  const suppliersPager = useClientPagination(filteredSuppliers);
 
   const handleToggleActive = async () => {
     if (!toggleTarget) return;
@@ -89,16 +105,45 @@ export function SuppliersPage() {
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <CardTitle className="flex items-center gap-2 text-base">
             <Building2 className="h-4 w-4 text-muted-foreground" />
-            Registered Suppliers ({suppliers.length})
+            Registered Suppliers
           </CardTitle>
-          <div className="relative w-full sm:w-72">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input
-              className="pl-8"
-              placeholder="Search name, mobile, email..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-64">
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input
+                className="pl-8"
+                placeholder="Search name, mobile, email..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <Select
+              value={statusFilter}
+              onValueChange={(v) => setStatusFilter(v as 'all' | 'active' | 'inactive')}
+            >
+              <SelectTrigger className="w-full sm:w-36">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Statuses</SelectItem>
+                <SelectItem value="active">Active</SelectItem>
+                <SelectItem value="inactive">Inactive</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSearch('');
+                setStatusFilter('all');
+              }}
+              title="Reset filters"
+              className="h-9 gap-1.5 px-2.5 text-xs"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset
+            </Button>
           </div>
         </CardHeader>
 
@@ -124,14 +169,16 @@ export function SuppliersPage() {
                     Loading suppliers...
                   </TableCell>
                 </TableRow>
-              ) : suppliers.length === 0 ? (
+              ) : filteredSuppliers.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={9} className="h-24 text-center text-muted-foreground">
-                    No suppliers found. Click &ldquo;Add Supplier&rdquo; to register one.
+                    {suppliers.length === 0
+                      ? 'No suppliers found. Click “Add Supplier” to register one.'
+                      : 'No suppliers match your search or status filter.'}
                   </TableCell>
                 </TableRow>
               ) : (
-                suppliers.map((s) => (
+                suppliersPager.pagedItems.map((s) => (
                   <TableRow
                     key={s.id}
                     className={`cursor-pointer hover:bg-muted/50 ${
@@ -184,16 +231,17 @@ export function SuppliersPage() {
                     >
                       <Button
                         variant="ghost"
-                        size="sm"
+                        size="icon"
+                        title={s.active ? 'Deactivate' : 'Activate'}
+                        aria-label={s.active ? 'Deactivate' : 'Activate'}
                         className={
                           s.active
-                            ? 'text-destructive hover:text-destructive'
-                            : 'text-emerald-600 hover:text-emerald-700'
+                            ? 'h-8 w-8 text-destructive hover:text-destructive'
+                            : 'h-8 w-8 text-emerald-600 hover:text-emerald-700'
                         }
                         onClick={() => setToggleTarget(s)}
                       >
-                        <Power className="mr-1 h-4 w-4" />
-                        {s.active ? 'Deactivate' : 'Activate'}
+                        <Power className="h-4 w-4" />
                       </Button>
                     </TableCell>
                   </TableRow>
@@ -201,6 +249,15 @@ export function SuppliersPage() {
               )}
             </TableBody>
           </Table>
+          <div className="mt-4 border-t border-border/70 pt-3">
+            <TablePagination
+              total={suppliersPager.total}
+              limit={suppliersPager.limit}
+              offset={suppliersPager.offset}
+              onPageChange={suppliersPager.setOffset}
+              onLimitChange={suppliersPager.onLimitChange}
+            />
+          </div>
         </CardContent>
       </Card>
 
@@ -220,7 +277,7 @@ export function SuppliersPage() {
         title={toggleTarget?.active ? 'Deactivate Supplier' : 'Activate Supplier'}
         description={
           toggleTarget?.active
-            ? `Are you sure you want to deactivate "${toggleTarget?.name ?? ''}"? Deactivated suppliers will be hidden from new GRNs.`
+            ? `Are you sure you want to deactivate "${toggleTarget?.name ?? ''}"?`
             : `Reactivate "${toggleTarget?.name ?? ''}" so it can be selected in new GRNs?`
         }
         confirmLabel={toggleTarget?.active ? 'Deactivate' : 'Activate'}

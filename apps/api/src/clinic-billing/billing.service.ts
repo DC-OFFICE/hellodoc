@@ -763,6 +763,56 @@ export class BillingService {
            SET invoice_seq = invoice_seq + 1 WHERE id = TRUE RETURNING invoice_seq`,
         );
         const number = `${settings.invoice_prefix}-${String(seq.rows[0].invoice_seq).padStart(6, '0')}`;
+        const stockLines = await client.query<{
+          stock_item_id: string;
+          quantity: number;
+        }>(
+          `SELECT stock_item_id, SUM(quantity)::int AS quantity
+           FROM ${ctx.quotedSchema}.invoice_items
+           WHERE invoice_id = $1 AND item_type = 'STOCK' AND stock_item_id IS NOT NULL
+           GROUP BY stock_item_id
+           ORDER BY stock_item_id`,
+          [id],
+        );
+        for (const line of stockLines.rows) {
+          const stockRes = await client.query<{
+            id: string;
+            name: string;
+            current_stock: string;
+            active: boolean;
+          }>(
+            `SELECT id, name, current_stock::text, active
+             FROM ${ctx.quotedSchema}.stock_items
+             WHERE id = $1
+             FOR UPDATE`,
+            [line.stock_item_id],
+          );
+          const stockRow = stockRes.rows[0];
+          if (!stockRow || !stockRow.active) {
+            fail('STOCK_ITEM_NOT_FOUND', 'Stock item is no longer available', 'conflict');
+          }
+          const currentStock = Number(stockRow.current_stock);
+          if (currentStock < line.quantity) {
+            fail(
+              'INSUFFICIENT_STOCK',
+              `Insufficient stock for ${stockRow.name} (Available: ${currentStock}, Requested: ${line.quantity})`,
+              'conflict',
+            );
+          }
+          const newStock = Number((currentStock - line.quantity).toFixed(2));
+          await client.query(
+            `UPDATE ${ctx.quotedSchema}.stock_items
+             SET current_stock = $2, updated_at = NOW()
+             WHERE id = $1`,
+            [line.stock_item_id, newStock],
+          );
+          await client.query(
+            `INSERT INTO ${ctx.quotedSchema}.stock_ledger
+               (id, stock_item_id, transaction_date, in_out_type, credit_qty, debit_qty, balance_after, reference_id, reference_number)
+             VALUES ($1, $2, NOW(), 'SELL', 0, $3, $4, $5, $6)`,
+            [randomUUID(), line.stock_item_id, line.quantity, newStock, id, number],
+          );
+        }
         await client.query(
           `UPDATE ${ctx.quotedSchema}.invoices SET
              status = 'ISSUED', invoice_number = $2, issued_at = NOW(), issued_by = $3,
@@ -1345,7 +1395,7 @@ export class BillingService {
     const row = invoice.rows[0] as Record<string, string> | undefined;
     if (!row) fail('INVOICE_NOT_FOUND', 'Invoice not found', 'missing');
     const items = await client.query(
-      `SELECT service_id, description, quantity, unit_price::text, discount::text, tax_amount::text, line_total::text, tax_classification
+      `SELECT item_type, service_id, stock_item_id, description, quantity, unit_price::text, discount::text, tax_amount::text, line_total::text, tax_classification
        FROM ${ctx.quotedSchema}.invoice_items WHERE invoice_id = $1 ORDER BY position`,
       [id],
     );
@@ -1389,7 +1439,9 @@ export class BillingService {
       issuedAt: row.issued_at,
       voidReason: row.void_reason,
       items: items.rows.map((item) => ({
+        itemType: (item.item_type as 'SERVICE' | 'STOCK') ?? 'SERVICE',
         serviceId: item.service_id as string | null,
+        stockItemId: item.stock_item_id as string | null,
         description: item.description as string,
         quantity: item.quantity as number,
         unitPrice: item.unit_price as string,
@@ -1434,7 +1486,93 @@ export class BillingService {
     const discounts: string[] = [];
     const taxes: string[] = [];
     const totals: string[] = [];
+    const stockQtyTotals = new Map<string, number>();
+    for (const item of items) {
+      if ((item.itemType ?? 'SERVICE') === 'STOCK' && item.stockItemId) {
+        const q = Math.max(1, item.quantity ?? 1);
+        stockQtyTotals.set(item.stockItemId, (stockQtyTotals.get(item.stockItemId) ?? 0) + q);
+      }
+    }
     for (const [index, item] of items.entries()) {
+      const itemType = item.itemType ?? 'SERVICE';
+      const qty = Math.max(1, item.quantity ?? 1);
+      if (itemType === 'STOCK') {
+        if (!item.stockItemId) {
+          fail('INVALID_ITEM', 'stockItemId is required for stock items');
+        }
+        const stockRes = await client.query(
+          `SELECT si.id, si.name, sb.name AS brand_name, si.measurement_type,
+                  si.selling_price::text, si.current_stock::text, si.active
+           FROM ${ctx.quotedSchema}.stock_items si
+           JOIN ${ctx.quotedSchema}.stock_brands sb ON sb.id = si.brand_id
+           WHERE si.id = $1`,
+          [item.stockItemId],
+        );
+        const stockItem = stockRes.rows[0] as
+          | {
+              id: string;
+              name: string;
+              brand_name: string;
+              measurement_type: string;
+              selling_price: string;
+              current_stock: string;
+              active: boolean;
+            }
+          | undefined;
+        if (!stockItem || !stockItem.active) {
+          fail('STOCK_ITEM_NOT_FOUND', 'Stock item is not available', 'missing');
+        }
+        const available = Number(stockItem.current_stock);
+        const totalRequested = stockQtyTotals.get(stockItem.id) ?? qty;
+        if (available <= 0 || available < totalRequested) {
+          fail(
+            'INSUFFICIENT_STOCK',
+            `Insufficient stock for ${stockItem.name} (Available: ${available}, Requested: ${totalRequested})`,
+            'conflict',
+          );
+        }
+        const unitPrice =
+          item.unitPrice && compareMoney(item.unitPrice, '0.00') >= 0
+            ? formatCents(parseMoneyToCents(item.unitPrice, 'unitPrice'))
+            : stockItem.selling_price;
+        let amounts;
+        try {
+          amounts = lineAmounts({
+            quantity: qty,
+            unitPrice,
+            discount: item.discount ?? '0',
+            taxRatePercent: null,
+          });
+        } catch (error) {
+          fail('INVALID_AMOUNT', error instanceof Error ? error.message : 'Invalid amount');
+        }
+        grosses.push(amounts.gross);
+        discounts.push(amounts.discount);
+        taxes.push(amounts.tax);
+        totals.push(amounts.total);
+        await client.query(
+          `INSERT INTO ${ctx.quotedSchema}.invoice_items
+            (id, invoice_id, item_type, service_id, stock_item_id, description, quantity, unit_price, discount, tax_classification, tax_rate, tax_amount, line_total, position)
+           VALUES ($1,$2,'STOCK',NULL,$3,$4,$5,$6,$7,'UNCLASSIFIED',NULL,$8,$9,$10)`,
+          [
+            randomUUID(),
+            invoiceId,
+            stockItem.id,
+            item.description?.trim() || `${stockItem.name} (${stockItem.measurement_type})`,
+            qty,
+            unitPrice,
+            amounts.discount,
+            amounts.tax,
+            amounts.total,
+            index + 1,
+          ],
+        );
+        continue;
+      }
+
+      if (!item.serviceId) {
+        fail('INVALID_ITEM', 'serviceId is required for service items');
+      }
       const service = await client.query(
         `SELECT id, name, price::text, tax_classification, active
          FROM ${ctx.quotedSchema}.billing_services WHERE id = $1`,
@@ -1449,7 +1587,6 @@ export class BillingService {
         settings.tax_registered &&
         svc.tax_classification === 'TAXABLE' &&
         settings.vat_rate != null;
-      const qty = Math.max(1, item.quantity ?? 1);
       const unitPrice =
         item.unitPrice && compareMoney(item.unitPrice, '0.00') >= 0
           ? formatCents(parseMoneyToCents(item.unitPrice, 'unitPrice'))
@@ -1471,8 +1608,8 @@ export class BillingService {
       totals.push(amounts.total);
       await client.query(
         `INSERT INTO ${ctx.quotedSchema}.invoice_items
-          (id, invoice_id, service_id, description, quantity, unit_price, discount, tax_classification, tax_rate, tax_amount, line_total, position)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+          (id, invoice_id, item_type, service_id, stock_item_id, description, quantity, unit_price, discount, tax_classification, tax_rate, tax_amount, line_total, position)
+         VALUES ($1,$2,'SERVICE',$3,NULL,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
         [
           randomUUID(),
           invoiceId,
