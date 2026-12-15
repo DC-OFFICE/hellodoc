@@ -42,4 +42,4 @@ COPY --from=build /app/apps/api/scripts ./apps/api/scripts
 USER hellodoc
 EXPOSE 4000
 
-CMD ["sh", "-c", "npm run prisma:deploy -w @hellodoc/api && node apps/api/dist/main.js"]
+CMD ["sh", "-c", "npm run prisma:deploy -w @hellodoc/api && node apps/api/scripts/migrate-tenant-schemas.mjs && node apps/api/dist/main.js"]
