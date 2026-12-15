@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Boxes, Pencil, Plus, Power, Search, Tag, Trash2 } from 'lucide-react';
+import { AlertTriangle, Boxes, Pencil, Plus, Power, Search, Tag, Trash2, Wallet } from 'lucide-react';
+import { cn, formatCompactMoney } from '@/lib/utils';
 import { ConfirmActionDialog } from '@/components/confirm-action-dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -22,9 +23,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { TablePagination } from '@/components/ui/table-pagination';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AddBrandDialog } from '@/features/inventory/components/add-brand-dialog';
 import { AddStockItemDialog } from '@/features/inventory/components/add-stock-item-dialog';
+import { useClientPagination } from '@/features/inventory/hooks/use-pagination';
 import type { StockBrand, StockItem } from '@/features/inventory/types';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
@@ -47,6 +50,11 @@ export function StockMasterPage() {
     queryFn: () => api<{ items: StockBrand[] }>('/clinic/inventory/brands'),
   });
 
+  const { data: allItemsData } = useQuery({
+    queryKey: ['inventory-stock-items', ''],
+    queryFn: () => api<{ items: StockItem[] }>('/clinic/inventory/stock-items'),
+  });
+
   const { data: itemsData, isLoading, error } = useQuery({
     queryKey: ['inventory-stock-items', search],
     queryFn: () => {
@@ -57,6 +65,44 @@ export function StockMasterPage() {
 
   const brands = brandsData?.items ?? [];
   const items = itemsData?.items ?? [];
+  const allItems = allItemsData?.items ?? items;
+
+  const summary = useMemo(() => {
+    const activeItems = allItems.filter((i) => i.active).length;
+    const inactiveItems = allItems.length - activeItems;
+    const outOfStock = allItems.filter((i) => i.active && i.currentStock <= 0).length;
+    const inStock = allItems.filter((i) => i.active && i.currentStock > 0).length;
+    const activeBrands = brands.filter((b) => b.active).length;
+    const inactiveBrands = brands.length - activeBrands;
+    const buyingValue = allItems.reduce(
+      (sum, i) => sum + Number(i.buyingPrice || 0) * Number(i.currentStock || 0),
+      0,
+    );
+    const sellingValue = allItems.reduce(
+      (sum, i) => sum + Number(i.sellingPrice || 0) * Number(i.currentStock || 0),
+      0,
+    );
+    return {
+      totalItems: allItems.length,
+      activeItems,
+      inactiveItems,
+      outOfStock,
+      inStock,
+      totalBrands: brands.length,
+      activeBrands,
+      inactiveBrands,
+      buyingValueRaw: buyingValue,
+      sellingValueRaw: sellingValue,
+      buyingValue: buyingValue.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }),
+      sellingValue: sellingValue.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }),
+    };
+  }, [allItems, brands]);
 
   const filteredBrands = brands.filter((brand) => {
     if (brandStatusFilter === 'active' && !brand.active) return false;
@@ -65,6 +111,9 @@ export function StockMasterPage() {
     if (q && !brand.name.toLowerCase().includes(q)) return false;
     return true;
   });
+
+  const itemsPager = useClientPagination(items);
+  const brandsPager = useClientPagination(filteredBrands);
 
   const handleDeleteBrand = async () => {
     if (!brandToDelete) return;
@@ -134,6 +183,103 @@ export function StockMasterPage() {
         </div>
       </div>
 
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Card className="shadow-none border-sky-500/25 bg-linear-to-br from-sky-500/10 via-card to-card">
+          <CardContent className="flex items-center gap-3.5 p-4">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400">
+              <Boxes className="size-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-medium text-muted-foreground">Total Stock Items</p>
+              <p className="mt-0.5 text-2xl font-bold tracking-tight text-foreground tabular-nums">
+                {summary.totalItems.toLocaleString()}
+              </p>
+              <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                {summary.activeItems} active · {summary.inactiveItems} inactive
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card
+          className={cn(
+            'shadow-none',
+            summary.outOfStock > 0
+              ? 'border-amber-500/25 bg-linear-to-br from-amber-500/10 via-card to-card'
+              : 'border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card',
+          )}
+        >
+          <CardContent className="flex items-center gap-3.5 p-4">
+            <div
+              className={cn(
+                'flex size-10 shrink-0 items-center justify-center rounded-xl',
+                summary.outOfStock > 0
+                  ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                  : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+              )}
+            >
+              <AlertTriangle className="size-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-medium text-muted-foreground">Stock Availability</p>
+              <p className="mt-0.5 text-2xl font-bold tracking-tight text-foreground tabular-nums">
+                {summary.inStock.toLocaleString()}
+              </p>
+              <p
+                className={cn(
+                  'mt-0.5 truncate text-[11px]',
+                  summary.outOfStock > 0
+                    ? 'font-medium text-amber-600 dark:text-amber-400'
+                    : 'text-muted-foreground',
+                )}
+              >
+                {summary.inStock} in stock · {summary.outOfStock} out of stock
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="shadow-none border-purple-500/25 bg-linear-to-br from-purple-500/10 via-card to-card">
+          <CardContent className="flex items-center gap-3.5 p-4">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400">
+              <Tag className="size-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-medium text-muted-foreground">Registered Brands</p>
+              <p className="mt-0.5 text-2xl font-bold tracking-tight text-foreground tabular-nums">
+                {summary.totalBrands.toLocaleString()}
+              </p>
+              <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                {summary.activeBrands} active · {summary.inactiveBrands} inactive
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="shadow-none border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card">
+          <CardContent className="flex items-center gap-3.5 p-4">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+              <Wallet className="size-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-medium text-muted-foreground">Inventory Value</p>
+              <p
+                className="mt-0.5 truncate text-2xl font-bold tracking-tight text-foreground tabular-nums"
+                title={`LKR ${summary.buyingValue}`}
+              >
+                LKR {formatCompactMoney(summary.buyingValueRaw)}
+              </p>
+              <p
+                className="mt-0.5 truncate text-[11px] text-muted-foreground"
+                title={`Selling: LKR ${summary.sellingValue}`}
+              >
+                Selling: LKR {formatCompactMoney(summary.sellingValueRaw)}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
       {error && (
         <Alert variant="destructive">
           <AlertDescription>
@@ -146,11 +292,11 @@ export function StockMasterPage() {
         <TabsList>
           <TabsTrigger value="items" className="gap-1.5">
             <Boxes className="h-4 w-4" />
-            Stock Items ({items.length})
+            Stock Items
           </TabsTrigger>
           <TabsTrigger value="brands" className="gap-1.5">
             <Tag className="h-4 w-4" />
-            Brands ({brands.length})
+            Brands
           </TabsTrigger>
         </TabsList>
 
@@ -159,7 +305,7 @@ export function StockMasterPage() {
             <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <CardTitle className="flex items-center gap-2 text-base">
                 <Boxes className="h-4 w-4 text-muted-foreground" />
-                Stock Items ({items.length})
+                Stock Items
               </CardTitle>
               <div className="relative w-full sm:w-72">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -199,7 +345,7 @@ export function StockMasterPage() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    items.map((item) => (
+                    itemsPager.pagedItems.map((item) => (
                       <TableRow key={item.id}>
                         <TableCell>
                           <Badge tone="info">{item.brandName}</Badge>
@@ -214,14 +360,16 @@ export function StockMasterPage() {
                         <TableCell className="text-right">
                           <Button
                             variant="ghost"
-                            size="sm"
+                            size="icon"
+                            className="h-8 w-8"
+                            title="Edit"
+                            aria-label="Edit"
                             onClick={() => {
                               setEditingItem(item);
                               setAddItemOpen(true);
                             }}
                           >
-                            <Pencil className="mr-1 h-4 w-4" />
-                            Edit
+                            <Pencil className="h-4 w-4" />
                           </Button>
                         </TableCell>
                       </TableRow>
@@ -229,6 +377,15 @@ export function StockMasterPage() {
                   )}
                 </TableBody>
               </Table>
+              <div className="mt-4 border-t border-border/70 pt-3">
+                <TablePagination
+                  total={itemsPager.total}
+                  limit={itemsPager.limit}
+                  offset={itemsPager.offset}
+                  onPageChange={itemsPager.setOffset}
+                  onLimitChange={itemsPager.onLimitChange}
+                />
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
@@ -238,7 +395,7 @@ export function StockMasterPage() {
             <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <CardTitle className="flex items-center gap-2 text-base">
                 <Tag className="h-4 w-4 text-muted-foreground" />
-                Registered Brands ({filteredBrands.length})
+                Registered Brands
               </CardTitle>
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                 <div className="relative w-full sm:w-56">
@@ -270,7 +427,7 @@ export function StockMasterPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Brand Name</TableHead>
-                    <TableHead className="text-right">Linked Stock Items</TableHead>
+                    <TableHead className="text-center">Linked Stock Items</TableHead>
                     <TableHead>Created Date</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
@@ -286,10 +443,10 @@ export function StockMasterPage() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filteredBrands.map((brand) => (
+                    brandsPager.pagedItems.map((brand) => (
                       <TableRow key={brand.id}>
                         <TableCell className="font-medium">{brand.name}</TableCell>
-                        <TableCell className="text-right">{brand.itemsCount ?? 0}</TableCell>
+                        <TableCell className="text-center font-mono">{brand.itemsCount ?? 0}</TableCell>
                         <TableCell>
                           {new Date(brand.createdAt).toLocaleDateString('en-LK', {
                             year: 'numeric',
@@ -340,6 +497,15 @@ export function StockMasterPage() {
                   )}
                 </TableBody>
               </Table>
+              <div className="mt-4 border-t border-border/70 pt-3">
+                <TablePagination
+                  total={brandsPager.total}
+                  limit={brandsPager.limit}
+                  offset={brandsPager.offset}
+                  onPageChange={brandsPager.setOffset}
+                  onLimitChange={brandsPager.onLimitChange}
+                />
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
@@ -389,7 +555,7 @@ export function StockMasterPage() {
         title={brandToToggle?.active ? 'Deactivate Brand' : 'Activate Brand'}
         description={
           brandToToggle?.active
-            ? `Are you sure you want to deactivate "${brandToToggle?.name ?? ''}"? Deactivated brands will be hidden when adding new stock items.`
+            ? `Are you sure you want to deactivate "${brandToToggle?.name ?? ''}"?`
             : `Reactivate "${brandToToggle?.name ?? ''}" so it can be selected when adding stock items?`
         }
         confirmLabel={brandToToggle?.active ? 'Deactivate' : 'Activate'}

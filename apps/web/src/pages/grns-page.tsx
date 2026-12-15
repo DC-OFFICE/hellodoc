@@ -1,17 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ClipboardList, Plus, Search, X } from 'lucide-react';
+import { ClipboardList, Plus, RotateCcw, Search } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import {
   Table,
   TableBody,
@@ -20,8 +13,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { TablePagination } from '@/components/ui/table-pagination';
 import { CreateGrnDialog } from '@/features/inventory/components/create-grn-dialog';
 import { GrnDetailDialog } from '@/features/inventory/components/grn-detail-dialog';
+import { SearchableSelect } from '@/features/inventory/components/searchable-select';
+import { useClientPagination } from '@/features/inventory/hooks/use-pagination';
 import type { GrnSummary, StockItem, Supplier } from '@/features/inventory/types';
 import { api, ApiError } from '@/lib/api';
 
@@ -81,8 +77,7 @@ export function GrnsPage() {
       return true;
     });
   }, [grns, search, supplierFilter, dateFilter]);
-
-  const hasActiveFilter = search.trim() !== '' || supplierFilter !== 'all' || dateFilter !== '';
+  const grnsPager = useClientPagination(filteredGrns);
 
   return (
     <div className="space-y-6">
@@ -112,7 +107,7 @@ export function GrnsPage() {
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <CardTitle className="flex items-center gap-2 text-base">
             <ClipboardList className="h-4 w-4 text-muted-foreground" />
-            GRN History ({filteredGrns.length})
+            GRN History
           </CardTitle>
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative w-full sm:w-56">
@@ -124,40 +119,41 @@ export function GrnsPage() {
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-            <Select value={supplierFilter} onValueChange={setSupplierFilter}>
-              <SelectTrigger className="w-full sm:w-44">
-                <SelectValue placeholder="All Suppliers" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Suppliers</SelectItem>
-                {grnSuppliers.map((s) => (
-                  <SelectItem key={s.id} value={s.id}>
-                    {s.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              value={supplierFilter}
+              onValueChange={setSupplierFilter}
+              options={[
+                { value: 'all', label: 'All Suppliers' },
+                ...grnSuppliers.map((s) => ({
+                  value: s.id,
+                  label: s.name,
+                })),
+              ]}
+              placeholder="All Suppliers"
+              searchPlaceholder="Search supplier..."
+              className="w-full sm:w-52"
+            />
             <Input
               type="date"
               className="w-full sm:w-40"
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}
             />
-            {hasActiveFilter && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setSearch('');
-                  setSupplierFilter('all');
-                  setDateFilter('');
-                }}
-              >
-                <X className="mr-1 h-4 w-4" />
-                Clear
-              </Button>
-            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSearch('');
+                setSupplierFilter('all');
+                setDateFilter('');
+              }}
+              title="Reset filters"
+              className="h-9 gap-1.5 px-2.5 text-xs"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset
+            </Button>
           </div>
         </CardHeader>
         <CardContent>
@@ -187,7 +183,7 @@ export function GrnsPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                filteredGrns.map((grn) => (
+                grnsPager.pagedItems.map((grn) => (
                   <TableRow
                     key={grn.id}
                     className="cursor-pointer hover:bg-muted/50"
@@ -211,6 +207,15 @@ export function GrnsPage() {
               )}
             </TableBody>
           </Table>
+          <div className="mt-4 border-t border-border/70 pt-3">
+            <TablePagination
+              total={grnsPager.total}
+              limit={grnsPager.limit}
+              offset={grnsPager.offset}
+              onPageChange={grnsPager.setOffset}
+              onLimitChange={grnsPager.onLimitChange}
+            />
+          </div>
         </CardContent>
       </Card>
 

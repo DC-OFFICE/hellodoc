@@ -76,6 +76,7 @@ function PatientsDirectory() {
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
   const [counts, setCounts] = useState<{
     all: number;
@@ -146,6 +147,7 @@ function PatientsDirectory() {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setPhoneError(null);
     try {
       const usePhoneSearch = Boolean(applied.phone.trim());
       const data = usePhoneSearch
@@ -174,7 +176,11 @@ function PatientsDirectory() {
       setItems(data.items);
       setTotal(data.total);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load patients');
+      if (applied.phone.trim() && err instanceof ApiError && err.status === 400) {
+        setPhoneError(err.message);
+      } else {
+        setError(err instanceof ApiError ? err.message : 'Failed to load patients');
+      }
     } finally {
       setLoading(false);
     }
@@ -332,8 +338,8 @@ function PatientsDirectory() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-1 flex-wrap items-center gap-2.5">
+          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-start lg:justify-between">
+            <div className="flex flex-1 flex-wrap items-start gap-2.5">
               <div className="relative min-w-[14rem] flex-1 sm:max-w-xs">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
@@ -343,14 +349,28 @@ function PatientsDirectory() {
                   className="h-9 pl-8"
                 />
               </div>
-              <div className="relative min-w-[12rem] sm:max-w-[13rem]">
-                <Phone className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  placeholder="Phone (e.g. 0771234567)"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className="h-9 pl-8"
-                />
+              <div className="min-w-[12rem] sm:max-w-[13rem]">
+                <div className="relative">
+                  <Phone className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    type="tel"
+                    inputMode="tel"
+                    placeholder="Phone (e.g. 0771234567)"
+                    value={phone}
+                    onChange={(e) => {
+                      const digitsOnly = e.target.value.replace(/[^\d+\-\s()]/g, '');
+                      setPhone(digitsOnly);
+                      if (phoneError) setPhoneError(null);
+                    }}
+                    className={cn(
+                      'h-9 pl-8',
+                      phoneError && 'border-destructive focus-visible:ring-destructive',
+                    )}
+                  />
+                </div>
+                {phoneError ? (
+                  <p className="mt-1 text-[11px] text-destructive">{phoneError}</p>
+                ) : null}
               </div>
               <Select
                 value={status}
@@ -464,6 +484,7 @@ function PatientsDirectory() {
                 onClick={() => {
                   setQ('');
                   setPhone('');
+                  setPhoneError(null);
                   setStatus('ACTIVE');
                   setRegisteredDate('');
                   setOffset(0);
