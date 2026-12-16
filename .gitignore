@@ -14,3 +14,8 @@ apps/web/blob-report/
 apps/web/e2e/.auth/
 .playwright-browsers/
 .pg-restore-cluster/
+
+# Environment variables
+.env
+.env.*
+!.env.example
