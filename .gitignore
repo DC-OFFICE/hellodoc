@@ -2,8 +2,11 @@ node_modules/
 dist/
 coverage/
 *.log
+.env
+.env.*
 .env.*.local
 !.env.example
+!.env*.example
 apps/**/src/generated/prisma/
 .DS_Store
 .vite/

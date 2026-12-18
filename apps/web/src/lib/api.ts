@@ -34,6 +34,19 @@ export function clearCsrfCache() {
   csrfToken = null;
 }
 
+export async function checkBackendAvailable(signal?: AbortSignal): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE}/health/ready`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export class ApiError extends Error {
   status: number;
   code?: string;

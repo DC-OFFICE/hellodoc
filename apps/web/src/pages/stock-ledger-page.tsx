@@ -108,9 +108,11 @@ export function StockLedgerPage() {
                 <SelectValue placeholder="Filter by type" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="ALL">All Types (GRN &amp; Sell)</SelectItem>
+                <SelectItem value="ALL">All Types</SelectItem>
                 <SelectItem value="GRN">GRN (Stock In)</SelectItem>
                 <SelectItem value="SELL">Sell (Stock Out)</SelectItem>
+                <SelectItem value="EXPIRED_WRITEOFF">Expired Write-off</SelectItem>
+                <SelectItem value="ADJUSTMENT">Adjustment</SelectItem>
               </SelectContent>
             </Select>
 
@@ -136,6 +138,7 @@ export function StockLedgerPage() {
               <TableRow>
                 <TableHead>Date</TableHead>
                 <TableHead>Item Name</TableHead>
+                <TableHead>Batch No / Expiry</TableHead>
                 <TableHead>Measurement Type</TableHead>
                 <TableHead>In/Out Type</TableHead>
                 <TableHead className="text-right">Credit (QTY In)</TableHead>
@@ -146,13 +149,13 @@ export function StockLedgerPage() {
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
+                  <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
                     Loading stock ledger...
                   </TableCell>
                 </TableRow>
               ) : entries.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
+                  <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
                     No stock movements recorded yet.
                   </TableCell>
                 </TableRow>
@@ -172,11 +175,41 @@ export function StockLedgerPage() {
                       {entry.itemName}{' '}
                       <span className="text-xs text-muted-foreground">({entry.brandName})</span>
                     </TableCell>
+                    <TableCell className="font-mono text-xs">
+                      {entry.batchNumber ? (
+                        <div>
+                          <div>{entry.batchNumber}</div>
+                          {entry.expiryDate && (
+                            <div className="text-[11px] text-muted-foreground">
+                              Exp: {entry.expiryDate}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
                     <TableCell>{entry.measurementType}</TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
-                        <Badge tone={entry.inOutType === 'GRN' ? 'active' : 'pending'}>
-                          {entry.inOutType === 'GRN' ? 'GRN' : 'Sell'}
+                        <Badge
+                          tone={
+                            entry.inOutType === 'GRN'
+                              ? 'active'
+                              : entry.inOutType === 'EXPIRED_WRITEOFF'
+                                ? 'failed'
+                                : entry.inOutType === 'ADJUSTMENT'
+                                  ? 'info'
+                                  : 'pending'
+                          }
+                        >
+                          {entry.inOutType === 'GRN'
+                            ? 'GRN'
+                            : entry.inOutType === 'EXPIRED_WRITEOFF'
+                              ? 'Write-off'
+                              : entry.inOutType === 'ADJUSTMENT'
+                                ? 'Adjustment'
+                                : 'Sell'}
                         </Badge>
                         <span className="font-mono text-xs text-muted-foreground">
                           {entry.referenceNumber}

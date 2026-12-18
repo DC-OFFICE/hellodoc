@@ -748,10 +748,12 @@ export class BillingService {
       await client.query('BEGIN');
       try {
         const locked = await client.query(
-          `SELECT status, invoice_total::text FROM ${ctx.quotedSchema}.invoices WHERE id = $1 FOR UPDATE`,
+          `SELECT status, patient_id, invoice_total::text FROM ${ctx.quotedSchema}.invoices WHERE id = $1 FOR UPDATE`,
           [id],
         );
-        const row = locked.rows[0] as { status: string; invoice_total: string } | undefined;
+        const row = locked.rows[0] as
+          | { status: string; patient_id: string; invoice_total: string }
+          | undefined;
         if (!row) fail('INVOICE_NOT_FOUND', 'Invoice not found', 'missing');
         if (row.status !== 'DRAFT') fail('INVOICE_NOT_EDITABLE', 'Invoice is already issued', 'conflict');
         if (compareMoney(row.invoice_total, '0.00') <= 0) {
@@ -775,43 +777,117 @@ export class BillingService {
           [id],
         );
         for (const line of stockLines.rows) {
-          const stockRes = await client.query<{
+          await this.deductStockFefo(client, ctx.quotedSchema, {
+            stockItemId: line.stock_item_id,
+            quantity: line.quantity,
+            invoiceId: id,
+            invoiceNumber: number,
+            notFoundMessage: 'Stock item is no longer available',
+            labelPrefix: 'stock',
+          });
+        }
+
+        // Auto-create lab orders & deduct attached LAB_CONSUMABLE stock for LAB invoice items
+        const labLines = await client.query<{
+          id: string;
+          lab_service_id: string;
+          quantity: number;
+          unit_price: string;
+        }>(
+          `SELECT id, lab_service_id, quantity, unit_price::text
+           FROM ${ctx.quotedSchema}.invoice_items
+           WHERE invoice_id = $1 AND item_type = 'LAB' AND lab_service_id IS NOT NULL
+           ORDER BY position ASC`,
+          [id],
+        );
+        for (const labLine of labLines.rows) {
+          const svcRes = await client.query<{
             id: string;
             name: string;
-            current_stock: string;
             active: boolean;
           }>(
-            `SELECT id, name, current_stock::text, active
-             FROM ${ctx.quotedSchema}.stock_items
-             WHERE id = $1
-             FOR UPDATE`,
-            [line.stock_item_id],
+            `SELECT id, name, active FROM ${ctx.quotedSchema}.lab_services WHERE id = $1`,
+            [labLine.lab_service_id],
           );
-          const stockRow = stockRes.rows[0];
-          if (!stockRow || !stockRow.active) {
-            fail('STOCK_ITEM_NOT_FOUND', 'Stock item is no longer available', 'conflict');
+          const labSvc = svcRes.rows[0];
+          if (!labSvc || !labSvc.active) {
+            fail('LAB_SERVICE_NOT_FOUND', 'Lab service is no longer available', 'conflict');
           }
-          const currentStock = Number(stockRow.current_stock);
-          if (currentStock < line.quantity) {
-            fail(
-              'INSUFFICIENT_STOCK',
-              `Insufficient stock for ${stockRow.name} (Available: ${currentStock}, Requested: ${line.quantity})`,
-              'conflict',
+
+          const attachedItemsRes = await client.query<{
+            stock_item_id: string;
+            quantity: string;
+            buying_price: string;
+            unit_cost_snapshot: string;
+          }>(
+            `SELECT lsi.stock_item_id, lsi.quantity::text, si.buying_price::text, lsi.unit_cost_snapshot::text
+             FROM ${ctx.quotedSchema}.lab_service_items lsi
+             JOIN ${ctx.quotedSchema}.stock_items si ON si.id = lsi.stock_item_id
+             WHERE lsi.lab_service_id = $1
+             ORDER BY lsi.stock_item_id`,
+            [labSvc.id],
+          );
+          const addCostsRes = await client.query<{ amount: string }>(
+            `SELECT amount::text FROM ${ctx.quotedSchema}.lab_service_additional_costs WHERE lab_service_id = $1`,
+            [labSvc.id],
+          );
+
+          const singleItemsCost = attachedItemsRes.rows.reduce((sum, item) => {
+            const unitCost = Number(item.buying_price ?? item.unit_cost_snapshot);
+            return sum + Number(item.quantity) * unitCost;
+          }, 0);
+          const singleAdditionalCost = addCostsRes.rows.reduce(
+            (sum, c) => sum + Number(c.amount),
+            0,
+          );
+          const singleTotalCost = singleItemsCost + singleAdditionalCost;
+
+          for (const attached of attachedItemsRes.rows) {
+            const consumeQty = Number((Number(attached.quantity) * labLine.quantity).toFixed(2));
+            if (consumeQty <= 0) continue;
+
+            await this.deductStockFefo(client, ctx.quotedSchema, {
+              stockItemId: attached.stock_item_id,
+              quantity: consumeQty,
+              invoiceId: id,
+              invoiceNumber: number,
+              notFoundMessage: 'Attached lab consumable is no longer available',
+              labelPrefix: 'lab consumable stock',
+            });
+          }
+
+          const orderCount = Math.max(1, labLine.quantity);
+          for (let q = 0; q < orderCount; q++) {
+            const ordSeqRes = await client.query<{ order_seq: string }>(
+              `UPDATE ${ctx.quotedSchema}.lab_sequences
+               SET order_seq = order_seq + 1
+               WHERE id = TRUE
+               RETURNING order_seq::text`,
+            );
+            const ordSeq = Number(ordSeqRes.rows[0]?.order_seq ?? 1);
+            const orderNumber = `LAB-ORD-${String(ordSeq).padStart(4, '0')}`;
+            await client.query(
+              `INSERT INTO ${ctx.quotedSchema}.lab_orders
+                 (id, order_number, patient_id, invoice_id, invoice_item_id, lab_service_id,
+                  service_name_snapshot, selling_price, items_cost_total, additional_cost_total, total_cost,
+                  status, ordered_by, completed_by, ordered_at, completed_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'COMPLETED', $12, $12, NOW(), NOW())`,
+              [
+                randomUUID(),
+                orderNumber,
+                row.patient_id,
+                id,
+                labLine.id,
+                labSvc.id,
+                labSvc.name,
+                Number(labLine.unit_price).toFixed(2),
+                singleItemsCost.toFixed(2),
+                singleAdditionalCost.toFixed(2),
+                singleTotalCost.toFixed(2),
+                ctx.userId,
+              ],
             );
           }
-          const newStock = Number((currentStock - line.quantity).toFixed(2));
-          await client.query(
-            `UPDATE ${ctx.quotedSchema}.stock_items
-             SET current_stock = $2, updated_at = NOW()
-             WHERE id = $1`,
-            [line.stock_item_id, newStock],
-          );
-          await client.query(
-            `INSERT INTO ${ctx.quotedSchema}.stock_ledger
-               (id, stock_item_id, transaction_date, in_out_type, credit_qty, debit_qty, balance_after, reference_id, reference_number)
-             VALUES ($1, $2, NOW(), 'SELL', 0, $3, $4, $5, $6)`,
-            [randomUUID(), line.stock_item_id, line.quantity, newStock, id, number],
-          );
         }
         await client.query(
           `UPDATE ${ctx.quotedSchema}.invoices SET
@@ -1439,9 +1515,10 @@ export class BillingService {
       issuedAt: row.issued_at,
       voidReason: row.void_reason,
       items: items.rows.map((item) => ({
-        itemType: (item.item_type as 'SERVICE' | 'STOCK') ?? 'SERVICE',
+        itemType: (item.item_type as 'SERVICE' | 'STOCK' | 'LAB') ?? 'SERVICE',
         serviceId: item.service_id as string | null,
         stockItemId: item.stock_item_id as string | null,
+        labServiceId: item.lab_service_id as string | null,
         description: item.description as string,
         quantity: item.quantity as number,
         unitPrice: item.unit_price as string,
@@ -1522,15 +1599,12 @@ export class BillingService {
         if (!stockItem || !stockItem.active) {
           fail('STOCK_ITEM_NOT_FOUND', 'Stock item is not available', 'missing');
         }
-        const available = Number(stockItem.current_stock);
         const totalRequested = stockQtyTotals.get(stockItem.id) ?? qty;
-        if (available <= 0 || available < totalRequested) {
-          fail(
-            'INSUFFICIENT_STOCK',
-            `Insufficient stock for ${stockItem.name} (Available: ${available}, Requested: ${totalRequested})`,
-            'conflict',
-          );
-        }
+        await this.assertSellableStockAvailable(client, ctx.quotedSchema, {
+          stockItemId: stockItem.id,
+          itemName: stockItem.name,
+          requestedQty: totalRequested,
+        });
         const unitPrice =
           item.unitPrice && compareMoney(item.unitPrice, '0.00') >= 0
             ? formatCents(parseMoneyToCents(item.unitPrice, 'unitPrice'))
@@ -1559,6 +1633,67 @@ export class BillingService {
             invoiceId,
             stockItem.id,
             item.description?.trim() || `${stockItem.name} (${stockItem.measurement_type})`,
+            qty,
+            unitPrice,
+            amounts.discount,
+            amounts.tax,
+            amounts.total,
+            index + 1,
+          ],
+        );
+        continue;
+      }
+
+      if (itemType === 'LAB') {
+        if (!item.labServiceId) {
+          fail('INVALID_ITEM', 'labServiceId is required for lab items');
+        }
+        const labRes = await client.query(
+          `SELECT id, service_code, name, selling_price::text, active
+           FROM ${ctx.quotedSchema}.lab_services
+           WHERE id = $1`,
+          [item.labServiceId],
+        );
+        const labSvc = labRes.rows[0] as
+          | {
+              id: string;
+              service_code: string;
+              name: string;
+              selling_price: string;
+              active: boolean;
+            }
+          | undefined;
+        if (!labSvc || !labSvc.active) {
+          fail('LAB_SERVICE_NOT_FOUND', 'Lab service is not available', 'missing');
+        }
+        const unitPrice =
+          item.unitPrice && compareMoney(item.unitPrice, '0.00') >= 0
+            ? formatCents(parseMoneyToCents(item.unitPrice, 'unitPrice'))
+            : labSvc.selling_price;
+        let amounts;
+        try {
+          amounts = lineAmounts({
+            quantity: qty,
+            unitPrice,
+            discount: item.discount ?? '0',
+            taxRatePercent: null,
+          });
+        } catch (error) {
+          fail('INVALID_AMOUNT', error instanceof Error ? error.message : 'Invalid amount');
+        }
+        grosses.push(amounts.gross);
+        discounts.push(amounts.discount);
+        taxes.push(amounts.tax);
+        totals.push(amounts.total);
+        await client.query(
+          `INSERT INTO ${ctx.quotedSchema}.invoice_items
+            (id, invoice_id, item_type, service_id, stock_item_id, lab_service_id, description, quantity, unit_price, discount, tax_classification, tax_rate, tax_amount, line_total, position)
+           VALUES ($1,$2,'LAB',NULL,NULL,$3,$4,$5,$6,$7,'UNCLASSIFIED',NULL,$8,$9,$10)`,
+          [
+            randomUUID(),
+            invoiceId,
+            labSvc.id,
+            item.description?.trim() || `${labSvc.name} (${labSvc.service_code})`,
             qty,
             unitPrice,
             amounts.discount,
@@ -1727,6 +1862,177 @@ export class BillingService {
       `INSERT INTO ${ctx.quotedSchema}.billing_audit_events (id, actor_id, action, entity_type, entity_id, details)
        VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,
       [randomUUID(), ctx.userId, action, entityType, entityId, JSON.stringify(details)],
+    );
+  }
+
+  private async getBatchStockSummary(
+    client: PoolClient,
+    quotedSchema: string,
+    stockItemId: string,
+  ): Promise<{ sellable: number; expired: number }> {
+    const res = await client.query<{ sellable_stock: string; expired_stock: string }>(
+      `SELECT
+         COALESCE(SUM(remaining_qty) FILTER (WHERE expiry_date IS NULL OR expiry_date >= CURRENT_DATE), 0)::text AS sellable_stock,
+         COALESCE(SUM(remaining_qty) FILTER (WHERE expiry_date IS NOT NULL AND expiry_date < CURRENT_DATE), 0)::text AS expired_stock
+       FROM ${quotedSchema}.stock_batches
+       WHERE stock_item_id = $1
+         AND remaining_qty > 0`,
+      [stockItemId],
+    );
+    return {
+      sellable: Number(res.rows[0]?.sellable_stock ?? 0),
+      expired: Number(res.rows[0]?.expired_stock ?? 0),
+    };
+  }
+
+  private async assertSellableStockAvailable(
+    client: PoolClient,
+    quotedSchema: string,
+    params: {
+      stockItemId: string;
+      itemName: string;
+      requestedQty: number;
+      labelPrefix?: string;
+    },
+  ) {
+    const { sellable, expired } = await this.getBatchStockSummary(
+      client,
+      quotedSchema,
+      params.stockItemId,
+    );
+    const label = params.labelPrefix ?? 'stock';
+    if (sellable <= 0 || sellable < params.requestedQty) {
+      if (sellable <= 0 && expired > 0) {
+        fail(
+          'INSUFFICIENT_STOCK',
+          `All available ${label} for ${params.itemName} is expired (Expired: ${expired}, Requested: ${params.requestedQty})`,
+          'conflict',
+        );
+      }
+      fail(
+        'INSUFFICIENT_STOCK',
+        `Insufficient ${label} for ${params.itemName} (Available: ${sellable}, Requested: ${params.requestedQty})`,
+        'conflict',
+      );
+    }
+  }
+
+  private async deductStockFefo(
+    client: PoolClient,
+    quotedSchema: string,
+    params: {
+      stockItemId: string;
+      quantity: number;
+      invoiceId: string;
+      invoiceNumber: string;
+      notFoundMessage?: string;
+      labelPrefix?: string;
+    },
+  ) {
+    const stockRes = await client.query<{
+      id: string;
+      name: string;
+      current_stock: string;
+      active: boolean;
+    }>(
+      `SELECT id, name, current_stock::text, active
+       FROM ${quotedSchema}.stock_items
+       WHERE id = $1
+       FOR UPDATE`,
+      [params.stockItemId],
+    );
+    const stockRow = stockRes.rows[0];
+    if (!stockRow || !stockRow.active) {
+      fail(
+        'STOCK_ITEM_NOT_FOUND',
+        params.notFoundMessage ?? 'Stock item is no longer available',
+        'conflict',
+      );
+    }
+
+    const batchesRes = await client.query<{
+      id: string;
+      remaining_qty: string;
+      batch_number: string;
+      expiry_date: string | null;
+    }>(
+      `SELECT id, remaining_qty::text, batch_number, expiry_date::text AS expiry_date
+       FROM ${quotedSchema}.stock_batches
+       WHERE stock_item_id = $1
+         AND remaining_qty > 0
+         AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE)
+       ORDER BY expiry_date ASC NULLS LAST, created_at ASC
+       FOR UPDATE`,
+      [params.stockItemId],
+    );
+
+    const sellableTotal =
+      Math.round(
+        batchesRes.rows.reduce((sum, b) => sum + Number(b.remaining_qty), 0) * 100,
+      ) / 100;
+
+    if (sellableTotal < params.quantity) {
+      const { expired } = await this.getBatchStockSummary(
+        client,
+        quotedSchema,
+        params.stockItemId,
+      );
+      const label = params.labelPrefix ?? 'stock';
+      if (sellableTotal <= 0 && expired > 0) {
+        fail(
+          'INSUFFICIENT_STOCK',
+          `All available ${label} for ${stockRow.name} is expired (Expired: ${expired}, Required: ${params.quantity})`,
+          'conflict',
+        );
+      }
+      fail(
+        'INSUFFICIENT_STOCK',
+        `Insufficient ${label} for ${stockRow.name} (Available: ${sellableTotal}, Required: ${params.quantity})`,
+        'conflict',
+      );
+    }
+
+    let needed = Math.round(params.quantity * 100) / 100;
+    let runningStock = Number(stockRow.current_stock);
+
+    for (const batch of batchesRes.rows) {
+      if (needed <= 0) break;
+      const batchRemaining = Number(batch.remaining_qty);
+      if (batchRemaining <= 0) continue;
+
+      const take = Math.round(Math.min(needed, batchRemaining) * 100) / 100;
+      const nextBatchRemaining = Math.round((batchRemaining - take) * 100) / 100;
+      runningStock = Math.max(0, Math.round((runningStock - take) * 100) / 100);
+      needed = Math.round((needed - take) * 100) / 100;
+
+      await client.query(
+        `UPDATE ${quotedSchema}.stock_batches
+         SET remaining_qty = $2
+         WHERE id = $1`,
+        [batch.id, nextBatchRemaining],
+      );
+
+      await client.query(
+        `INSERT INTO ${quotedSchema}.stock_ledger
+           (id, stock_item_id, batch_id, transaction_date, in_out_type, credit_qty, debit_qty, balance_after, reference_id, reference_number)
+         VALUES ($1, $2, $3, NOW(), 'SELL', 0, $4, $5, $6, $7)`,
+        [
+          randomUUID(),
+          params.stockItemId,
+          batch.id,
+          take,
+          runningStock,
+          params.invoiceId,
+          params.invoiceNumber,
+        ],
+      );
+    }
+
+    await client.query(
+      `UPDATE ${quotedSchema}.stock_items
+       SET current_stock = $2, updated_at = NOW()
+       WHERE id = $1`,
+      [params.stockItemId, runningStock],
     );
   }
 

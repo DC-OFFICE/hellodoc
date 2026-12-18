@@ -10,7 +10,10 @@
     "node": ">=22.22.3"
   },
   "scripts": {
+    "predev": "node scripts/security-guard.mjs",
     "dev": "concurrently --kill-others -n API,WEB -c blue,green \"npm run dev -w @hellodoc/api\" \"npm run dev -w @hellodoc/web\"",
+    "prestart": "node scripts/security-guard.mjs",
+    "prebuild": "node scripts/security-guard.mjs",
     "dev:api": "npm run dev -w @hellodoc/api",
     "dev:web": "npm run dev -w @hellodoc/web",
     "build": "npm run build -w @hellodoc/api && npm run build -w @hellodoc/web",

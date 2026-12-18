@@ -8,6 +8,7 @@ import {
   Clock,
   Eye,
   FileText,
+  FlaskConical,
   Heart,
   HeartPulse,
   IdCard,
@@ -32,6 +33,7 @@ import { AppointmentBookingDialog } from '@/components/appointment-booking-dialo
 import { ConfirmActionDialog } from '@/components/confirm-action-dialog';
 import { PatientAvatar } from '@/components/patient-avatar';
 import { PatientFormDialog } from '@/components/patient-form-dialog';
+import type { LabOrder, LabOrdersResponse } from '@/features/lab/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -254,6 +256,7 @@ export function PatientDetailPage() {
   const [confirmReactivate, setConfirmReactivate] = useState(false);
   const [showBookAppointment, setShowBookAppointment] = useState(false);
   const [showEditPatient, setShowEditPatient] = useState(false);
+  const [labOrders, setLabOrders] = useState<LabOrder[]>([]);
 
   const load = async () => {
     if (!id) return;
@@ -295,6 +298,10 @@ export function PatientDetailPage() {
       void api<ClinicalHistory>(`/clinic/patients/${id}/clinical-history`, { toast: false })
         .then((ch) => setClinical(ch))
         .catch(() => setClinical(null));
+
+      void api<LabOrdersResponse>(`/clinic/lab/orders?patientId=${id}`, { toast: false })
+        .then((res) => setLabOrders(res.items ?? []))
+        .catch(() => setLabOrders([]));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load patient registry');
     }
@@ -535,6 +542,12 @@ export function PatientDetailPage() {
             className="gap-1.5 text-xs sm:text-sm data-[state=active]:border-primary/35 data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none"
           >
             <Stethoscope className="size-3.5" /> Medical History
+          </TabsTrigger>
+          <TabsTrigger
+            value="lab"
+            className="gap-1.5 text-xs sm:text-sm data-[state=active]:border-primary/35 data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none"
+          >
+            <FlaskConical className="size-3.5" /> Lab History ({labOrders.length})
           </TabsTrigger>
           {!isDoctor ? (
             <>
@@ -1417,6 +1430,78 @@ export function PatientDetailPage() {
               )}
             </Card>
           </div>
+        </TabsContent>
+
+        {/* TAB: LAB HISTORY */}
+        <TabsContent value="lab">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <FlaskConical className="size-4 text-violet-600 dark:text-violet-400" />
+                Lab Services History
+              </CardTitle>
+              <CardDescription>
+                In-house laboratory tests performed and billed for this patient.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="px-0">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Order No.</TableHead>
+                    <TableHead>Lab Test</TableHead>
+                    <TableHead>Invoice #</TableHead>
+                    <TableHead className="text-right">Price (LKR)</TableHead>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {labOrders.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                        No lab services recorded for this patient yet.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    labOrders.map((lo) => (
+                      <TableRow key={lo.id}>
+                        <TableCell className="font-mono text-xs">{lo.orderNumber}</TableCell>
+                        <TableCell>
+                          <div className="font-medium text-foreground">{lo.serviceName}</div>
+                          <div className="font-mono text-[11px] text-muted-foreground">
+                            {lo.serviceCode}
+                          </div>
+                        </TableCell>
+                        <TableCell className="font-mono text-xs">
+                          {lo.invoiceId ? (
+                            <Link to={`/billing/invoices/${lo.invoiceId}`} className="hover:underline">
+                              {lo.invoiceNumber ?? 'Invoice'}
+                            </Link>
+                          ) : (
+                            lo.invoiceNumber || '—'
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right font-mono">{lo.sellingPrice}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {new Date(lo.orderedAt).toLocaleString('en-LK', {
+                            year: 'numeric',
+                            month: 'short',
+                            day: '2-digit',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </TableCell>
+                        <TableCell>
+                          <Badge tone="active">{lo.status}</Badge>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* TAB 4: BILLING & INVOICES */}

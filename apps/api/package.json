@@ -4,10 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "predev": "prisma generate",
+    "predev": "node ../../scripts/security-guard.mjs && prisma generate",
     "dev": "nest start --watch",
+    "prestart": "node ../../scripts/security-guard.mjs",
     "start": "node dist/main.js",
-    "prebuild": "prisma generate",
+    "prebuild": "node ../../scripts/security-guard.mjs && prisma generate",
     "build": "nest build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --import tsx --test ./test/unit/identifiers.test.ts ./test/unit/password-policy.test.ts ./test/unit/session-rules.test.ts ./test/unit/patient-phone.test.ts ./test/unit/appointment-rules.test.ts ./test/unit/queue-state.test.ts ./test/unit/notification-render.test.ts ./test/unit/payload-crypto.test.ts ./test/unit/fake-sms.provider.test.ts ./test/unit/smslenz-send.test.ts ./test/unit/sms-gateway-enqueue.test.ts ./test/unit/money-totp.test.ts ./test/unit/production-config.test.ts ./test/unit/clinic-account-email.test.ts",

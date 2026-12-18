@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { BackendStartupGate } from '@/components/backend-startup-gate';
 import { ClinicLayout } from '@/layouts/clinic-layout';
 import { PlatformLayout } from '@/layouts/platform-layout';
 import { ClinicAuthProvider, PlatformAuthProvider } from '@/lib/auth';
@@ -30,7 +31,11 @@ import { InvoicesPage } from '@/pages/invoices-page';
 import { PaymentsPage } from '@/pages/payments-page';
 import { ServicesPage } from '@/pages/services-page';
 import { GrnsPage } from '@/pages/grns-page';
+import { LabExpensesPage } from '@/pages/lab-expenses-page';
+import { LabOrdersPage } from '@/pages/lab-orders-page';
+import { LabServicesPage } from '@/pages/lab-services-page';
 import { StockLedgerPage } from '@/pages/stock-ledger-page';
+import { StockItemBatchesPage } from '@/pages/stock-item-batches-page';
 import { StockMasterPage } from '@/pages/stock-master-page';
 import { SupplierProfilePage } from '@/pages/supplier-profile-page';
 import { SuppliersPage } from '@/pages/suppliers-page';
@@ -61,7 +66,8 @@ function RedirectClinicSms() {
 
 export default function App() {
   return (
-    <QueryClientProvider client={queryClient}>
+    <BackendStartupGate>
+      <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <BrowserRouter>
           <ClinicAuthProvider>
@@ -104,51 +110,56 @@ export default function App() {
                   />
                 </Route>
 
-                <Route element={<ClinicLayout />}>
-                  <Route path="/dashboard" element={<DashboardPage />} />
-                  <Route path="/change-password" element={<ChangePasswordPage />} />
-                  <Route path="/doctors" element={<DoctorsPage />} />
-                  <Route path="/doctors/new" element={<DoctorFormPage />} />
-                  <Route path="/doctors/:id" element={<DoctorDetailPage />} />
-                  <Route path="/doctors/:id/edit" element={<DoctorFormPage />} />
-                  <Route path="/sessions" element={<SessionsPage />} />
-                  <Route path="/sessions/new" element={<SessionFormPage />} />
-                  <Route path="/sessions/:id" element={<SessionDetailPage />} />
-                  <Route path="/sessions/:id/queue" element={<SessionQueuePage />} />
-                  <Route path="/patients" element={<PatientsPage />} />
-                  <Route path="/patients/new" element={<PatientFormPage />} />
-                  <Route path="/patients/:id" element={<PatientDetailPage />} />
-                  <Route path="/patients/:id/edit" element={<PatientFormPage />} />
-                  <Route path="/appointments" element={<AppointmentsPage />} />
-                  <Route path="/appointments/new" element={<AppointmentFormPage />} />
-                  <Route path="/appointments/:id" element={<AppointmentDetailPage />} />
-                  <Route path="/doctor/worklist" element={<DoctorWorklistPage />} />
-                  <Route path="/doctor/calendar" element={<DoctorCalendarPage />} />
-                  <Route path="/consultations/:id" element={<ConsultationPage />} />
-                  <Route path="/billing/invoices" element={<InvoicesPage />} />
-                  <Route path="/billing/invoices/new" element={<InvoiceFormPage />} />
-                  <Route path="/billing/invoices/:id" element={<InvoiceDetailPage />} />
-                  <Route path="/billing/services" element={<ServicesPage />} />
-                  <Route path="/billing/payments" element={<PaymentsPage />} />
-                  <Route path="/billing/reports" element={<BillingReportsPage />} />
-                  <Route path="/suppliers" element={<SuppliersPage />} />
-                  <Route path="/suppliers/:id" element={<SupplierProfilePage />} />
-                  <Route path="/inventory/stock-master" element={<StockMasterPage />} />
-                  <Route path="/inventory/grns" element={<GrnsPage />} />
-                  <Route path="/inventory/stock-ledger" element={<StockLedgerPage />} />
-                  <Route path="/settings/billing" element={<BillingSettingsPage />} />
-                  <Route path="/settings/security" element={<Navigate to="/dashboard" replace />} />
-                  <Route path="/notifications" element={<NotificationsPage />} />
-                  <Route path="/settings/notifications" element={<NotificationSettingsPage />} />
-                </Route>
+                  <Route element={<ClinicLayout />}>
+                    <Route path="/dashboard" element={<DashboardPage />} />
+                    <Route path="/change-password" element={<ChangePasswordPage />} />
+                    <Route path="/doctors" element={<DoctorsPage />} />
+                    <Route path="/doctors/new" element={<DoctorFormPage />} />
+                    <Route path="/doctors/:id" element={<DoctorDetailPage />} />
+                    <Route path="/doctors/:id/edit" element={<DoctorFormPage />} />
+                    <Route path="/sessions" element={<SessionsPage />} />
+                    <Route path="/sessions/new" element={<SessionFormPage />} />
+                    <Route path="/sessions/:id" element={<SessionDetailPage />} />
+                    <Route path="/sessions/:id/queue" element={<SessionQueuePage />} />
+                    <Route path="/patients" element={<PatientsPage />} />
+                    <Route path="/patients/new" element={<PatientFormPage />} />
+                    <Route path="/patients/:id" element={<PatientDetailPage />} />
+                    <Route path="/patients/:id/edit" element={<PatientFormPage />} />
+                    <Route path="/appointments" element={<AppointmentsPage />} />
+                    <Route path="/appointments/new" element={<AppointmentFormPage />} />
+                    <Route path="/appointments/:id" element={<AppointmentDetailPage />} />
+                    <Route path="/doctor/worklist" element={<DoctorWorklistPage />} />
+                    <Route path="/doctor/calendar" element={<DoctorCalendarPage />} />
+                    <Route path="/consultations/:id" element={<ConsultationPage />} />
+                    <Route path="/billing/invoices" element={<InvoicesPage />} />
+                    <Route path="/billing/invoices/new" element={<InvoiceFormPage />} />
+                    <Route path="/billing/invoices/:id" element={<InvoiceDetailPage />} />
+                    <Route path="/billing/services" element={<ServicesPage />} />
+                    <Route path="/billing/payments" element={<PaymentsPage />} />
+                    <Route path="/billing/reports" element={<BillingReportsPage />} />
+                    <Route path="/suppliers" element={<SuppliersPage />} />
+                    <Route path="/suppliers/:id" element={<SupplierProfilePage />} />
+                    <Route path="/inventory/stock-master" element={<StockMasterPage />} />
+              <Route path="/inventory/stock-master/:id/batches" element={<StockItemBatchesPage />} />
+                    <Route path="/inventory/grns" element={<GrnsPage />} />
+                    <Route path="/inventory/stock-ledger" element={<StockLedgerPage />} />
+                    <Route path="/lab/orders" element={<LabOrdersPage />} />
+                    <Route path="/lab/services" element={<LabServicesPage />} />
+                    <Route path="/lab/expenses" element={<LabExpensesPage />} />
+                    <Route path="/settings/billing" element={<BillingSettingsPage />} />
+                    <Route path="/settings/security" element={<Navigate to="/dashboard" replace />} />
+                    <Route path="/notifications" element={<NotificationsPage />} />
+                    <Route path="/settings/notifications" element={<NotificationSettingsPage />} />
+                  </Route>
 
-                <Route path="/settings" element={<Navigate to="/settings/notifications" replace />} />
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
-            </PlatformAuthProvider>
-          </ClinicAuthProvider>
-        </BrowserRouter>
-      </TooltipProvider>
-    </QueryClientProvider>
+                  <Route path="/settings" element={<Navigate to="/settings/notifications" replace />} />
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </Routes>
+              </PlatformAuthProvider>
+            </ClinicAuthProvider>
+          </BrowserRouter>
+        </TooltipProvider>
+      </QueryClientProvider>
+    </BackendStartupGate>
   );
 }
