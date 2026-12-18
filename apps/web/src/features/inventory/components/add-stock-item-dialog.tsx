@@ -23,14 +23,23 @@ import {
 import { SearchableSelect } from './searchable-select';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
-import { MEASUREMENT_TYPES, type StockBrand, type StockItem } from '../types';
+import {
+  LAB_CONSUMABLE_MEASUREMENT_TYPES,
+  MEDICINE_MEASUREMENT_TYPES,
+  STOCK_ITEM_CATEGORIES,
+  type StockBrand,
+  type StockItem,
+  type StockItemCategory,
+} from '../types';
 
 const stockItemSchema = z.object({
   brandId: z.string().uuid('Select a brand'),
+  category: z.enum(['MEDICINE', 'LAB_CONSUMABLE']),
   name: z.string().trim().min(1, 'Item name is required').max(200),
   measurementType: z.string().min(1, 'Measurement type is required'),
   buyingPrice: z.coerce.number().min(0, 'Buying price cannot be negative'),
   sellingPrice: z.coerce.number().min(0, 'Selling price cannot be negative'),
+  reorderLevel: z.coerce.number().min(0, 'Reorder level cannot be negative').optional().default(0),
 });
 
 type StockItemFormValues = z.infer<typeof stockItemSchema>;
@@ -66,10 +75,12 @@ export function AddStockItemDialog({
     resolver: zodResolver(stockItemSchema) as never,
     defaultValues: {
       brandId: '',
+      category: 'MEDICINE',
       name: '',
       measurementType: 'Tablets',
       buyingPrice: 0,
       sellingPrice: 0,
+      reorderLevel: 0,
     },
   });
 
@@ -78,25 +89,39 @@ export function AddStockItemDialog({
       if (item) {
         reset({
           brandId: item.brandId,
+          category: item.category ?? 'MEDICINE',
           name: item.name,
           measurementType: item.measurementType,
           buyingPrice: Number(item.buyingPrice),
           sellingPrice: Number(item.sellingPrice),
+          reorderLevel: Number(item.reorderLevel ?? 0),
         });
       } else {
         reset({
           brandId: availableBrands[0]?.id ?? '',
+          category: 'MEDICINE',
           name: '',
           measurementType: 'Tablets',
           buyingPrice: 0,
           sellingPrice: 0,
+          reorderLevel: 0,
         });
       }
     }
   }, [open, item, brands, reset]);
 
   const brandId = watch('brandId');
+  const category = watch('category');
   const measurementType = watch('measurementType');
+
+  const categoryMeasurementTypes: readonly string[] =
+    category === 'LAB_CONSUMABLE'
+      ? LAB_CONSUMABLE_MEASUREMENT_TYPES
+      : MEDICINE_MEASUREMENT_TYPES;
+  const measurementOptions =
+    measurementType && !categoryMeasurementTypes.includes(measurementType)
+      ? [measurementType, ...categoryMeasurementTypes]
+      : categoryMeasurementTypes;
 
   const onSubmit = async (values: StockItemFormValues) => {
     try {
@@ -173,6 +198,40 @@ export function AddStockItemDialog({
           </div>
 
           <div className="space-y-1.5">
+            <Label>
+              Item Category <span className="text-destructive">*</span>
+            </Label>
+            <Select
+              value={category}
+              onValueChange={(v) => {
+                const nextCategory = v as StockItemCategory;
+                setValue('category', nextCategory, { shouldValidate: true });
+                const nextList: readonly string[] =
+                  nextCategory === 'LAB_CONSUMABLE'
+                    ? LAB_CONSUMABLE_MEASUREMENT_TYPES
+                    : MEDICINE_MEASUREMENT_TYPES;
+                if (!nextList.includes(measurementType)) {
+                  setValue('measurementType', nextList[0], { shouldValidate: true });
+                }
+              }}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="Select item category" />
+              </SelectTrigger>
+              <SelectContent>
+                {STOCK_ITEM_CATEGORIES.map((c) => (
+                  <SelectItem key={c.value} value={c.value}>
+                    {c.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {errors.category && (
+              <p className="text-xs text-destructive">{errors.category.message}</p>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
             <Label htmlFor="item-name">
               Item Name <span className="text-destructive">*</span>
             </Label>
@@ -196,7 +255,7 @@ export function AddStockItemDialog({
                 <SelectValue placeholder="Select measurement type" />
               </SelectTrigger>
               <SelectContent>
-                {MEASUREMENT_TYPES.map((m) => (
+                {measurementOptions.map((m) => (
                   <SelectItem key={m} value={m}>
                     {m}
                   </SelectItem>
@@ -236,6 +295,24 @@ export function AddStockItemDialog({
                 <p className="text-xs text-destructive">{errors.sellingPrice.message}</p>
               )}
             </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="reorder-level">Reorder Level (Low Stock Alert)</Label>
+            <Input
+              id="reorder-level"
+              type="number"
+              step="1"
+              min="0"
+              placeholder="e.g. 50"
+              {...register('reorderLevel')}
+            />
+            <p className="text-[11px] text-muted-foreground">
+              Alert when sellable stock drops to or below this amount. Set 0 to disable.
+            </p>
+            {errors.reorderLevel && (
+              <p className="text-xs text-destructive">{errors.reorderLevel.message}</p>
+            )}
           </div>
 
           <DialogFooter>

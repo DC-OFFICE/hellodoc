@@ -5,6 +5,7 @@ import {
   IsBoolean,
   IsEmail,
   IsIn,
+  IsInt,
   IsISO8601,
   IsNotEmpty,
   IsNumber,
@@ -13,6 +14,7 @@ import {
   IsString,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
@@ -20,6 +22,9 @@ import {
 
 const emptyToUndefined = ({ value }: { value: unknown }) =>
   typeof value === 'string' && value.trim() === '' ? undefined : value;
+
+export const STOCK_ITEM_CATEGORIES = ['MEDICINE', 'LAB_CONSUMABLE'] as const;
+export type StockItemCategory = (typeof STOCK_ITEM_CATEGORIES)[number];
 
 export class ListInventoryQueryDto {
   @IsOptional()
@@ -31,6 +36,13 @@ export class ListInventoryQueryDto {
   @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
   activeOnly?: boolean;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsIn(STOCK_ITEM_CATEGORIES, {
+    message: 'Category must be MEDICINE or LAB_CONSUMABLE',
+  })
+  category?: StockItemCategory;
 }
 
 export class CreateSupplierDto {
@@ -136,6 +148,12 @@ export class CreateStockItemDto {
   @IsUUID('4', { message: 'Select a valid brand' })
   brandId!: string;
 
+  @IsOptional()
+  @IsIn(STOCK_ITEM_CATEGORIES, {
+    message: 'Category must be MEDICINE or LAB_CONSUMABLE',
+  })
+  category?: StockItemCategory;
+
   @IsString()
   @IsNotEmpty({ message: 'Item name is required' })
   @MaxLength(200)
@@ -155,12 +173,24 @@ export class CreateStockItemDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0, { message: 'Selling price cannot be negative' })
   sellingPrice!: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0, { message: 'Reorder level cannot be negative' })
+  reorderLevel?: number;
 }
 
 export class UpdateStockItemDto {
   @IsOptional()
   @IsUUID('4', { message: 'Select a valid brand' })
   brandId?: string;
+
+  @IsOptional()
+  @IsIn(STOCK_ITEM_CATEGORIES, {
+    message: 'Category must be MEDICINE or LAB_CONSUMABLE',
+  })
+  category?: StockItemCategory;
 
   @IsOptional()
   @IsString()
@@ -187,6 +217,12 @@ export class UpdateStockItemDto {
   sellingPrice?: number;
 
   @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  reorderLevel?: number;
+
+  @IsOptional()
   @IsBoolean()
   active?: boolean;
 }
@@ -209,6 +245,42 @@ export class CreateGrnItemDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0, { message: 'Selling price cannot be negative' })
   sellingPrice!: number;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  @MaxLength(100)
+  batchNumber?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'Expiry date must be in YYYY-MM-DD format',
+  })
+  expiryDate?: string;
+}
+
+export class WriteOffBatchDto {
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  @MaxLength(300)
+  reason?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+}
+
+export class ExpiryAlertsQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(365)
+  days?: number;
 }
 
 export class CreateGrnPaymentDto {
@@ -264,8 +336,8 @@ export class ListStockLedgerQueryDto {
 
   @IsOptional()
   @Transform(emptyToUndefined)
-  @IsIn(['GRN', 'SELL'])
-  inOutType?: 'GRN' | 'SELL';
+  @IsIn(['GRN', 'SELL', 'EXPIRED_WRITEOFF', 'ADJUSTMENT'])
+  inOutType?: 'GRN' | 'SELL' | 'EXPIRED_WRITEOFF' | 'ADJUSTMENT';
 
   @IsOptional()
   @Transform(emptyToUndefined)

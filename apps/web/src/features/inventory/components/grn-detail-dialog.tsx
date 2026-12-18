@@ -31,7 +31,7 @@ export function GrnDetailDialog({ grnId, onOpenChange }: GrnDetailDialogProps) {
 
   return (
     <Dialog open={Boolean(grnId)} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{data ? data.grn.grnNumber : 'GRN Details'}</DialogTitle>
           <DialogDescription>
@@ -56,6 +56,8 @@ export function GrnDetailDialog({ grnId, onOpenChange }: GrnDetailDialogProps) {
                 <TableRow>
                   <TableHead>Item</TableHead>
                   <TableHead>Brand</TableHead>
+                  <TableHead>Batch No</TableHead>
+                  <TableHead>Expiry Date</TableHead>
                   <TableHead className="text-right">Qty</TableHead>
                   <TableHead className="text-right">Buying (LKR)</TableHead>
                   <TableHead className="text-right">Selling (LKR)</TableHead>
@@ -72,6 +74,8 @@ export function GrnDetailDialog({ grnId, onOpenChange }: GrnDetailDialogProps) {
                       </span>
                     </TableCell>
                     <TableCell>{item.brandName}</TableCell>
+                    <TableCell className="font-mono text-xs">{item.batchNumber ?? '—'}</TableCell>
+                    <TableCell className="font-mono text-xs">{item.expiryDate ?? '—'}</TableCell>
                     <TableCell className="text-right">{item.quantity}</TableCell>
                     <TableCell className="text-right font-mono">{item.buyingPrice}</TableCell>
                     <TableCell className="text-right font-mono">{item.sellingPrice}</TableCell>

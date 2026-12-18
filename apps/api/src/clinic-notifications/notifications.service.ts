@@ -175,61 +175,59 @@ export class NotificationsService {
       params.push(offset);
       const offsetIdx = params.length;
 
-      const [result, summaryResult] = await Promise.all([
-        client.query<{
-          id: string;
-          appointment_id: string | null;
-          session_id: string | null;
-          event_type: string;
-          recipient_masked: string;
-          status: string;
-          attempts: number;
-          provider_message_id: string | null;
-          provider_name: string | null;
-          error_category: string | null;
-          estimated_cost: string | number | null;
-          created_at: Date;
-          updated_at: Date;
-          submitted_at: Date | null;
-          finalized_at: Date | null;
-        }>(
-          `SELECT id, appointment_id, session_id, event_type, recipient_masked, status,
-                  attempts, provider_message_id, provider_name, error_category,
-                  estimated_cost, created_at, updated_at, submitted_at, finalized_at
-           FROM ${ctx.quotedSchema}.notification_outbox
-           ${whereClause}
-           ORDER BY created_at DESC
-           LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
-          params,
-        ),
-        client.query<{
-          totalCount: number | string;
-          sentCount: number | string;
-          deliveredCount: number | string;
-          submittedCount: number | string;
-          failedCount: number | string;
-          uncertainCount: number | string;
-          skippedCount: number | string;
-          cancelledCount: number | string;
-          totalSpendLkr: number | string;
-          totalSavedLkr: number | string;
-        }>(
-          `SELECT
-             COUNT(*)::int AS "totalCount",
-             COUNT(*) FILTER (WHERE status IN ('SUBMITTED', 'DELIVERED'))::int AS "sentCount",
-             COUNT(*) FILTER (WHERE status = 'DELIVERED')::int AS "deliveredCount",
-             COUNT(*) FILTER (WHERE status = 'SUBMITTED')::int AS "submittedCount",
-             COUNT(*) FILTER (WHERE status = 'FAILED')::int AS "failedCount",
-             COUNT(*) FILTER (WHERE status = 'UNCERTAIN')::int AS "uncertainCount",
-             COUNT(*) FILTER (WHERE status = 'SKIPPED')::int AS "skippedCount",
-             COUNT(*) FILTER (WHERE status = 'CANCELLED')::int AS "cancelledCount",
-             COALESCE(SUM(COALESCE(estimated_cost, 0.60)) FILTER (WHERE status IN ('SUBMITTED', 'DELIVERED')), 0)::float AS "totalSpendLkr",
-             COALESCE(SUM(0.60) FILTER (WHERE status = 'SKIPPED'), 0)::float AS "totalSavedLkr"
-           FROM ${ctx.quotedSchema}.notification_outbox
-           ${whereClause}`,
-          summaryParams,
-        ),
-      ]);
+      const result = await client.query<{
+        id: string;
+        appointment_id: string | null;
+        session_id: string | null;
+        event_type: string;
+        recipient_masked: string;
+        status: string;
+        attempts: number;
+        provider_message_id: string | null;
+        provider_name: string | null;
+        error_category: string | null;
+        estimated_cost: string | number | null;
+        created_at: Date;
+        updated_at: Date;
+        submitted_at: Date | null;
+        finalized_at: Date | null;
+      }>(
+        `SELECT id, appointment_id, session_id, event_type, recipient_masked, status,
+                attempts, provider_message_id, provider_name, error_category,
+                estimated_cost, created_at, updated_at, submitted_at, finalized_at
+         FROM ${ctx.quotedSchema}.notification_outbox
+         ${whereClause}
+         ORDER BY created_at DESC
+         LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+        params,
+      );
+      const summaryResult = await client.query<{
+        totalCount: number | string;
+        sentCount: number | string;
+        deliveredCount: number | string;
+        submittedCount: number | string;
+        failedCount: number | string;
+        uncertainCount: number | string;
+        skippedCount: number | string;
+        cancelledCount: number | string;
+        totalSpendLkr: number | string;
+        totalSavedLkr: number | string;
+      }>(
+        `SELECT
+           COUNT(*)::int AS "totalCount",
+           COUNT(*) FILTER (WHERE status IN ('SUBMITTED', 'DELIVERED'))::int AS "sentCount",
+           COUNT(*) FILTER (WHERE status = 'DELIVERED')::int AS "deliveredCount",
+           COUNT(*) FILTER (WHERE status = 'SUBMITTED')::int AS "submittedCount",
+           COUNT(*) FILTER (WHERE status = 'FAILED')::int AS "failedCount",
+           COUNT(*) FILTER (WHERE status = 'UNCERTAIN')::int AS "uncertainCount",
+           COUNT(*) FILTER (WHERE status = 'SKIPPED')::int AS "skippedCount",
+           COUNT(*) FILTER (WHERE status = 'CANCELLED')::int AS "cancelledCount",
+           COALESCE(SUM(COALESCE(estimated_cost, 0.60)) FILTER (WHERE status IN ('SUBMITTED', 'DELIVERED')), 0)::float AS "totalSpendLkr",
+           COALESCE(SUM(0.60) FILTER (WHERE status = 'SKIPPED'), 0)::float AS "totalSavedLkr"
+         FROM ${ctx.quotedSchema}.notification_outbox
+         ${whereClause}`,
+        summaryParams,
+      );
 
       const s = summaryResult.rows[0] ?? {
         totalCount: 0,

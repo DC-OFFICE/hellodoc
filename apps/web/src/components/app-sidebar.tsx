@@ -11,6 +11,7 @@ import {
   ChevronRight,
   ChevronsUpDown,
   ClipboardList,
+  FlaskConical,
   HeartPulse,
   LayoutDashboard,
   LogOut,
@@ -88,6 +89,12 @@ const clinicInventoryNav = [
   { title: 'Stock Ledger', to: '/inventory/stock-ledger', icon: BookOpenCheck },
 ] as const;
 
+const clinicLabNav = [
+  { title: 'Lab Orders', to: '/lab/orders', icon: ClipboardList },
+  { title: 'Lab Services', to: '/lab/services', icon: FlaskConical },
+  { title: 'Lab Expenses', to: '/lab/expenses', icon: Receipt },
+] as const;
+
 const managerSettingsNav = [
   { title: 'SMS Settings', to: '/settings/notifications', icon: Settings2 },
   { title: 'Billing settings', to: '/settings/billing', icon: Settings2 },
@@ -129,6 +136,17 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
 
   const [inventoryOpen, setInventoryOpen] = useState(isInventoryActive);
 
+  const labNavItems =
+    user?.role === 'clinic_doctor' || user?.role === 'clinic_receptionist'
+      ? ([] as const)
+      : clinicLabNav;
+
+  const isLabActive = labNavItems.some(
+    (item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`)
+  );
+
+  const [labOpen, setLabOpen] = useState(isLabActive);
+
   const settingsNavItems =
     user?.role === 'clinic_doctor' ||
     user?.role === 'clinic_cashier' ||
@@ -155,6 +173,11 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
       location.pathname.startsWith('/inventory') || location.pathname.startsWith('/suppliers');
     if (!wasInventory && isNowInventory) {
       setInventoryOpen(true);
+    }
+    const wasLab = prevPathRef.current.startsWith('/lab');
+    const isNowLab = location.pathname.startsWith('/lab');
+    if (!wasLab && isNowLab) {
+      setLabOpen(true);
     }
     prevPathRef.current = location.pathname;
   }, [location.pathname]);
@@ -228,6 +251,47 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
                     <CollapsibleContent>
                       <SidebarMenuSub>
                         {inventoryNavItems.map((item) => {
+                          const active =
+                            location.pathname === item.to ||
+                            location.pathname.startsWith(`${item.to}/`);
+                          return (
+                            <SidebarMenuSubItem key={item.title}>
+                              <SidebarMenuSubButton asChild isActive={active}>
+                                <Link to={item.to}>
+                                  <item.icon className="size-4" />
+                                  <span>{item.title}</span>
+                                </Link>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                          );
+                        })}
+                      </SidebarMenuSub>
+                    </CollapsibleContent>
+                  </SidebarMenuItem>
+                </Collapsible>
+              ) : null}
+
+              {labNavItems.length > 0 ? (
+                <Collapsible
+                  open={labOpen}
+                  onOpenChange={setLabOpen}
+                  className="group/collapsible"
+                >
+                  <SidebarMenuItem>
+                    <CollapsibleTrigger asChild>
+                      <SidebarMenuButton
+                        tooltip="Laboratory"
+                        isActive={isLabActive && !labOpen}
+                        className={isLabActive ? 'cursor-pointer font-medium' : 'cursor-pointer'}
+                      >
+                        <FlaskConical className="size-4" />
+                        <span>Laboratory</span>
+                        <ChevronRight className="ml-auto size-4 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90 group-data-[collapsible=icon]:hidden" />
+                      </SidebarMenuButton>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <SidebarMenuSub>
+                        {labNavItems.map((item) => {
                           const active =
                             location.pathname === item.to ||
                             location.pathname.startsWith(`${item.to}/`);

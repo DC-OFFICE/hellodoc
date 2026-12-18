@@ -18,11 +18,13 @@ import {
   CreateGrnDto,
   CreateStockItemDto,
   CreateSupplierDto,
+  ExpiryAlertsQueryDto,
   ListInventoryQueryDto,
   ListStockLedgerQueryDto,
   RecordSupplierPaymentDto,
   UpdateStockItemDto,
   UpdateSupplierDto,
+  WriteOffBatchDto,
 } from './dto/inventory.dto.js';
 import { InventoryService } from './inventory.service.js';
 
@@ -188,6 +190,47 @@ export class InventoryController {
   ) {
     const ctx = await this.clinicContext.resolveFinance(session);
     return this.inventory.updateStockItem(ctx, id, dto);
+  }
+
+  @Roles('clinic_manager', 'clinic_cashier')
+  @Get('stock-items/:id/batches')
+  @Header('Cache-Control', 'no-store')
+  async listStockItemBatches(
+    @CurrentSession() session: AuthenticatedSession,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    const ctx = await this.clinicContext.resolveFinance(session);
+    return this.inventory.listStockItemBatches(ctx, id);
+  }
+
+  @Roles('clinic_manager', 'clinic_cashier')
+  @Get('low-stock-alerts')
+  @Header('Cache-Control', 'no-store')
+  async getLowStockAlerts(@CurrentSession() session: AuthenticatedSession) {
+    const ctx = await this.clinicContext.resolveFinance(session);
+    return this.inventory.getLowStockAlerts(ctx);
+  }
+
+  @Roles('clinic_manager', 'clinic_cashier')
+  @Get('expiry-alerts')
+  @Header('Cache-Control', 'no-store')
+  async getExpiryAlerts(
+    @CurrentSession() session: AuthenticatedSession,
+    @Query() query: ExpiryAlertsQueryDto,
+  ) {
+    const ctx = await this.clinicContext.resolveFinance(session);
+    return this.inventory.getExpiryAlerts(ctx, query.days ?? 90);
+  }
+
+  @Roles('clinic_manager')
+  @Post('batches/:batchId/write-off')
+  async writeOffBatch(
+    @CurrentSession() session: AuthenticatedSession,
+    @Param('batchId', ParseUUIDPipe) batchId: string,
+    @Body() dto: WriteOffBatchDto,
+  ) {
+    const ctx = await this.clinicContext.resolveFinance(session);
+    return this.inventory.writeOffBatch(ctx, batchId, dto);
   }
 
   @Roles('clinic_manager', 'clinic_cashier')

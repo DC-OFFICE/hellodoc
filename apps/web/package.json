@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "node ../../scripts/security-guard.mjs",
     "dev": "vite --host 0.0.0.0",
+    "prestart": "node ../../scripts/security-guard.mjs",
+    "prebuild": "node ../../scripts/security-guard.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty false",

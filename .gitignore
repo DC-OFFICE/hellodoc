@@ -2,8 +2,11 @@ node_modules/
 dist/
 coverage/
 *.log
+.env
+.env.*
 .env.*.local
 !.env.example
+!.env*.example
 apps/**/src/generated/prisma/
 .DS_Store
 .vite/
@@ -14,8 +17,4 @@ apps/web/blob-report/
 apps/web/e2e/.auth/
 .playwright-browsers/
 .pg-restore-cluster/
-
-# Environment variables
-.env
-.env.*
-!.env.example
+config.bat

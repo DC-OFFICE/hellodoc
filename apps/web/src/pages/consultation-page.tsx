@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Plus, Trash2 } from 'lucide-react';
+import { FlaskConical, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SearchableSelect } from '@/features/inventory/components/searchable-select';
+import type { LabService } from '@/features/lab/types';
 import { api, ApiError, openProtectedDocument } from '@/lib/api';
 import { notify } from '@/lib/notify';
 
@@ -84,6 +86,12 @@ export function ConsultationPage() {
   const [allergySubstance, setAllergySubstance] = useState('');
   const [allergyReaction, setAllergyReaction] = useState('');
   const [allergySeverity, setAllergySeverity] = useState('');
+  const [labCatalog, setLabCatalog] = useState<LabService[]>([]);
+  const [labRequests, setLabRequests] = useState<
+    Array<{ labServiceId: string; serviceCode: string; name: string; sellingPrice: string; notes: string }>
+  >([]);
+  const [selectedLabServiceId, setSelectedLabServiceId] = useState('');
+  const [savingLabRequests, setSavingLabRequests] = useState(false);
 
   const load = async () => {
     if (!id) return;
@@ -109,6 +117,32 @@ export function ConsultationPage() {
 
   useEffect(() => {
     void load().catch((err) => setError(err instanceof ApiError ? err.message : 'Load failed'));
+    void api<{ items: LabService[] }>('/clinic/lab/services?activeOnly=true', { toast: false })
+      .then((res) => setLabCatalog(res.items ?? []))
+      .catch(() => setLabCatalog([]));
+    if (id) {
+      void api<{
+        items: Array<{
+          labServiceId: string;
+          serviceCode: string;
+          name: string;
+          sellingPrice: string;
+          notes: string | null;
+        }>;
+      }>(`/clinic/lab/encounters/${id}/requests`, { toast: false })
+        .then((res) =>
+          setLabRequests(
+            (res.items ?? []).map((r) => ({
+              labServiceId: r.labServiceId,
+              serviceCode: r.serviceCode,
+              name: r.name,
+              sellingPrice: r.sellingPrice,
+              notes: r.notes ?? '',
+            })),
+          ),
+        )
+        .catch(() => setLabRequests([]));
+    }
   }, [id]);
 
   if (!encounter) {
@@ -119,6 +153,66 @@ export function ConsultationPage() {
   // A signed prescription is final: shown read-only, never edited or re-created from here.
   const rxLocked = prescription?.status === 'SIGNED';
   const latestVitals = encounter.vitals?.[0];
+
+  const addLabRequest = () => {
+    if (!selectedLabServiceId) return;
+    if (labRequests.some((r) => r.labServiceId === selectedLabServiceId)) {
+      notify.validation('This lab test is already in the order list.');
+      return;
+    }
+    const svc = labCatalog.find((s) => s.id === selectedLabServiceId);
+    if (!svc) return;
+    setLabRequests((prev) => [
+      ...prev,
+      {
+        labServiceId: svc.id,
+        serviceCode: svc.serviceCode,
+        name: svc.name,
+        sellingPrice: svc.sellingPrice,
+        notes: '',
+      },
+    ]);
+    setSelectedLabServiceId('');
+  };
+
+  const saveLabRequests = async () => {
+    if (!id) return;
+    setSavingLabRequests(true);
+    try {
+      const res = await api<{
+        items: Array<{
+          labServiceId: string;
+          serviceCode: string;
+          name: string;
+          sellingPrice: string;
+          notes: string | null;
+        }>;
+      }>(`/clinic/lab/encounters/${id}/requests`, {
+        method: 'PUT',
+        toast: false,
+        json: {
+          requests: labRequests.map((r) => ({
+            labServiceId: r.labServiceId,
+            ...(r.notes.trim() ? { notes: r.notes.trim() } : {}),
+          })),
+        },
+      });
+      setLabRequests(
+        (res.items ?? []).map((r) => ({
+          labServiceId: r.labServiceId,
+          serviceCode: r.serviceCode,
+          name: r.name,
+          sellingPrice: r.sellingPrice,
+          notes: r.notes ?? '',
+        })),
+      );
+      notify.success('Lab test orders saved');
+    } catch (err) {
+      notify.error(err instanceof ApiError ? err.message : 'Failed to save lab orders');
+    } finally {
+      setSavingLabRequests(false);
+    }
+  };
 
   const setNote = (key: keyof Encounter, value: string) => {
     setEncounter({ ...encounter, [key]: value });
@@ -604,6 +698,106 @@ export function ConsultationPage() {
                   }}
                 >
                   Print / Save PDF
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="flex items-center gap-2">
+                  <FlaskConical className="size-4 text-violet-600 dark:text-violet-400" />
+                  Lab Test Orders
+                </CardTitle>
+                <Badge tone={labRequests.length > 0 ? 'info' : 'pending'}>
+                  {labRequests.length} ordered
+                </Badge>
+              </div>
+              <CardDescription>
+                Select in-house lab tests for this patient. They will appear on the Billing / POS
+                screen for payment and lab processing.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="flex-1">
+                  <SearchableSelect
+                    value={selectedLabServiceId}
+                    onValueChange={setSelectedLabServiceId}
+                    options={labCatalog.map((s) => ({
+                      value: s.id,
+                      label: `${s.name} (${s.serviceCode}) · LKR ${s.sellingPrice}`,
+                    }))}
+                    placeholder={labCatalog.length ? 'Select lab test to order...' : 'No active lab tests'}
+                    searchPlaceholder="Search lab test..."
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={addLabRequest}
+                  disabled={!selectedLabServiceId}
+                >
+                  <Plus className="mr-1.5 size-4" />
+                  Add Test
+                </Button>
+              </div>
+
+              {labRequests.length > 0 ? (
+                <div className="space-y-2">
+                  {labRequests.map((req) => (
+                    <div
+                      key={req.labServiceId}
+                      className="flex flex-col gap-2 rounded-lg border bg-muted/20 p-2.5 sm:flex-row sm:items-center"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium">{req.name}</p>
+                        <p className="font-mono text-xs text-muted-foreground">
+                          {req.serviceCode} · LKR {req.sellingPrice}
+                        </p>
+                      </div>
+                      <Input
+                        className="h-8 sm:w-52"
+                        placeholder="Clinical note (optional)"
+                        value={req.notes}
+                        onChange={(e) =>
+                          setLabRequests((prev) =>
+                            prev.map((r) =>
+                              r.labServiceId === req.labServiceId
+                                ? { ...r, notes: e.target.value }
+                                : r,
+                            ),
+                          )
+                        }
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-destructive"
+                        onClick={() =>
+                          setLabRequests((prev) =>
+                            prev.filter((r) => r.labServiceId !== req.labServiceId),
+                          )
+                        }
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">No lab tests ordered for this visit yet.</p>
+              )}
+
+              <div>
+                <Button
+                  type="button"
+                  onClick={() => void saveLabRequests()}
+                  disabled={savingLabRequests}
+                >
+                  {savingLabRequests ? 'Saving...' : 'Save Lab Orders'}
                 </Button>
               </div>
             </CardContent>

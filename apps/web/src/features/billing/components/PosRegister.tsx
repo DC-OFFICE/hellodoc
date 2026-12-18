@@ -6,6 +6,7 @@ import {
   CreditCard,
   Building2,
   FileText,
+  FlaskConical,
   Package,
   Pill,
   Plus,
@@ -46,6 +47,7 @@ import {
 import { TablePagination } from '@/components/ui/table-pagination';
 import { PrintDocumentDialog } from '@/components/print-document-button';
 import { useClientPagination } from '@/features/inventory/hooks/use-pagination';
+import type { LabService } from '@/features/lab/types';
 import { formatSessionDate, formatSessionTime } from '@/features/sessions/utils/session-formatters';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
@@ -75,6 +77,9 @@ type StockItem = {
   buyingPrice: string;
   sellingPrice: string;
   currentStock: number;
+  sellableStock?: number;
+  expiredStock?: number;
+  nearestExpiryDate?: string | null;
   active: boolean;
 };
 
@@ -131,9 +136,10 @@ const CONTEXT_SELECT_CLASS =
 
 export type CartItem = {
   clientId: string;
-  itemType: 'SERVICE' | 'STOCK';
+  itemType: 'SERVICE' | 'STOCK' | 'LAB';
   serviceId?: string;
   stockItemId?: string;
+  labServiceId?: string;
   name: string;
   code: string;
   measurementType?: string;
@@ -303,6 +309,7 @@ export function PosRegister({
   const [patients, setPatients] = useState<Patient[]>([]);
   const [services, setServices] = useState<Service[]>([]);
   const [stockItems, setStockItems] = useState<StockItem[]>([]);
+  const [labServices, setLabServices] = useState<LabService[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Active selections
@@ -312,6 +319,9 @@ export function PosRegister({
   const patientPickerRef = useRef<HTMLDivElement>(null);
   const [appointmentId, setAppointmentId] = useState('');
   const [rx, setRx] = useState<Prescription | null>(null);
+  const [labRequests, setLabRequests] = useState<
+    Array<{ id: string; labServiceId: string; serviceCode: string; name: string; sellingPrice: string; notes: string | null }>
+  >([]);
   const [billable, setBillable] = useState<BillableAppointment[]>([]);
   // Doctor -> session -> queue number narrow the appointment list step by step.
   const [visitDoctorId, setVisitDoctorId] = useState('');
@@ -417,10 +427,11 @@ export function PosRegister({
 
   // Cart
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [catalogMode, setCatalogMode] = useState<'SERVICES' | 'STOCK'>('SERVICES');
+  const [catalogMode, setCatalogMode] = useState<'SERVICES' | 'STOCK' | 'LAB'>('SERVICES');
   const [activeCategory, setActiveCategory] = useState<CategoryKey>('ALL');
   const [serviceSearch, setServiceSearch] = useState('');
   const [stockSearch, setStockSearch] = useState('');
+  const [labSearch, setLabSearch] = useState('');
 
   // Payment
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
@@ -443,17 +454,21 @@ export function PosRegister({
     async function init() {
       setLoading(true);
       try {
-        const [patientsData, servicesData, stockData] = await Promise.all([
+        const [patientsData, servicesData, stockData, labData] = await Promise.all([
           api<{ items: Patient[] }>('/clinic/patients?limit=100&status=ACTIVE'),
           api<{ items: Service[] }>('/clinic/billing/services'),
           api<{ items: StockItem[] }>('/clinic/inventory/stock-items?activeOnly=true', { toast: false }).catch(
             () => ({ items: [] as StockItem[] }),
+          ),
+          api<{ items: LabService[] }>('/clinic/lab/services?activeOnly=true', { toast: false }).catch(
+            () => ({ items: [] as LabService[] }),
           ),
         ]);
         setPatients(patientsData.items ?? []);
         const active = (servicesData.items ?? []).filter((s) => s.active);
         setServices(active);
         setStockItems(stockData.items ?? []);
+        setLabServices(labData.items ?? []);
 
         // Pre-seed cart with the standard visit fees if empty
         const initial = standardVisitCart(active);
@@ -469,16 +484,22 @@ export function PosRegister({
     void init();
   }, []);
 
-  // Check for prescriptions whenever appointmentId is entered
+  // Check for prescriptions & doctor-ordered lab requests whenever appointmentId is entered
   useEffect(() => {
     const trimmed = appointmentId.trim();
     if (!trimmed || trimmed.length < 32) {
       setRx(null);
+      setLabRequests([]);
       return;
     }
     void api<Prescription | null>(`/clinic/appointments/${trimmed}/prescription`, { toast: false })
       .then((data) => setRx(data))
       .catch(() => setRx(null));
+    void api<{
+      items: Array<{ id: string; labServiceId: string; serviceCode: string; name: string; sellingPrice: string; notes: string | null }>;
+    }>(`/clinic/lab/appointments/${trimmed}/requests`, { toast: false })
+      .then((data) => setLabRequests(data.items ?? []))
+      .catch(() => setLabRequests([]));
   }, [appointmentId]);
 
   // Selected patient details
@@ -520,8 +541,46 @@ export function PosRegister({
     );
   }, [stockItems, stockSearch]);
 
+  const filteredLabServices = useMemo(() => {
+    const q = labSearch.trim().toLowerCase();
+    if (!q) return labServices;
+    return labServices.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        s.serviceCode.toLowerCase().includes(q),
+    );
+  }, [labServices, labSearch]);
+
   const servicesPager = useClientPagination(filteredServices, 10);
   const stockPager = useClientPagination(filteredStockItems, 10);
+  const labPager = useClientPagination(filteredLabServices, 10);
+
+  const addLabServiceToCart = (labSvc: LabService) => {
+    setError(null);
+    setCart((prev) => {
+      const existing = prev.find((item) => item.itemType === 'LAB' && item.labServiceId === labSvc.id);
+      if (existing) {
+        return prev.map((item) =>
+          item.clientId === existing.clientId
+            ? { ...item, quantity: Math.min(99, item.quantity + 1) }
+            : item,
+        );
+      }
+      return [
+        ...prev,
+        {
+          clientId: crypto.randomUUID(),
+          itemType: 'LAB',
+          labServiceId: labSvc.id,
+          name: labSvc.name,
+          code: labSvc.serviceCode,
+          quantity: 1,
+          unitPrice: labSvc.sellingPrice,
+          discount: '0.00',
+        },
+      ];
+    });
+  };
 
   // Cart operations
   const addToCart = (svc: Service) => {
@@ -547,14 +606,20 @@ export function PosRegister({
 
   const addStockToCart = (stock: StockItem) => {
     setError(null);
-    if (stock.currentStock <= 0) {
-      notify.validation(`${stock.name} is out of stock (Available: 0).`);
+    const sellable = stock.sellableStock ?? stock.currentStock;
+    const expired = stock.expiredStock ?? 0;
+    if (sellable <= 0) {
+      if (expired > 0) {
+        notify.validation(`${stock.name} has no sellable stock (all ${expired} ${stock.measurementType} are expired).`);
+      } else {
+        notify.validation(`${stock.name} is out of stock (Available: 0).`);
+      }
       return;
     }
     const existing = cart.find((item) => item.itemType === 'STOCK' && item.stockItemId === stock.id);
     if (existing) {
-      if (existing.quantity + 1 > stock.currentStock) {
-        notify.validation(`Cannot add more ${stock.name}: only ${stock.currentStock} ${stock.measurementType} available in stock.`);
+      if (existing.quantity + 1 > sellable) {
+        notify.validation(`Cannot add more ${stock.name}: only ${sellable} ${stock.measurementType} sellable in stock.`);
         return;
       }
       if (existing.quantity + 1 > 99) {
@@ -577,7 +642,7 @@ export function PosRegister({
         name: stock.name,
         code: stock.brandName,
         measurementType: stock.measurementType,
-        availableStock: stock.currentStock,
+        availableStock: sellable,
         quantity: 1,
         unitPrice: stock.sellingPrice,
         discount: '0.00',
@@ -668,10 +733,13 @@ export function PosRegister({
       itemType: item.itemType,
       serviceId: item.itemType === 'SERVICE' ? item.serviceId : undefined,
       stockItemId: item.itemType === 'STOCK' ? item.stockItemId : undefined,
+      labServiceId: item.itemType === 'LAB' ? item.labServiceId : undefined,
       description:
         item.itemType === 'STOCK'
           ? `${item.name}${item.measurementType ? ` (${item.measurementType})` : ''}`
-          : undefined,
+          : item.itemType === 'LAB'
+            ? `${item.name} (${item.code})`
+            : undefined,
       quantity: item.quantity,
       unitPrice: item.unitPrice.trim() || '0.00',
       discount: item.discount.trim() || '0.00',
@@ -1057,6 +1125,51 @@ export function PosRegister({
               </div>
             </div>
 
+            {/* Doctor-Ordered Lab Requests Notice Pill if Detected */}
+            {labRequests.length > 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-violet-500/30 bg-violet-500/10 p-2.5 text-xs text-violet-950 dark:text-violet-200">
+                <div className="flex items-center gap-2">
+                  <FlaskConical className="size-4 text-violet-600 dark:text-violet-400" />
+                  <span>
+                    <strong className="font-semibold">{labRequests.length} Doctor Ordered Lab Test{labRequests.length === 1 ? '' : 's'}</strong>:{' '}
+                    {labRequests.map((r) => r.name).join(', ')}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-xs bg-background/80"
+                  onClick={() => {
+                    for (const req of labRequests) {
+                      const found = labServices.find((ls) => ls.id === req.labServiceId);
+                      if (found) {
+                        addLabServiceToCart(found);
+                      } else {
+                        addLabServiceToCart({
+                          id: req.labServiceId,
+                          serviceCode: req.serviceCode,
+                          name: req.name,
+                          sellingPrice: req.sellingPrice,
+                          active: true,
+                          items: [],
+                          additionalCosts: [],
+                          itemsCost: '0.00',
+                          additionalCostTotal: '0.00',
+                          totalServiceCost: '0.00',
+                          estimatedProfit: req.sellingPrice,
+                          createdAt: '',
+                          updatedAt: '',
+                        });
+                      }
+                    }
+                  }}
+                >
+                  Include Lab Tests in Bill
+                </Button>
+              </div>
+            ) : null}
+
             {/* Prescriptions Notice Pill if Detected */}
             {rx && rx.items.length > 0 ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-teal-500/30 bg-teal-500/10 p-2.5 text-xs text-teal-950 dark:text-teal-200">
@@ -1106,8 +1219,8 @@ export function PosRegister({
               </Button>
             </div>
 
-            {/* Mode Switcher: Services vs Stock Items */}
-            <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+            {/* Mode Switcher: Services vs Stock Items vs Lab Services */}
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
               <button
                 type="button"
                 onClick={() => setCatalogMode('SERVICES')}
@@ -1131,6 +1244,18 @@ export function PosRegister({
               >
                 <Package className="size-3.5" />
                 Stock Items
+              </button>
+              <button
+                type="button"
+                onClick={() => setCatalogMode('LAB')}
+                className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  catalogMode === 'LAB'
+                    ? 'bg-background text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <FlaskConical className="size-3.5" />
+                Lab Services
               </button>
             </div>
 
@@ -1170,13 +1295,23 @@ export function PosRegister({
                   />
                 </div>
               </div>
-            ) : (
+            ) : catalogMode === 'STOCK' ? (
               <div className="relative">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={stockSearch}
                   onChange={(e) => setStockSearch(e.target.value)}
                   placeholder="Search stock items by name or brand..."
+                  className="h-8 pl-8 text-xs"
+                />
+              </div>
+            ) : (
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={labSearch}
+                  onChange={(e) => setLabSearch(e.target.value)}
+                  placeholder="Search lab tests by name or code..."
                   className="h-8 pl-8 text-xs"
                 />
               </div>
@@ -1264,7 +1399,7 @@ export function PosRegister({
                   />
                 </div>
               </>
-            ) : (
+            ) : catalogMode === 'STOCK' ? (
               <>
                 {/* Stock Items Catalog table */}
                 <Table containerClassName="max-h-[420px] overflow-y-auto rounded-lg border border-border">
@@ -1288,7 +1423,9 @@ export function PosRegister({
                   ) : (
                     stockPager.pagedItems.map((stock) => {
                       const inCart = cart.find((c) => c.itemType === 'STOCK' && c.stockItemId === stock.id);
-                      const outOfStock = stock.currentStock <= 0;
+                      const sellable = stock.sellableStock ?? stock.currentStock;
+                      const expiredOnly = sellable <= 0 && (stock.expiredStock ?? 0) > 0;
+                      const outOfStock = sellable <= 0;
                       return (
                         <TableRow key={stock.id} className={inCart ? 'bg-primary/5 dark:bg-primary/10' : undefined}>
                           <TableCell className="px-3 py-1.5 whitespace-normal">
@@ -1303,13 +1440,17 @@ export function PosRegister({
                             </div>
                           </TableCell>
                           <TableCell className="px-3 py-1.5 text-right">
-                            {outOfStock ? (
+                            {expiredOnly ? (
+                              <Badge tone="failed" className="text-[10px]">
+                                Expired (0 sellable)
+                              </Badge>
+                            ) : outOfStock ? (
                               <Badge tone="suspended" className="text-[10px]">
                                 Out of stock (0)
                               </Badge>
                             ) : (
                               <span className="font-mono text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                                {stock.currentStock} {stock.measurementType}
+                                {sellable} {stock.measurementType}
                               </span>
                             )}
                           </TableCell>
@@ -1321,6 +1462,7 @@ export function PosRegister({
                               type="button"
                               variant="ghost"
                               size="xs"
+                              disabled={outOfStock}
                               onClick={() => addStockToCart(stock)}
                               aria-label={`Add ${stock.name}`}
                               className={`cursor-pointer ${
@@ -1350,6 +1492,91 @@ export function PosRegister({
                     pageSizeOptions={[5, 10, 20, 30]}
                     onPageChange={stockPager.setOffset}
                     onLimitChange={stockPager.onLimitChange}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                {/* Lab Services Catalog table */}
+                <Table containerClassName="max-h-[420px] overflow-y-auto rounded-lg border border-border">
+                  <TableHeader className="sticky top-0 z-10 bg-muted">
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="h-8 px-3">Lab Test</TableHead>
+                      <TableHead className="hidden h-8 px-3 sm:table-cell">Code</TableHead>
+                      <TableHead className="h-8 px-3 text-right">Price (LKR)</TableHead>
+                      <TableHead className="h-8 w-20 px-3 text-right">
+                        <span className="sr-only">Add to bill</span>
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredLabServices.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={4} className="py-8 text-center text-xs text-muted-foreground">
+                          No active lab services found
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      labPager.pagedItems.map((labSvc) => {
+                        const inCart = cart.find(
+                          (c) => c.itemType === 'LAB' && c.labServiceId === labSvc.id,
+                        );
+                        return (
+                          <TableRow
+                            key={labSvc.id}
+                            className={inCart ? 'bg-primary/5 dark:bg-primary/10' : undefined}
+                          >
+                            <TableCell className="px-3 py-1.5 whitespace-normal">
+                              <div className="flex items-center gap-2">
+                                <FlaskConical className="size-4 shrink-0 text-violet-600 dark:text-violet-400" />
+                                <div className="min-w-0">
+                                  <p className="text-xs font-medium text-foreground">{labSvc.name}</p>
+                                  <p className="text-[10px] text-muted-foreground">
+                                    {labSvc.items.length} consumable{labSvc.items.length === 1 ? '' : 's'}
+                                  </p>
+                                </div>
+                              </div>
+                            </TableCell>
+                            <TableCell className="hidden px-3 py-1.5 font-mono text-xs text-muted-foreground sm:table-cell">
+                              {labSvc.serviceCode}
+                            </TableCell>
+                            <TableCell className="px-3 py-1.5 text-right text-xs font-semibold tabular-nums">
+                              {Number(labSvc.sellingPrice).toLocaleString('en-US', {
+                                minimumFractionDigits: 2,
+                              })}
+                            </TableCell>
+                            <TableCell className="px-3 py-1.5 text-right">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="xs"
+                                onClick={() => addLabServiceToCart(labSvc)}
+                                aria-label={`Add ${labSvc.name}`}
+                                className="cursor-pointer text-primary"
+                              >
+                                {inCart ? (
+                                  `+1 (${inCart.quantity})`
+                                ) : (
+                                  <>
+                                    <Plus className="size-3" /> Add
+                                  </>
+                                )}
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })
+                    )}
+                  </TableBody>
+                </Table>
+                <div className="mt-3">
+                  <TablePagination
+                    total={labPager.total}
+                    limit={labPager.limit}
+                    offset={labPager.offset}
+                    pageSizeOptions={[5, 10, 20, 30]}
+                    onPageChange={labPager.setOffset}
+                    onLimitChange={labPager.onLimitChange}
                   />
                 </div>
               </>
