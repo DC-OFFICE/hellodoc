@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowRight, Check, Loader2, Pencil, Tag, X } from 'lucide-react';
+import { Check, Loader2, Pencil, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
 
@@ -12,38 +12,30 @@ type Settings = {
   displayName: string;
   address: string;
   contact: string;
-  invoicePrefix: string;
-  receiptPrefix: string;
   receiptFooter: string;
-  taxRegistered: boolean;
-  documentMode: string;
-  accountantNote: string;
+  requireReceptionPaymentBeforePos: boolean;
 };
-
-type Service = { id: string; code: string; name: string; price: string; active: boolean };
 
 export function BillingSettingsPage() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [draft, setDraft] = useState<Settings | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [services, setServices] = useState<Service[]>([]);
+  const [togglingPosGate, setTogglingPosGate] = useState(false);
   const [email, setEmail] = useState('');
   const [inviting, setInviting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function reload() {
-    const [nextSettings, nextServices] = await Promise.all([
-      api<Settings>('/clinic/billing/settings'),
-      api<{ items: Service[] }>('/clinic/billing/services'),
-    ]);
+    const nextSettings = await api<Settings>('/clinic/billing/settings');
     setSettings(nextSettings);
     setDraft(nextSettings);
-    setServices(nextServices.items);
   }
 
   useEffect(() => {
-    void reload().catch((err: unknown) => setError(err instanceof ApiError ? err.message : 'Unable to load billing'));
+    void reload().catch((err: unknown) =>
+      setError(err instanceof ApiError ? err.message : 'Unable to load billing'),
+    );
   }, []);
 
   if (!settings || !draft) {
@@ -85,6 +77,33 @@ export function BillingSettingsPage() {
     }
   };
 
+  const handleTogglePosGate = async (checked: boolean) => {
+    setTogglingPosGate(true);
+    setError(null);
+    try {
+      const saved = await api<Settings>('/clinic/billing/settings', {
+        method: 'PATCH',
+        toast: false,
+        json: { requireReceptionPaymentBeforePos: checked },
+      });
+      setSettings(saved);
+      setDraft((prev) =>
+        prev ? { ...prev, requireReceptionPaymentBeforePos: saved.requireReceptionPaymentBeforePos } : saved,
+      );
+      notify.success(
+        checked
+          ? 'Strict mode enabled: reception payment required before POS'
+          : 'Flexible mode enabled: POS allowed without prior reception payment',
+      );
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Unable to update POS payment rule';
+      setError(msg);
+      notify.error(msg);
+    } finally {
+      setTogglingPosGate(false);
+    }
+  };
+
   const handleCancelEdit = () => {
     setDraft(settings);
     setIsEditing(false);
@@ -95,9 +114,12 @@ export function BillingSettingsPage() {
     <div className="grid gap-4 lg:grid-cols-2">
       <Card className="shadow-none">
         <CardHeader className="flex flex-row items-center justify-between gap-2">
-          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">
-            Billing settings
-          </h1>
+          <div>
+            <CardTitle className="text-xl font-bold tracking-tight sm:text-2xl">
+              Billing settings
+            </CardTitle>
+            <CardDescription>Clinic details printed on receipts and invoices.</CardDescription>
+          </div>
           {!isEditing && (
             <Button
               type="button"
@@ -114,7 +136,6 @@ export function BillingSettingsPage() {
           )}
         </CardHeader>
         <CardContent className="space-y-3">
-          <p className="text-sm text-muted-foreground">{settings.accountantNote}</p>
           <div className="space-y-1.5">
             <Label>Display name</Label>
             <Input
@@ -147,10 +168,6 @@ export function BillingSettingsPage() {
               onChange={(e) => setDraft({ ...draft, receiptFooter: e.target.value })}
             />
           </div>
-          <p className="text-sm text-muted-foreground">
-            Document mode: {settings.documentMode}. Currency: LKR. Tax registration:{' '}
-            {settings.taxRegistered ? 'yes' : 'no'}.
-          </p>
           {isEditing && (
             <div className="flex items-center gap-2 pt-1">
               <Button type="button" disabled={saving} onClick={() => void handleSave()}>
@@ -175,42 +192,52 @@ export function BillingSettingsPage() {
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
         </CardContent>
       </Card>
+
       <div className="space-y-4">
         <Card className="shadow-none">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <h2 className="font-semibold flex items-center gap-2">
-              <Tag className="size-4 text-primary" />
-              Services Catalog
-            </h2>
-            <Button variant="outline" size="sm" asChild>
-              <Link to="/billing/services" className="gap-1.5">
-                Manage Services
-                <ArrowRight className="size-3.5" />
-              </Link>
-            </Button>
+          <CardHeader>
+            <CardTitle className="text-base font-semibold">POS &amp; Payment Flow</CardTitle>
+            <CardDescription>
+              Control whether reception fees must be paid before pharmacy/lab POS checkout.
+            </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3">
-            <p className="text-xs text-muted-foreground">
-              A dedicated page is available with KPI cards, multi-item table, edit, and deletion options.
-            </p>
-            {services.slice(0, 5).map((service) => (
-              <div key={service.id} className="flex items-center justify-between text-sm py-1 border-b last:border-b-0">
-                <span className="font-medium">{service.name} <span className="font-mono text-xs text-muted-foreground">({service.code})</span></span>
-                <span className="font-semibold">LKR {Number(service.price).toFixed(2)}</span>
+          <CardContent>
+            <div className="flex items-start justify-between gap-4 rounded-lg border bg-muted/20 p-3">
+              <div className="space-y-0.5">
+                <Label htmlFor="require-reception-payment-pos" className="cursor-pointer text-sm font-medium">
+                  Require reception payment before POS
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  When enabled, clinic and consultant fees must be settled at reception before a
+                  patient&apos;s prescription or lab order can be checked out in POS. When disabled,
+                  either payment can be completed first.
+                </p>
               </div>
-            ))}
-            {services.length > 5 && (
-              <p className="text-xs text-muted-foreground pt-1">
-                + {services.length - 5} more service{services.length - 5 === 1 ? '' : 's'}. View all in Services page.
-              </p>
-            )}
+              <Switch
+                id="require-reception-payment-pos"
+                disabled={togglingPosGate}
+                checked={settings.requireReceptionPaymentBeforePos}
+                onCheckedChange={(checked) => void handleTogglePosGate(checked)}
+              />
+            </div>
           </CardContent>
         </Card>
+
         <Card className="shadow-none">
-          <CardHeader><h2 className="font-semibold">Invite cashier</h2></CardHeader>
+          <CardHeader>
+            <CardTitle className="text-base font-semibold">Invite cashier</CardTitle>
+            <CardDescription>Send a cashier invitation email for clinic billing and POS.</CardDescription>
+          </CardHeader>
           <CardContent className="space-y-3">
-            <Label>Email</Label>
-            <Input value={email} onChange={(e) => setEmail(e.target.value)} />
+            <div className="space-y-1.5">
+              <Label>Email</Label>
+              <Input
+                type="email"
+                placeholder="cashier@clinic.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
             <Button
               type="button"
               variant="outline"

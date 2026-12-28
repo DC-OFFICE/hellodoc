@@ -68,6 +68,7 @@ const EVENT_LABELS: Record<string, string> = {
   RESCHEDULE: 'Reschedule alert',
   APPROACHING_TURN: 'Approaching turn',
   SESSION_DELAY: 'Session delay alert',
+  INVOICE_COMPLETED: 'Invoice completed',
 };
 
 function getStatusBadge(status: string) {
@@ -346,6 +347,7 @@ export function NotificationsPage() {
                 <option value="RESCHEDULE">Reschedule Alert</option>
                 <option value="APPROACHING_TURN">Approaching Turn Alert</option>
                 <option value="SESSION_DELAY">Session Delay Alert</option>
+                <option value="INVOICE_COMPLETED">Invoice Completed</option>
               </select>
             </div>
             <div className="flex justify-end">

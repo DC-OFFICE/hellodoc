@@ -17,6 +17,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -115,12 +116,7 @@ export class UpdateSupplierDto {
   active?: boolean;
 }
 
-export class RecordSupplierPaymentDto {
-  @IsOptional()
-  @Transform(emptyToUndefined)
-  @IsUUID()
-  grnId?: string;
-
+export class SupplierPaymentLineDto {
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
   @IsPositive({ message: 'Payment amount must be greater than 0' })
@@ -136,11 +132,83 @@ export class RecordSupplierPaymentDto {
   @IsString()
   @MaxLength(100)
   referenceNo?: string;
+}
+
+export class RecordSupplierPaymentDto {
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsUUID()
+  grnId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  grnIds?: string[];
+
+  @ValidateIf((o: RecordSupplierPaymentDto) => !o.lines || o.lines.length === 0)
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive({ message: 'Payment amount must be greater than 0' })
+  amount?: number;
+
+  @ValidateIf((o: RecordSupplierPaymentDto) => !o.lines || o.lines.length === 0)
+  @IsString()
+  @IsNotEmpty({ message: 'Payment method is required' })
+  @MaxLength(50)
+  paymentMethod?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  @MaxLength(100)
+  referenceNo?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => SupplierPaymentLineDto)
+  lines?: SupplierPaymentLineDto[];
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
 
   @IsOptional()
   @Transform(emptyToUndefined)
   @IsISO8601()
   paidAt?: string;
+}
+
+export class SupplierCashbookQueryDto {
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  @MaxLength(120)
+  search?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsUUID('4')
+  supplierId?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  @MaxLength(50)
+  paymentMethod?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsISO8601()
+  from?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsISO8601()
+  to?: string;
 }
 
 export class CreateBrandDto {

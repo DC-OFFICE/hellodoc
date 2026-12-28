@@ -670,53 +670,40 @@ export function PosRegister({
 
     setProcessing(true);
     try {
-      // Step 1: Create Invoice
-      const created = await api<{ id: string }>('/clinic/invoices', {
+      const checkedOut = await api<{
+        id: string;
+        invoiceNumber: string;
+        invoiceTotal: string;
+        paymentId?: string;
+        receiptNumber?: string;
+        payments: Array<{ id: string; receipt_number: string; amount: string; method: string }>;
+      }>('/clinic/invoices/checkout', {
         method: 'POST',
         json: {
           patientId,
           appointmentId: appointmentId.trim() || undefined,
-          invoiceType: appointmentId.trim() ? 'RECEPTION' : 'WALK_IN',
+          invoiceType: 'RECEPTION',
           items: buildInvoiceItemsPayload(),
-        },
-      });
-
-      // Step 2: Issue Invoice (locks and gives sequential INV-...)
-      const issued = await api<{
-        id: string;
-        invoiceNumber: string;
-        invoiceTotal: string;
-      }>(`/clinic/invoices/${created.id}/issue`, {
-        method: 'POST',
-        json: {},
-      });
-
-      // Step 3: Record Payment & Settle
-      const paid = await api<{
-        id: string;
-        invoiceNumber: string;
-        payments: Array<{ id: string; receipt_number: string; amount: string; method: string }>;
-      }>(`/clinic/invoices/${created.id}/payments`, {
-        method: 'POST',
-        json: {
-          amount: grandTotal.toFixed(2),
           method: paymentMethod,
           idempotencyKey: crypto.randomUUID(),
         },
       });
 
-      const receipt = paid.payments?.[0];
+      const receipt = checkedOut.payments?.[0];
+      const settledTotal = Number.parseFloat(checkedOut.invoiceTotal) || grandTotal;
+      const settledChange =
+        paymentMethod === 'CASH' && tenderedNumber > settledTotal ? tenderedNumber - settledTotal : 0;
 
       setCompletedSale({
-        invoiceId: issued.id,
-        invoiceNumber: issued.invoiceNumber,
-        receiptId: receipt?.id,
-        receiptNumber: receipt?.receipt_number,
+        invoiceId: checkedOut.id,
+        invoiceNumber: checkedOut.invoiceNumber,
+        receiptId: checkedOut.paymentId ?? receipt?.id,
+        receiptNumber: checkedOut.receiptNumber ?? receipt?.receipt_number,
         patientName: selectedPatient?.fullName ?? 'Patient',
-        grandTotal: grandTotal.toFixed(2),
-        paidAmount: grandTotal.toFixed(2),
+        grandTotal: settledTotal.toFixed(2),
+        paidAmount: settledTotal.toFixed(2),
         tenderedAmount: tenderedNumber.toFixed(2),
-        changeAmount: changeDue.toFixed(2),
+        changeAmount: settledChange.toFixed(2),
         method: paymentMethod,
       });
 
@@ -757,7 +744,7 @@ export function PosRegister({
         json: {
           patientId,
           appointmentId: appointmentId.trim() || undefined,
-          invoiceType: appointmentId.trim() ? 'RECEPTION' : 'WALK_IN',
+          invoiceType: 'RECEPTION',
           items: buildInvoiceItemsPayload(),
         },
       });

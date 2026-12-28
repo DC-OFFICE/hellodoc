@@ -136,6 +136,10 @@ export class BillingSettingsDto {
   @IsOptional()
   @IsIn(['ORDINARY_RECEIPT', 'VAT_TAX_INVOICE'])
   documentMode?: 'ORDINARY_RECEIPT' | 'VAT_TAX_INVOICE';
+
+  @IsOptional()
+  @IsBoolean()
+  requireReceptionPaymentBeforePos?: boolean;
 }
 
 export class CreateServiceDto {
@@ -279,6 +283,21 @@ export class SaveInvoiceDraftDto extends CreateInvoiceDto {
   @IsInt()
   @Min(1)
   version!: number;
+}
+
+export class CheckoutInvoiceDto extends CreateInvoiceDto {
+  @IsIn(METHODS)
+  method!: (typeof METHODS)[number];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  externalReference?: string;
+
+  @IsString()
+  @MinLength(8)
+  @MaxLength(80)
+  idempotencyKey!: string;
 }
 
 export class VoidInvoiceDto {

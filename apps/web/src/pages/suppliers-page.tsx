@@ -30,7 +30,7 @@ import type { Supplier } from '@/features/inventory/types';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
 
-export function SuppliersPage() {
+export function SuppliersPage({ embedded = false }: { embedded?: boolean }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
@@ -80,18 +80,20 @@ export function SuppliersPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Suppliers</h1>
-          <p className="text-sm text-muted-foreground">
-            Manage medicine &amp; stock suppliers, view purchase history, and track payments.
-          </p>
+      {!embedded && (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">Suppliers</h1>
+            <p className="text-sm text-muted-foreground">
+              Manage medicine &amp; stock suppliers, view purchase history, and track payments.
+            </p>
+          </div>
+          <Button onClick={() => setAddOpen(true)}>
+            <Plus className="mr-2 h-4 w-4" />
+            Add Supplier
+          </Button>
         </div>
-        <Button onClick={() => setAddOpen(true)}>
-          <Plus className="mr-2 h-4 w-4" />
-          Add Supplier
-        </Button>
-      </div>
+      )}
 
       {error && (
         <Alert variant="destructive">
@@ -144,6 +146,12 @@ export function SuppliersPage() {
               <RotateCcw className="h-3.5 w-3.5" />
               Reset
             </Button>
+            {embedded && (
+              <Button size="sm" onClick={() => setAddOpen(true)} className="h-9">
+                <Plus className="mr-1.5 h-4 w-4" />
+                Add Supplier
+              </Button>
+            )}
           </div>
         </CardHeader>
 
