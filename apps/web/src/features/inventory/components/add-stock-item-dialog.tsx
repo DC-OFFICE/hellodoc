@@ -149,7 +149,6 @@ export function AddStockItemDialog({
   const brandId = watch('brandId');
   const category = watch('category');
   const measurementType = watch('measurementType');
-  const packUnit = watch('packUnit');
 
   const categoryMeasurementTypes: readonly string[] =
     category === 'LAB_CONSUMABLE'

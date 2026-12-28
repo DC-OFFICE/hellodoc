@@ -4,7 +4,7 @@ coverage/
 *.log
 .env
 .env.*
-.env.*.local
+apps/api/.env
 !.env.example
 !.env*.example
 apps/**/src/generated/prisma/
@@ -17,7 +17,4 @@ apps/web/blob-report/
 apps/web/e2e/.auth/
 .playwright-browsers/
 .pg-restore-cluster/
-config.bat
-
-# Environment secrets & malware drop folders
 .tmp/
