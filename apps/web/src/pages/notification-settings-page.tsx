@@ -20,6 +20,7 @@ type Settings = {
   rescheduleEnabled: boolean;
   approachingTurnEnabled: boolean;
   delayAlertEnabled: boolean;
+  invoiceCompletedEnabled: boolean;
   approachingThreshold: number;
   approvedSenderId: string | null;
   language: string;
@@ -96,6 +97,7 @@ export function NotificationSettingsPage() {
     settings.rescheduleEnabled !== savedSettings.rescheduleEnabled ||
     settings.approachingTurnEnabled !== savedSettings.approachingTurnEnabled ||
     settings.delayAlertEnabled !== savedSettings.delayAlertEnabled ||
+    settings.invoiceCompletedEnabled !== savedSettings.invoiceCompletedEnabled ||
     settings.approachingThreshold !== savedSettings.approachingThreshold;
 
   const activeEventsCount = [
@@ -104,6 +106,7 @@ export function NotificationSettingsPage() {
     settings.rescheduleEnabled,
     settings.approachingTurnEnabled,
     settings.delayAlertEnabled,
+    settings.invoiceCompletedEnabled,
   ].filter(Boolean).length;
 
   const setField = <K extends keyof Settings>(key: K, value: Settings[K]) => {
@@ -123,6 +126,7 @@ export function NotificationSettingsPage() {
           rescheduleEnabled: settings.rescheduleEnabled,
           approachingTurnEnabled: settings.approachingTurnEnabled,
           delayAlertEnabled: settings.delayAlertEnabled,
+          invoiceCompletedEnabled: settings.invoiceCompletedEnabled,
           approachingThreshold: settings.approachingThreshold,
         },
       });
@@ -226,6 +230,13 @@ export function NotificationSettingsPage() {
               description="Notify waiting patients if the doctor's session is delayed."
               checked={settings.delayAlertEnabled}
               onCheckedChange={(checked) => setField('delayAlertEnabled', checked)}
+            />
+            <SettingSwitchRow
+              id="invoice-completed"
+              title="Invoice completed"
+              description="Send an SMS when a patient invoice is paid in full (skipped for walk-in customers)."
+              checked={settings.invoiceCompletedEnabled}
+              onCheckedChange={(checked) => setField('invoiceCompletedEnabled', checked)}
             />
           </CardContent>
 
@@ -335,7 +346,7 @@ export function NotificationSettingsPage() {
               </div>
               <div className="flex items-center justify-between border-b border-border/60 py-1.5">
                 <span className="text-muted-foreground">Active event triggers</span>
-                <span className="font-medium text-foreground">{activeEventsCount} of 5</span>
+                <span className="font-medium text-foreground">{activeEventsCount} of 6</span>
               </div>
               <div className="flex items-center justify-between py-1.5">
                 <span className="text-muted-foreground">Queue alert threshold</span>

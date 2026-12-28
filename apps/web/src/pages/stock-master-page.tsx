@@ -390,9 +390,9 @@ export function StockMasterPage() {
           variant={expiryData.summary.expiredCount > 0 ? 'destructive' : 'default'}
           className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <CalendarClock className="h-4 w-4 shrink-0" />
-            <AlertDescription>
+            <AlertDescription className="block">
               {expiryData.summary.expiredCount > 0 && (
                 <span className="font-semibold">
                   {expiryData.summary.expiredCount} expired batch(es)
@@ -411,6 +411,7 @@ export function StockMasterPage() {
             type="button"
             size="sm"
             variant="outline"
+            className="shrink-0 self-start sm:self-auto"
             onClick={() => setActiveTab('expiry')}
           >
             View Expiry Alerts

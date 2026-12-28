@@ -89,7 +89,7 @@ const cashierNav = [
 ] as const;
 
 const clinicInventoryNav = [
-  { title: 'Suppliers', to: '/suppliers', icon: Building2 },
+  { title: 'Supplier Management', to: '/suppliers', icon: Building2 },
   { title: 'Stock Master', to: '/inventory/stock-master', icon: Boxes },
   { title: 'GRN', to: '/inventory/grns', icon: ClipboardList },
   { title: 'Stock Ledger', to: '/inventory/stock-ledger', icon: BookOpenCheck },
@@ -293,9 +293,17 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
                     <CollapsibleContent>
                       <SidebarMenuSub>
                         {inventoryNavItems.map((item) => {
-                          const active =
+                          const matchesItem =
                             location.pathname === item.to ||
                             location.pathname.startsWith(`${item.to}/`);
+                          const hasMoreSpecificMatch = inventoryNavItems.some(
+                            (other) =>
+                              other.to !== item.to &&
+                              other.to.startsWith(`${item.to}/`) &&
+                              (location.pathname === other.to ||
+                                location.pathname.startsWith(`${other.to}/`)),
+                          );
+                          const active = matchesItem && !hasMoreSpecificMatch;
                           return (
                             <SidebarMenuSubItem key={item.title}>
                               <SidebarMenuSubButton asChild isActive={active}>

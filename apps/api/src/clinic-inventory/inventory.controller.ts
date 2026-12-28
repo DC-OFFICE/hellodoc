@@ -22,6 +22,7 @@ import {
   ListInventoryQueryDto,
   ListStockLedgerQueryDto,
   RecordSupplierPaymentDto,
+  SupplierCashbookQueryDto,
   UpdateStockItemDto,
   UpdateSupplierDto,
   WriteOffBatchDto,
@@ -107,6 +108,28 @@ export class InventoryController {
   ) {
     const ctx = await this.clinicContext.resolveFinance(session);
     return this.inventory.recordSupplierPayment(ctx, id, dto);
+  }
+
+  @Roles('clinic_manager', 'clinic_cashier')
+  @Get('supplier-cashbook/outstanding')
+  @Header('Cache-Control', 'no-store')
+  async getSupplierCashbookOutstanding(
+    @CurrentSession() session: AuthenticatedSession,
+    @Query() query: SupplierCashbookQueryDto,
+  ) {
+    const ctx = await this.clinicContext.resolveFinance(session);
+    return this.inventory.getSupplierCashbookOutstanding(ctx, query);
+  }
+
+  @Roles('clinic_manager', 'clinic_cashier')
+  @Get('supplier-cashbook/payments')
+  @Header('Cache-Control', 'no-store')
+  async listSupplierCashbookPayments(
+    @CurrentSession() session: AuthenticatedSession,
+    @Query() query: SupplierCashbookQueryDto,
+  ) {
+    const ctx = await this.clinicContext.resolveFinance(session);
+    return this.inventory.listSupplierCashbookPayments(ctx, query);
   }
 
   @Roles('clinic_manager', 'clinic_cashier')

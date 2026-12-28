@@ -1,10 +1,11 @@
 import { Module } from '@nestjs/common';
+import { ClinicNotificationsModule } from '../clinic-notifications/clinic-notifications.module.js';
 import { TenantProvisioningModule } from '../tenant-provisioning/tenant-provisioning.module.js';
 import { BillingController } from './billing.controller.js';
 import { BillingService } from './billing.service.js';
 
 @Module({
-  imports: [TenantProvisioningModule],
+  imports: [TenantProvisioningModule, ClinicNotificationsModule],
   controllers: [BillingController],
   providers: [BillingService],
 })

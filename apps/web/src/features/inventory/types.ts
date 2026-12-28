@@ -285,3 +285,58 @@ export type StockLedgerEntry = {
   referenceId: string;
   referenceNumber: string;
 };
+
+export type SupplierOutstandingRow = {
+  supplierId: string;
+  supplierName: string;
+  mobileNumber: string;
+  totalBilled: string;
+  totalPaid: string;
+  outstanding: string;
+  availableCredit: string;
+  unpaidGrnsCount: number;
+};
+
+export type UnpaidGrnItem = {
+  id: string;
+  grnNumber: string;
+  supplierId: string;
+  supplierName: string;
+  totalAmount: string;
+  paidAmount: string;
+  outstandingAmount: string;
+  status: 'UNPAID' | 'PARTIAL';
+  notes: string | null;
+  createdAt: string;
+};
+
+export type SupplierCashbookOutstandingResponse = {
+  summary: {
+    totalOutstanding: string;
+    suppliersWithOutstanding: number;
+    unpaidOrdersCount: number;
+    availableCreditPool: string;
+  };
+  bySupplier: SupplierOutstandingRow[];
+  unpaidGrns: UnpaidGrnItem[];
+};
+
+export type SupplierCashbookPaymentItem = {
+  id: string;
+  supplierId: string;
+  supplierName: string;
+  grnId: string | null;
+  grnNumber: string | null;
+  amount: string;
+  paymentMethod: string;
+  referenceNo: string | null;
+  notes: string | null;
+  paymentBatchId: string | null;
+  paidAt: string;
+  createdBy: string;
+};
+
+export type SupplierCashbookPaymentsResponse = {
+  items: SupplierCashbookPaymentItem[];
+  totalPaid: string;
+};

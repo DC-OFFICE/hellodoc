@@ -1,12 +1,14 @@
 export type TemplateVars = {
-  queueDisplay: string;
-  sessionDate: string;
+  queueDisplay?: string;
+  sessionDate?: string;
   trackingUrl?: string;
   peopleAhead?: string;
   delayHint?: string;
   clinicName?: string;
   clinicContact?: string;
   cancellationReason?: string;
+  invoiceNumber?: string;
+  invoiceTotal?: string;
 };
 
 /**
@@ -29,13 +31,15 @@ export function formatSmsReason(reason: string): string {
 
 export function renderTemplate(body: string, vars: TemplateVars): string {
   return body
-    .replaceAll('{{queueDisplay}}', vars.queueDisplay)
-    .replaceAll('{{sessionDate}}', vars.sessionDate)
+    .replaceAll('{{queueDisplay}}', vars.queueDisplay ?? '')
+    .replaceAll('{{sessionDate}}', vars.sessionDate ?? '')
     .replaceAll('{{trackingUrl}}', vars.trackingUrl ?? '')
     .replaceAll('{{peopleAhead}}', vars.peopleAhead ?? '')
     .replaceAll('{{delayHint}}', vars.delayHint ?? '')
     .replaceAll('{{clinicName}}', vars.clinicName ?? 'Clinic')
     .replaceAll('{{clinicContact}}', () => vars.clinicContact ?? 'the clinic')
+    .replaceAll('{{invoiceNumber}}', () => vars.invoiceNumber ?? '')
+    .replaceAll('{{invoiceTotal}}', () => vars.invoiceTotal ?? '')
     // Staff-entered text goes in last so placeholders inside it are never expanded.
     .replaceAll('{{cancellationReason}}', () => vars.cancellationReason ?? '')
     .replace(/\s{2,}/g, ' ')

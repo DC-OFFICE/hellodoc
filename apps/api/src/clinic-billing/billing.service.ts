@@ -9,6 +9,8 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { AuditService } from '../audit/audit.service.js';
 import type { ClinicContext } from '../clinic-context/clinic-context.service.js';
+import { NotificationsService } from '../clinic-notifications/notifications.service.js';
+import { SmsDispatcherService } from '../clinic-notifications/sms-dispatcher.service.js';
 import {
   type ActiveMembership,
   EMAIL_ALREADY_REGISTERED_MESSAGE,
@@ -33,6 +35,7 @@ import { buildCategoryReport, type ReportCategory } from './category-reports.js'
 import type {
   AcceptStaffInviteDto,
   BillingSettingsDto,
+  CheckoutInvoiceDto,
   CreateInvoiceDto,
   CreateServiceDto,
   CreditNoteDto,
@@ -116,6 +119,8 @@ export class BillingService {
     private readonly audit: AuditService,
     private readonly passwords: PasswordService,
     private readonly mail: MailService,
+    private readonly notifications: NotificationsService,
+    private readonly smsDispatcher: SmsDispatcherService,
   ) {}
 
   private generateTemporaryPassword(): string {
@@ -366,6 +371,7 @@ export class BillingService {
            tax_registration_no = $12,
            vat_rate = $13,
            document_mode = $14,
+           require_reception_payment_before_pos = COALESCE($16, require_reception_payment_before_pos),
            updated_at = NOW(),
            updated_by = $15
          WHERE id = TRUE
@@ -386,6 +392,7 @@ export class BillingService {
           nextTax ? (dto.vatRate ?? (row.vat_rate != null ? String(row.vat_rate) : null)) : null,
           nextMode === 'VAT_TAX_INVOICE' && nextTax ? 'VAT_TAX_INVOICE' : 'ORDINARY_RECEIPT',
           ctx.userId,
+          dto.requireReceptionPaymentBeforePos ?? null,
         ],
       );
       await this.auditBilling(client, ctx, 'billing.settings_updated', 'settings', null, {});
@@ -615,6 +622,18 @@ export class BillingService {
         const id = randomUUID();
         const invoiceType = dto.invoiceType ?? (dto.appointmentId ? 'RECEPTION' : 'WALK_IN');
         await this.assertInvoiceCustomer(client, ctx, invoiceType, dto.patientId, dto.appointmentId, dto.items);
+        if (invoiceType === 'PRESCRIPTION' && dto.appointmentId) {
+          const billingSettings = await this.readSettings(client, ctx);
+          if (billingSettings.require_reception_payment_before_pos) {
+            const settled = await this.isReceptionPaymentSettled(client, ctx, dto.appointmentId);
+            if (!settled) {
+              fail(
+                'RECEPTION_PAYMENT_REQUIRED',
+                'Reception payment (clinic & consultant fees) must be settled before POS checkout.',
+              );
+            }
+          }
+        }
         const customerName = dto.patientId ? null : dto.customerName?.trim() || null;
         await client.query(
           `INSERT INTO ${ctx.quotedSchema}.invoices (id, appointment_id, patient_id, customer_name, invoice_type, created_by)
@@ -742,6 +761,7 @@ export class BillingService {
    */
   async listPendingPrescriptions(ctx: ClinicContext, patientId?: string) {
     return this.sql.withClient(async (client) => {
+      const billingSettings = await this.readSettings(client, ctx);
       const params: unknown[] = [];
       let patientFilter = '';
       if (patientId) {
@@ -764,6 +784,7 @@ export class BillingService {
         prescription_id: string | null;
         clinical_instructions: string | null;
         signed_at: Date | null;
+        reception_paid: boolean;
         medicines: Array<{
           id: string;
           medicineName: string;
@@ -807,6 +828,21 @@ export class BillingService {
                 p.id AS prescription_id,
                 p.clinical_instructions,
                 p.signed_at,
+                EXISTS (
+                  SELECT 1
+                  FROM ${ctx.quotedSchema}.invoices rinv
+                  WHERE rinv.appointment_id = a.id
+                    AND rinv.invoice_type = 'RECEPTION'
+                    AND rinv.status = 'ISSUED'
+                    AND (
+                      rinv.invoice_total
+                      - COALESCE((SELECT SUM(c.amount) FROM ${ctx.quotedSchema}.invoice_credit_notes c WHERE c.invoice_id = rinv.id), 0)
+                      - COALESCE((SELECT SUM(pm.amount) FROM ${ctx.quotedSchema}.payments pm WHERE pm.invoice_id = rinv.id), 0)
+                      + COALESCE((SELECT SUM(r.amount) FROM ${ctx.quotedSchema}.payment_refunds r
+                                  JOIN ${ctx.quotedSchema}.payments pm ON pm.id = r.payment_id
+                                  WHERE pm.invoice_id = rinv.id), 0)
+                    ) <= 0
+                ) AS reception_paid,
                 CASE
                   WHEN p.id IS NOT NULL THEN (
                     SELECT json_agg(
@@ -897,13 +933,17 @@ export class BillingService {
             stockMedicineCount,
             outsideMedicineCount,
             labCount: labRequests.length,
+            receptionPaymentPending: !r.reception_paid,
           };
         })
         .filter((item) => item.stockMedicineCount > 0 || item.labCount > 0)
         .sort((x, y) => y.signedAt.localeCompare(x.signedAt))
         .slice(0, 100);
 
-      return { items };
+      return {
+        items,
+        requireReceptionPaymentBeforePos: billingSettings.require_reception_payment_before_pos,
+      };
     });
   }
 
@@ -945,10 +985,131 @@ export class BillingService {
     });
   }
 
+  async checkout(ctx: ClinicContext, dto: CheckoutInvoiceDto) {
+    return this.sql.withClient(async (client) => {
+      await client.query('BEGIN');
+      try {
+        const existingPay = await client.query<{
+          id: string;
+          receipt_number: string;
+          invoice_id: string;
+        }>(
+          `SELECT id, receipt_number, invoice_id
+           FROM ${ctx.quotedSchema}.payments
+           WHERE idempotency_key = $1
+           LIMIT 1`,
+          [dto.idempotencyKey],
+        );
+        if (existingPay.rows[0]) {
+          await client.query('COMMIT');
+          const inv = await this.loadInvoice(client, ctx, existingPay.rows[0].invoice_id);
+          return {
+            ...inv,
+            paymentId: existingPay.rows[0].id,
+            receiptNumber: existingPay.rows[0].receipt_number,
+          };
+        }
+
+        const settings = await this.readSettings(client, ctx);
+        if (!settings.allowed_methods.includes(dto.method)) {
+          fail('PAYMENT_METHOD_NOT_ALLOWED', 'Payment method is not enabled for this clinic');
+        }
+
+        const id = randomUUID();
+        const invoiceType = dto.invoiceType ?? (dto.appointmentId ? 'RECEPTION' : 'WALK_IN');
+        await this.assertInvoiceCustomer(client, ctx, invoiceType, dto.patientId, dto.appointmentId, dto.items);
+        if (invoiceType === 'PRESCRIPTION' && dto.appointmentId) {
+          if (settings.require_reception_payment_before_pos) {
+            const settled = await this.isReceptionPaymentSettled(client, ctx, dto.appointmentId);
+            if (!settled) {
+              fail(
+                'RECEPTION_PAYMENT_REQUIRED',
+                'Reception payment (clinic & consultant fees) must be settled before POS checkout.',
+              );
+            }
+          }
+        }
+        const customerName = dto.patientId ? null : dto.customerName?.trim() || null;
+        await client.query(
+          `INSERT INTO ${ctx.quotedSchema}.invoices (id, appointment_id, patient_id, customer_name, invoice_type, created_by)
+           VALUES ($1,$2,$3,$4,$5,$6)`,
+          [id, dto.appointmentId ?? null, dto.patientId ?? null, customerName, invoiceType, ctx.userId],
+        );
+        await this.replaceItems(client, ctx, id, dto.items, 1);
+        await this.auditBilling(client, ctx, 'billing.invoice_created', 'invoice', id, {});
+
+        await this.issueInTx(client, ctx, id);
+
+        const money = await this.moneyFor(client, ctx, id);
+        const amount = money.invoice_total;
+        if (compareMoney(amount, '0.00') <= 0) {
+          fail('INVALID_AMOUNT', 'Invoice total must be greater than zero');
+        }
+
+        const sequences = await client.query(
+          `UPDATE ${ctx.quotedSchema}.billing_sequences
+           SET receipt_seq = receipt_seq + 1, payment_seq = payment_seq + 1
+           WHERE id = TRUE
+           RETURNING receipt_seq, payment_seq`,
+        );
+        const paymentId = randomUUID();
+        const receiptNumber = `${settings.receipt_prefix}-${String(sequences.rows[0].receipt_seq).padStart(6, '0')}`;
+        const paymentReference = `${settings.payment_prefix}-${String(sequences.rows[0].payment_seq).padStart(6, '0')}`;
+        await client.query(
+          `INSERT INTO ${ctx.quotedSchema}.payments
+            (id, payment_reference, receipt_number, invoice_id, amount, method, external_reference, idempotency_key, recorded_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          [
+            paymentId,
+            paymentReference,
+            receiptNumber,
+            id,
+            amount,
+            dto.method,
+            dto.externalReference?.trim() || null,
+            dto.idempotencyKey,
+            ctx.userId,
+          ],
+        );
+        await this.auditBilling(client, ctx, 'billing.payment_recorded', 'payment', paymentId, {
+          invoiceId: id,
+          amount,
+          method: dto.method,
+          receiptNumber,
+        });
+        const postMoney = await this.moneyFor(client, ctx, id);
+        const postSettlement = settlement(postMoney);
+        const smsResult =
+          postSettlement.settlement === 'PAID' || postSettlement.settlement === 'EXCESS_RECEIVED'
+            ? await this.notifications.enqueueForInvoiceCompleted(client, ctx, id)
+            : 'SKIPPED';
+
+        await client.query('COMMIT');
+        if (smsResult === 'ENQUEUED') this.smsDispatcher.kick();
+        const invoice = await this.loadInvoice(client, ctx, id);
+        return { ...invoice, paymentId, receiptNumber };
+      } catch (error) {
+        await client.query('ROLLBACK');
+        this.rethrowPg(error);
+      }
+    });
+  }
+
   async issue(ctx: ClinicContext, id: string) {
     return this.sql.withClient(async (client) => {
       await client.query('BEGIN');
       try {
+        await this.issueInTx(client, ctx, id);
+        await client.query('COMMIT');
+        return this.loadInvoice(client, ctx, id);
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      }
+    });
+  }
+
+  private async issueInTx(client: PoolClient, ctx: ClinicContext, id: string) {
         const locked = await client.query(
           `SELECT status, patient_id, invoice_total::text FROM ${ctx.quotedSchema}.invoices WHERE id = $1 FOR UPDATE`,
           [id],
@@ -1102,13 +1263,6 @@ export class BillingService {
           [id, number, ctx.userId, JSON.stringify(settings)],
         );
         await this.auditBilling(client, ctx, 'billing.invoice_issued', 'invoice', id, { invoiceNumber: number });
-        await client.query('COMMIT');
-        return this.loadInvoice(client, ctx, id);
-      } catch (error) {
-        await client.query('ROLLBACK');
-        throw error;
-      }
-    });
   }
 
   async voidInvoice(ctx: ClinicContext, id: string, dto: VoidInvoiceDto) {
@@ -1215,7 +1369,14 @@ export class BillingService {
           method: dto.method,
           receiptNumber,
         });
+        const postMoney = await this.moneyFor(client, ctx, invoiceId);
+        const postSettlement = settlement(postMoney);
+        const smsResult =
+          postSettlement.settlement === 'PAID' || postSettlement.settlement === 'EXCESS_RECEIVED'
+            ? await this.notifications.enqueueForInvoiceCompleted(client, ctx, invoiceId)
+            : 'SKIPPED';
         await client.query('COMMIT');
+        if (smsResult === 'ENQUEUED') this.smsDispatcher.kick();
         const invoice = await this.loadInvoice(client, ctx, invoiceId);
         return { ...invoice, paymentId, receiptNumber };
       } catch (error) {
@@ -1366,7 +1527,14 @@ export class BillingService {
           amount,
           number,
         });
+        const postMoney = await this.moneyFor(client, ctx, invoiceId);
+        const postSettlement = settlement(postMoney);
+        const smsResult =
+          postSettlement.settlement === 'PAID' || postSettlement.settlement === 'EXCESS_RECEIVED'
+            ? await this.notifications.enqueueForInvoiceCompleted(client, ctx, invoiceId)
+            : 'SKIPPED';
         await client.query('COMMIT');
+        if (smsResult === 'ENQUEUED') this.smsDispatcher.kick();
         return this.loadInvoice(client, ctx, invoiceId);
       } catch (error) {
         await client.query('ROLLBACK');
@@ -2195,7 +2363,7 @@ export class BillingService {
     const row = invoice.rows[0] as Record<string, string> | undefined;
     if (!row) fail('INVOICE_NOT_FOUND', 'Invoice not found', 'missing');
     const items = await client.query(
-      `SELECT item_type, service_id, stock_item_id, description, quantity, unit_price::text, discount::text, tax_amount::text, line_total::text, tax_classification
+      `SELECT item_type, service_id, stock_item_id, lab_service_id, description, quantity, unit_price::text, discount::text, tax_amount::text, line_total::text, tax_classification
        FROM ${ctx.quotedSchema}.invoice_items WHERE invoice_id = $1 ORDER BY position`,
       [id],
     );
@@ -2586,7 +2754,32 @@ export class BillingService {
       tax_registration_no: (settings.tax_registration_no as string | null) ?? null,
       vat_rate: settings.vat_rate == null ? null : String(settings.vat_rate),
       document_mode: String(settings.document_mode ?? 'ORDINARY_RECEIPT'),
+      require_reception_payment_before_pos: Boolean(settings.require_reception_payment_before_pos),
     };
+  }
+
+  private async isReceptionPaymentSettled(
+    client: PoolClient,
+    ctx: ClinicContext,
+    appointmentId: string,
+  ): Promise<boolean> {
+    const rows = await client.query<MoneyRow>(
+      `SELECT i.status, i.invoice_total::text,
+              COALESCE((SELECT SUM(amount) FROM ${ctx.quotedSchema}.payments WHERE invoice_id = i.id), 0)::text AS paid,
+              COALESCE((SELECT SUM(r.amount) FROM ${ctx.quotedSchema}.payment_refunds r
+                        JOIN ${ctx.quotedSchema}.payments p ON p.id = r.payment_id
+                        WHERE p.invoice_id = i.id), 0)::text AS refunded,
+              COALESCE((SELECT SUM(amount) FROM ${ctx.quotedSchema}.invoice_credit_notes c WHERE c.invoice_id = i.id), 0)::text AS credits
+       FROM ${ctx.quotedSchema}.invoices i
+       WHERE i.appointment_id = $1
+         AND i.invoice_type = 'RECEPTION'
+         AND i.status = 'ISSUED'`,
+      [appointmentId],
+    );
+    return rows.rows.some((row) => {
+      const s = settlement(row).settlement;
+      return s === 'PAID' || s === 'EXCESS_RECEIVED';
+    });
   }
 
   private mapSettings(row: Record<string, unknown>) {
@@ -2606,6 +2799,7 @@ export class BillingService {
       taxRegistrationNo: row.tax_registration_no,
       vatRate: row.vat_rate == null ? null : String(row.vat_rate),
       documentMode: row.document_mode,
+      requireReceptionPaymentBeforePos: Boolean(row.require_reception_payment_before_pos),
       taxReviewRequired: true,
       accountantNote:
         'Do not enable VAT tax invoices unless a qualified accountant confirms this clinic is VAT-registered and the supply is taxable. Ordinary receipts stay unlabeled as tax invoices.',

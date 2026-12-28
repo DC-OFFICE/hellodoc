@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertCircle,
   Banknote,
@@ -123,11 +124,13 @@ type PendingPrescription = {
   stockMedicineCount: number;
   outsideMedicineCount: number;
   labCount: number;
+  receptionPaymentPending?: boolean;
 };
 
 type BillingSettings = {
   allowedMethods?: string[];
   cashierMayDiscount?: boolean;
+  requireReceptionPaymentBeforePos?: boolean;
 };
 
 type CartUnitOption = {
@@ -191,9 +194,9 @@ function getActiveUnit(item: PosCartItem): CartUnitOption {
 function getEffectiveBasePrice(item: PosCartItem): number {
   const unit = getActiveUnit(item);
   if (unit.packSellingPrice !== null && unit.packSellingPrice !== undefined && unit.conversionFactor > 0) {
-    return unit.packSellingPrice / unit.conversionFactor;
+    return Math.round((unit.packSellingPrice / unit.conversionFactor) * 100) / 100;
   }
-  return item.baseUnitPrice;
+  return Math.round(item.baseUnitPrice * 100) / 100;
 }
 
 type CompletedSale = {
@@ -361,13 +364,22 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
       setError(null);
 
       const nextCart: PosCartItem[] = [];
+      const stockWarnings: string[] = [];
 
       for (const med of pending.medicines) {
         if (!med.stockItemId) continue;
         const stock = stockById.get(med.stockItemId);
         if (!stock) continue;
         const sellable = stock.sellableStock ?? stock.currentStock;
-        const qty = parsePositiveInt(med.quantity, 1);
+        const prescribedQty = parsePositiveInt(med.quantity, 1);
+        if (sellable <= 0) {
+          stockWarnings.push(`${stock.name} (out of stock)`);
+          continue;
+        }
+        const qty = prescribedQty > sellable ? Math.max(1, Math.floor(sellable)) : prescribedQty;
+        if (prescribedQty > sellable) {
+          stockWarnings.push(`${stock.name} (prescribed ${prescribedQty}, only ${sellable} available)`);
+        }
         nextCart.push({
           clientId: crypto.randomUUID(),
           itemType: 'STOCK',
@@ -383,6 +395,10 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
           availableStock: sellable,
           fromPrescription: true,
         });
+      }
+
+      if (stockWarnings.length > 0) {
+        notify.validation(`Adjusted for available stock: ${stockWarnings.join(', ')}`);
       }
 
       for (const lab of pending.labRequests) {
@@ -578,7 +594,24 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
   const updateQty = (clientId: string, nextQty: number) => {
     const safeQty = Math.max(1, Math.min(10000, Math.floor(nextQty) || 1));
     setCart((prev) =>
-      prev.map((c) => (c.clientId === clientId ? { ...c, quantity: safeQty } : c)),
+      prev.map((c) => {
+        if (c.clientId !== clientId) return c;
+        if (c.itemType === 'STOCK' && c.stockItemId) {
+          const stock = stockById.get(c.stockItemId);
+          if (stock) {
+            const sellable = stock.sellableStock ?? stock.currentStock;
+            const multiplier = getActiveUnit(c).conversionFactor;
+            if (safeQty * multiplier > sellable) {
+              notify.validation(
+                `Only ${sellable} ${stock.measurementType} available for ${stock.name}.`,
+              );
+              const maxUnits = Math.floor(sellable / multiplier);
+              return { ...c, quantity: Math.max(1, maxUnits) };
+            }
+          }
+        }
+        return { ...c, quantity: safeQty };
+      }),
     );
   };
 
@@ -587,6 +620,26 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
       prev.map((c) => {
         if (c.clientId !== clientId || nextIndex < 0 || nextIndex >= c.unitOptions.length) {
           return c;
+        }
+        if (c.itemType === 'STOCK' && c.stockItemId) {
+          const stock = stockById.get(c.stockItemId);
+          if (stock) {
+            const sellable = stock.sellableStock ?? stock.currentStock;
+            const nextUnit = c.unitOptions[nextIndex];
+            const maxUnits = Math.floor(sellable / nextUnit.conversionFactor);
+            if (maxUnits < 1) {
+              notify.validation(
+                `Only ${sellable} ${stock.measurementType} available — cannot sell by ${nextUnit.unitName}.`,
+              );
+              return c;
+            }
+            if (c.quantity * nextUnit.conversionFactor > sellable) {
+              notify.validation(
+                `Only ${sellable} ${stock.measurementType} available for ${stock.name}.`,
+              );
+              return { ...c, selectedUnitIndex: nextIndex, quantity: maxUnits };
+            }
+          }
         }
         return { ...c, selectedUnitIndex: nextIndex };
       }),
@@ -701,8 +754,19 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
     return null;
   };
 
+  const receptionBlocked = Boolean(
+    settings?.requireReceptionPaymentBeforePos && selectedPending?.receptionPaymentPending,
+  );
+
   const handleCheckout = async () => {
     setError(null);
+    if (receptionBlocked) {
+      const msg =
+        'Reception payment (clinic & consultant fees) must be settled before POS checkout.';
+      setError(msg);
+      notify.validation(msg);
+      return;
+    }
     const customerErr = validateCustomerSelection();
     if (customerErr) {
       setError(customerErr);
@@ -730,7 +794,14 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
 
     setProcessing(true);
     try {
-      const created = await api<{ id: string }>('/clinic/invoices', {
+      const checkedOut = await api<{
+        id: string;
+        invoiceNumber: string;
+        invoiceTotal: string;
+        paymentId?: string;
+        receiptNumber?: string;
+        payments: Array<{ id: string; receipt_number: string }>;
+      }>('/clinic/invoices/checkout', {
         method: 'POST',
         json: {
           patientId: selectedPatient?.id || undefined,
@@ -738,35 +809,24 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
           appointmentId: selectedPending?.appointmentId || undefined,
           invoiceType,
           items: buildInvoiceItemsPayload(),
-        },
-      });
-
-      const issued = await api<{ id: string; invoiceNumber: string }>(
-        `/clinic/invoices/${created.id}/issue`,
-        { method: 'POST', json: {} },
-      );
-
-      const paid = await api<{
-        payments: Array<{ id: string; receipt_number: string }>;
-      }>(`/clinic/invoices/${created.id}/payments`, {
-        method: 'POST',
-        json: {
-          amount: grandTotal.toFixed(2),
           method: paymentMethod,
           idempotencyKey: crypto.randomUUID(),
         },
       });
 
-      const receipt = paid.payments?.[0];
+      const receipt = checkedOut.payments?.[0];
+      const settledTotal = Number.parseFloat(checkedOut.invoiceTotal) || grandTotal;
+      const settledChange =
+        paymentMethod === 'CASH' && tenderedNumber > settledTotal ? tenderedNumber - settledTotal : 0;
       setCompletedSale({
-        invoiceId: issued.id,
-        invoiceNumber: issued.invoiceNumber,
-        receiptId: receipt?.id,
-        receiptNumber: receipt?.receipt_number,
+        invoiceId: checkedOut.id,
+        invoiceNumber: checkedOut.invoiceNumber,
+        receiptId: checkedOut.paymentId ?? receipt?.id,
+        receiptNumber: checkedOut.receiptNumber ?? receipt?.receipt_number,
         patientName: effectiveCustomerName,
-        grandTotal: grandTotal.toFixed(2),
-        paidAmount: grandTotal.toFixed(2),
-        changeAmount: changeDue.toFixed(2),
+        grandTotal: settledTotal.toFixed(2),
+        paidAmount: settledTotal.toFixed(2),
+        changeAmount: settledChange.toFixed(2),
         method: paymentMethod,
       });
 
@@ -879,6 +939,14 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
                     <Badge tone={isSelected ? 'default' : 'suspended'} className="text-[10px] px-1.5 py-0">
                       {parts.join(', ') || 'Order'}
                     </Badge>
+                    {p.receptionPaymentPending ? (
+                      <Badge
+                        tone={settings?.requireReceptionPaymentBeforePos ? 'pending' : 'default'}
+                        className="text-[10px] px-1.5 py-0"
+                      >
+                        Reception pending
+                      </Badge>
+                    ) : null}
                   </button>
                 );
               })}
@@ -1489,13 +1557,29 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
                 ) : null}
               </div>
 
+              {/* Reception payment gate warning */}
+              {receptionBlocked ? (
+                <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
+                  <AlertCircle className="size-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                  <div className="space-y-1">
+                    <div className="font-semibold">Reception payment pending</div>
+                    <p className="text-[11px] leading-relaxed">
+                      Clinic &amp; consultant fees must be paid at reception before POS checkout.{' '}
+                      <Link to="/billing/invoices" className="underline font-medium">
+                        Go to Reception Billing
+                      </Link>
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+
               {/* Action Buttons */}
               <div className="flex gap-2 pt-1">
                 <Button
                   type="button"
                   variant="outline"
                   className="flex-1 text-xs"
-                  disabled={processing || cart.length === 0 || !hasCustomerTarget}
+                  disabled={processing || cart.length === 0 || !hasCustomerTarget || receptionBlocked}
                   onClick={handleSaveDraft}
                 >
                   Save Draft
@@ -1503,7 +1587,7 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
                 <Button
                   type="button"
                   className="flex-[2] text-xs font-semibold"
-                  disabled={processing || cart.length === 0 || !hasCustomerTarget || isShortCash}
+                  disabled={processing || cart.length === 0 || !hasCustomerTarget || isShortCash || receptionBlocked}
                   onClick={handleCheckout}
                 >
                   {processing ? 'Processing...' : `Pay & Issue (${invoiceType})`}

@@ -143,6 +143,7 @@ export function InvoicesPage() {
       const params = new URLSearchParams({
         limit: String(limitVal),
         offset: String((pageVal - 1) * limitVal),
+        invoiceType: 'RECEPTION',
       });
       if (searchVal.trim()) params.set('q', searchVal.trim());
       if (rangeFrom) params.set('from', rangeFrom);

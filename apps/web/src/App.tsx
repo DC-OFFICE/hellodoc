@@ -39,8 +39,8 @@ import { LabServicesPage } from '@/pages/lab-services-page';
 import { StockLedgerPage } from '@/pages/stock-ledger-page';
 import { StockItemBatchesPage } from '@/pages/stock-item-batches-page';
 import { StockMasterPage } from '@/pages/stock-master-page';
+import { SupplierCashbookPage } from '@/pages/supplier-cashbook-page';
 import { SupplierProfilePage } from '@/pages/supplier-profile-page';
-import { SuppliersPage } from '@/pages/suppliers-page';
 import { AppointmentDetailPage } from '@/pages/appointment-detail-page';
 import { AppointmentFormPage } from '@/pages/appointment-form-page';
 import { AppointmentsPage } from '@/pages/appointments-page';
@@ -144,7 +144,8 @@ export default function App() {
                     <Route path="/billing/services" element={<ServicesPage />} />
                     <Route path="/billing/payments" element={<PaymentsPage />} />
                     <Route path="/billing/reports" element={<BillingReportsPage />} />
-                    <Route path="/suppliers" element={<SuppliersPage />} />
+                    <Route path="/suppliers" element={<SupplierCashbookPage defaultTab="suppliers" />} />
+                    <Route path="/suppliers/cashbook" element={<SupplierCashbookPage defaultTab="outstanding" />} />
                     <Route path="/suppliers/:id" element={<SupplierProfilePage />} />
                     <Route path="/inventory/stock-master" element={<StockMasterPage />} />
               <Route path="/inventory/stock-master/:id/batches" element={<StockItemBatchesPage />} />

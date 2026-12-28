@@ -64,9 +64,10 @@ describe('batch expiry & FEFO integration', () => {
       .filter((f) => /^\d{3}_.+\.sql$/.test(f))
       .sort();
 
-    // Apply 001..019 and 021 first so we can test 020 legacy backfill, then apply 022
+    // Apply 001..019 and 021 first so we can test 020 legacy backfill, then apply 020, 022, and 023+
     for (const file of files) {
-      if (file.startsWith('020_') || file.startsWith('022_')) continue;
+      const seq = Number(file.slice(0, 3));
+      if (seq === 20 || seq >= 22) continue;
       const sql = readFileSync(join(migrationsDir, file), 'utf8').replaceAll(
         '__SCHEMA__',
         QUOTED_SCHEMA,
@@ -103,17 +104,16 @@ describe('batch expiry & FEFO integration', () => {
       [legacyItemId, brandId, actorId],
     );
 
-    // Now apply 020_stock_batches_expiry.sql and 022_stock_batch_manufacture_date.sql
-    const m020 = readFileSync(join(migrationsDir, '020_stock_batches_expiry.sql'), 'utf8').replaceAll(
-      '__SCHEMA__',
-      QUOTED_SCHEMA,
-    );
-    await pool.query(m020);
-    const m022 = readFileSync(
-      join(migrationsDir, '022_stock_batch_manufacture_date.sql'),
-      'utf8',
-    ).replaceAll('__SCHEMA__', QUOTED_SCHEMA);
-    await pool.query(m022);
+    // Now apply 020_stock_batches_expiry.sql, 022_stock_batch_manufacture_date.sql, and 023+
+    for (const file of files) {
+      const seq = Number(file.slice(0, 3));
+      if (seq !== 20 && seq < 22) continue;
+      const sql = readFileSync(join(migrationsDir, file), 'utf8').replaceAll(
+        '__SCHEMA__',
+        QUOTED_SCHEMA,
+      );
+      await pool.query(sql);
+    }
 
     sqlClient = new TenantSqlClient();
     inventory = new InventoryService(sqlClient);

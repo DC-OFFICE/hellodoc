@@ -16,6 +16,7 @@ import type {
   ListStockLedgerQueryDto,
   RecordSupplierPaymentDto,
   StockItemCategory,
+  SupplierCashbookQueryDto,
   UpdateStockItemDto,
   UpdateSupplierDto,
   WriteOffBatchDto,
@@ -433,63 +434,642 @@ export class InventoryService {
     supplierId: string,
     dto: RecordSupplierPaymentDto,
   ) {
+    const rawLines =
+      dto.lines && dto.lines.length > 0
+        ? dto.lines
+        : dto.amount !== undefined && dto.paymentMethod
+          ? [
+            {
+              amount: dto.amount,
+              paymentMethod: dto.paymentMethod,
+              referenceNo: dto.referenceNo,
+            },
+          ]
+          : [];
+
+    if (rawLines.length === 0) {
+      throw new BadRequestException('Provide at least one payment line');
+    }
+
+    const totalSettling = rawLines.reduce((sum, l) => sum + Number(l.amount || 0), 0);
+    if (totalSettling <= 0) {
+      throw new BadRequestException('Total payment amount must be greater than 0');
+    }
+
     return this.sql.withClient(async (client) => {
-      const sup = await client.query<{ id: string }>(
-        `SELECT id FROM ${ctx.quotedSchema}.suppliers WHERE id = $1`,
-        [supplierId],
-      );
-      if (sup.rowCount === 0) {
-        throw new NotFoundException('Supplier not found');
+      await client.query('BEGIN');
+      try {
+        const sup = await client.query<{ id: string }>(
+          `SELECT id FROM ${ctx.quotedSchema}.suppliers WHERE id = $1`,
+          [supplierId],
+        );
+        if (sup.rowCount === 0) {
+          throw new NotFoundException('Supplier not found');
+        }
+
+        const targetGrnIds =
+          dto.grnIds && dto.grnIds.length > 0
+            ? dto.grnIds
+            : dto.grnId
+              ? [dto.grnId]
+              : [];
+
+        const totalCreditRequested = rawLines
+          .filter((l) => l.paymentMethod.trim() === 'CREDIT_POOL')
+          .reduce((sum, l) => sum + Number(l.amount || 0), 0);
+
+        if (totalCreditRequested > 0 && targetGrnIds.length === 0) {
+          throw new BadRequestException(
+            'Available Credit can only be applied to settle specific GRNs',
+          );
+        }
+
+        const creditRows: Array<{
+          id: string;
+          amount: number;
+          payment_method: string;
+          reference_no: string | null;
+          notes: string | null;
+          payment_batch_id: string | null;
+          paid_at: Date;
+          created_by: string;
+        }> = [];
+
+        if (totalCreditRequested > 0) {
+          const creditRes = await client.query<{
+            id: string;
+            amount: string;
+            payment_method: string;
+            reference_no: string | null;
+            notes: string | null;
+            payment_batch_id: string | null;
+            paid_at: Date;
+            created_by: string;
+          }>(
+            `SELECT id, amount, payment_method, reference_no, notes, payment_batch_id, paid_at, created_by
+             FROM ${ctx.quotedSchema}.supplier_payments
+             WHERE supplier_id = $1 AND grn_id IS NULL
+             ORDER BY paid_at ASC
+             FOR UPDATE`,
+            [supplierId],
+          );
+          let availableCredit = 0;
+          for (const cr of creditRes.rows) {
+            const amt = Number(cr.amount || 0);
+            availableCredit += amt;
+            creditRows.push({
+              ...cr,
+              amount: amt,
+            });
+          }
+          if (totalCreditRequested > availableCredit + 0.01) {
+            throw new BadRequestException(
+              `Requested credit (LKR ${totalCreditRequested.toFixed(2)}) exceeds available supplier credit (LKR ${availableCredit.toFixed(2)})`,
+            );
+          }
+        }
+
+        const grnAllocations: Array<{ grnId: string | null; amount: number }> = [];
+
+        if (targetGrnIds.length === 1) {
+          const singleGrnId = targetGrnIds[0];
+          const lockRes = await client.query<{ id: string; total_amount: string }>(
+            `SELECT id, total_amount
+             FROM ${ctx.quotedSchema}.grns
+             WHERE id = $1 AND supplier_id = $2
+             FOR UPDATE`,
+            [singleGrnId, supplierId],
+          );
+          if (lockRes.rowCount === 0) {
+            throw new BadRequestException('Selected GRN does not belong to this supplier');
+          }
+          const paidRes = await client.query<{ paid_amount: string }>(
+            `SELECT COALESCE(SUM(amount), 0)::text AS paid_amount
+             FROM ${ctx.quotedSchema}.supplier_payments
+             WHERE grn_id = $1`,
+            [singleGrnId],
+          );
+          const remaining = Math.max(
+            0,
+            Number(lockRes.rows[0].total_amount) - Number(paidRes.rows[0]?.paid_amount ?? 0),
+          );
+          if (totalSettling > remaining + 0.01) {
+            throw new BadRequestException(
+              `Payment total (LKR ${totalSettling.toFixed(2)}) exceeds remaining GRN balance (LKR ${remaining.toFixed(2)})`,
+            );
+          }
+          grnAllocations.push({ grnId: singleGrnId, amount: totalSettling });
+        } else if (targetGrnIds.length > 1) {
+          const lockedGrnsRes = await client.query<{ id: string; total_amount: string }>(
+            `SELECT id, total_amount
+             FROM ${ctx.quotedSchema}.grns
+             WHERE id = ANY($1::uuid[]) AND supplier_id = $2
+             ORDER BY created_at ASC
+             FOR UPDATE`,
+            [targetGrnIds, supplierId],
+          );
+          if (lockedGrnsRes.rowCount !== targetGrnIds.length) {
+            throw new BadRequestException('One or more selected GRNs do not belong to this supplier');
+          }
+          const paidMapRes = await client.query<{ grn_id: string; paid_amount: string }>(
+            `SELECT grn_id, COALESCE(SUM(amount), 0)::text AS paid_amount
+             FROM ${ctx.quotedSchema}.supplier_payments
+             WHERE grn_id = ANY($1::uuid[])
+             GROUP BY grn_id`,
+            [targetGrnIds],
+          );
+          const paidByGrn = new Map<string, number>();
+          for (const p of paidMapRes.rows) {
+            paidByGrn.set(p.grn_id, Number(p.paid_amount || 0));
+          }
+
+          let leftToAllocate = totalSettling;
+          for (const g of lockedGrnsRes.rows) {
+            if (leftToAllocate <= 0.009) break;
+            const paidSoFar = paidByGrn.get(g.id) ?? 0;
+            const rem = Math.max(0, Number(g.total_amount) - paidSoFar);
+            if (rem <= 0) continue;
+            const alloc = Math.min(leftToAllocate, rem);
+            grnAllocations.push({ grnId: g.id, amount: Number(alloc.toFixed(2)) });
+            leftToAllocate = Number((leftToAllocate - alloc).toFixed(2));
+          }
+          if (leftToAllocate > 0.01) {
+            if (totalCreditRequested > 0) {
+              throw new BadRequestException(
+                'Total payment including Available Credit cannot exceed the remaining balance of selected GRNs',
+              );
+            }
+            grnAllocations.push({ grnId: null, amount: leftToAllocate });
+          }
+        } else {
+          grnAllocations.push({ grnId: null, amount: totalSettling });
+        }
+
+        const batchId = randomUUID();
+        const paidAt = dto.paidAt ? new Date(dto.paidAt) : new Date();
+        const notes = cleanOptional(dto.notes);
+
+        // Split payment lines across the GRN allocations cleanly.
+        const insertedRows: Array<{
+          id: string;
+          supplierId: string;
+          grnId: string | null;
+          amount: string;
+          paymentMethod: string;
+          referenceNo: string | null;
+          notes: string | null;
+          paymentBatchId: string | null;
+          paidAt: string;
+          createdBy: string;
+        }> = [];
+
+        let lineIdx = 0;
+        let lineRem = Number(rawLines[0].amount);
+        let creditIdx = 0;
+
+        for (const alloc of grnAllocations) {
+          let allocRem = alloc.amount;
+          while (allocRem > 0.009 && lineIdx < rawLines.length) {
+            const line = rawLines[lineIdx];
+            const take = Math.min(allocRem, lineRem);
+
+            if (line.paymentMethod.trim() === 'CREDIT_POOL') {
+              let creditToApply = take;
+              while (creditToApply > 0.009 && creditIdx < creditRows.length) {
+                const cr = creditRows[creditIdx];
+                if (cr.amount <= 0.009) {
+                  creditIdx += 1;
+                  continue;
+                }
+                const useAmt = Math.min(creditToApply, cr.amount);
+                if (useAmt >= cr.amount - 0.009 && alloc.grnId) {
+                  const upd = await client.query<{
+                    id: string;
+                    supplier_id: string;
+                    grn_id: string | null;
+                    amount: string;
+                    payment_method: string;
+                    reference_no: string | null;
+                    notes: string | null;
+                    payment_batch_id: string | null;
+                    paid_at: Date;
+                    created_by: string;
+                  }>(
+                    `UPDATE ${ctx.quotedSchema}.supplier_payments
+                     SET grn_id = $1
+                     WHERE id = $2
+                     RETURNING *`,
+                    [alloc.grnId, cr.id],
+                  );
+                  const row = upd.rows[0];
+                  insertedRows.push({
+                    id: row.id,
+                    supplierId: row.supplier_id,
+                    grnId: row.grn_id,
+                    amount: Number(row.amount).toFixed(2),
+                    paymentMethod: row.payment_method,
+                    referenceNo: row.reference_no,
+                    notes: row.notes,
+                    paymentBatchId: row.payment_batch_id,
+                    paidAt: row.paid_at.toISOString(),
+                    createdBy: row.created_by,
+                  });
+                  cr.amount = 0;
+                  creditIdx += 1;
+                } else {
+                  const newRem = Number((cr.amount - useAmt).toFixed(2));
+                  await client.query(
+                    `UPDATE ${ctx.quotedSchema}.supplier_payments
+                     SET amount = $1
+                     WHERE id = $2`,
+                    [newRem.toFixed(2), cr.id],
+                  );
+                  cr.amount = newRem;
+
+                  const splitId = randomUUID();
+                  const ins = await client.query<{
+                    id: string;
+                    supplier_id: string;
+                    grn_id: string | null;
+                    amount: string;
+                    payment_method: string;
+                    reference_no: string | null;
+                    notes: string | null;
+                    payment_batch_id: string | null;
+                    paid_at: Date;
+                    created_by: string;
+                  }>(
+                    `INSERT INTO ${ctx.quotedSchema}.supplier_payments
+                       (id, supplier_id, grn_id, amount, payment_method, reference_no, notes, payment_batch_id, paid_at, created_by)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                     RETURNING *`,
+                    [
+                      splitId,
+                      supplierId,
+                      alloc.grnId,
+                      useAmt.toFixed(2),
+                      cr.payment_method,
+                      cr.reference_no,
+                      cr.notes ?? notes,
+                      cr.payment_batch_id ?? batchId,
+                      cr.paid_at,
+                      cr.created_by,
+                    ],
+                  );
+                  const row = ins.rows[0];
+                  insertedRows.push({
+                    id: row.id,
+                    supplierId: row.supplier_id,
+                    grnId: row.grn_id,
+                    amount: Number(row.amount).toFixed(2),
+                    paymentMethod: row.payment_method,
+                    referenceNo: row.reference_no,
+                    notes: row.notes,
+                    paymentBatchId: row.payment_batch_id,
+                    paidAt: row.paid_at.toISOString(),
+                    createdBy: row.created_by,
+                  });
+                }
+                creditToApply = Number((creditToApply - useAmt).toFixed(2));
+              }
+            } else {
+              const id = randomUUID();
+              const result = await client.query<{
+                id: string;
+                supplier_id: string;
+                grn_id: string | null;
+                amount: string;
+                payment_method: string;
+                reference_no: string | null;
+                notes: string | null;
+                payment_batch_id: string | null;
+                paid_at: Date;
+                created_by: string;
+              }>(
+                `INSERT INTO ${ctx.quotedSchema}.supplier_payments
+                   (id, supplier_id, grn_id, amount, payment_method, reference_no, notes, payment_batch_id, paid_at, created_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                 RETURNING *`,
+                [
+                  id,
+                  supplierId,
+                  alloc.grnId,
+                  take.toFixed(2),
+                  line.paymentMethod.trim(),
+                  cleanOptional(line.referenceNo),
+                  notes,
+                  batchId,
+                  paidAt,
+                  ctx.userId,
+                ],
+              );
+              const row = result.rows[0];
+              insertedRows.push({
+                id: row.id,
+                supplierId: row.supplier_id,
+                grnId: row.grn_id,
+                amount: Number(row.amount).toFixed(2),
+                paymentMethod: row.payment_method,
+                referenceNo: row.reference_no,
+                notes: row.notes,
+                paymentBatchId: row.payment_batch_id,
+                paidAt: row.paid_at.toISOString(),
+                createdBy: row.created_by,
+              });
+            }
+
+            allocRem = Number((allocRem - take).toFixed(2));
+            lineRem = Number((lineRem - take).toFixed(2));
+            if (lineRem <= 0.009) {
+              lineIdx += 1;
+              if (lineIdx < rawLines.length) {
+                lineRem = Number(rawLines[lineIdx].amount);
+              }
+            }
+          }
+        }
+
+        await client.query('COMMIT');
+        return {
+          ...insertedRows[0],
+          batchId,
+          items: insertedRows,
+        };
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      }
+    });
+  }
+
+  async getSupplierCashbookOutstanding(ctx: ClinicContext, query: SupplierCashbookQueryDto) {
+    return this.sql.withClient(async (client) => {
+      const search = query.search?.trim();
+      const params: unknown[] = [];
+      const conditions: string[] = [];
+
+      if (query.supplierId) {
+        params.push(query.supplierId);
+        conditions.push(`g.supplier_id = $${params.length}`);
+      }
+      if (search) {
+        params.push(`%${search}%`);
+        conditions.push(
+          `(g.grn_number ILIKE $${params.length} OR s.name ILIKE $${params.length} OR COALESCE(g.notes, '') ILIKE $${params.length})`,
+        );
       }
 
-      if (dto.grnId) {
-        const grn = await client.query<{ id: string }>(
-          `SELECT id FROM ${ctx.quotedSchema}.grns WHERE id = $1 AND supplier_id = $2`,
-          [dto.grnId, supplierId],
-        );
-        if (grn.rowCount === 0) {
-          throw new BadRequestException('Selected GRN does not belong to this supplier');
+      const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+      const grnsRes = await client.query<{
+        id: string;
+        grn_number: string;
+        supplier_id: string;
+        supplier_name: string;
+        total_amount: string;
+        paid_amount: string;
+        notes: string | null;
+        created_at: Date;
+      }>(
+        `SELECT g.id,
+                g.grn_number,
+                g.supplier_id,
+                s.name AS supplier_name,
+                g.total_amount,
+                COALESCE(SUM(sp.amount), 0)::text AS paid_amount,
+                g.notes,
+                g.created_at
+         FROM ${ctx.quotedSchema}.grns g
+         JOIN ${ctx.quotedSchema}.suppliers s ON s.id = g.supplier_id
+         LEFT JOIN ${ctx.quotedSchema}.supplier_payments sp ON sp.grn_id = g.id
+         ${where}
+         GROUP BY g.id, s.name
+         ORDER BY g.created_at DESC`,
+        params,
+      );
+
+      const creditRes = await client.query<{
+        supplier_id: string;
+        supplier_name: string;
+        mobile_number: string;
+        credit_amount: string;
+      }>(
+        `SELECT s.id AS supplier_id,
+                s.name AS supplier_name,
+                s.mobile_number,
+                COALESCE(SUM(sp.amount), 0)::text AS credit_amount
+         FROM ${ctx.quotedSchema}.suppliers s
+         LEFT JOIN ${ctx.quotedSchema}.supplier_payments sp
+           ON sp.supplier_id = s.id AND sp.grn_id IS NULL
+         GROUP BY s.id`,
+      );
+
+      const creditBySupplier = new Map<
+        string,
+        { supplierName: string; mobileNumber: string; credit: number }
+      >();
+      let availableCreditPool = 0;
+      for (const row of creditRes.rows) {
+        const credit = Number(row.credit_amount || 0);
+        creditBySupplier.set(row.supplier_id, {
+          supplierName: row.supplier_name,
+          mobileNumber: row.mobile_number,
+          credit,
+        });
+        availableCreditPool += credit;
+      }
+
+      const supplierMap = new Map<
+        string,
+        {
+          supplierId: string;
+          supplierName: string;
+          mobileNumber: string;
+          totalBilled: number;
+          totalPaid: number;
+          outstanding: number;
+          availableCredit: number;
+          unpaidGrnsCount: number;
+        }
+      >();
+
+      const unpaidGrns: Array<{
+        id: string;
+        grnNumber: string;
+        supplierId: string;
+        supplierName: string;
+        totalAmount: string;
+        paidAmount: string;
+        outstandingAmount: string;
+        status: 'UNPAID' | 'PARTIAL';
+        notes: string | null;
+        createdAt: string;
+      }> = [];
+
+      let totalOutstanding = 0;
+
+      for (const row of grnsRes.rows) {
+        const total = Number(row.total_amount || 0);
+        const paid = Number(row.paid_amount || 0);
+        const remaining = Math.max(0, Number((total - paid).toFixed(2)));
+        const isPaid = remaining <= 0.009;
+
+        const supMeta = creditBySupplier.get(row.supplier_id);
+        let supEntry = supplierMap.get(row.supplier_id);
+        if (!supEntry) {
+          supEntry = {
+            supplierId: row.supplier_id,
+            supplierName: row.supplier_name,
+            mobileNumber: supMeta?.mobileNumber ?? '',
+            totalBilled: 0,
+            totalPaid: 0,
+            outstanding: 0,
+            availableCredit: supMeta?.credit ?? 0,
+            unpaidGrnsCount: 0,
+          };
+          supplierMap.set(row.supplier_id, supEntry);
+        }
+
+        supEntry.totalBilled += total;
+        supEntry.totalPaid += paid;
+        supEntry.outstanding += remaining;
+
+        if (!isPaid) {
+          totalOutstanding += remaining;
+          supEntry.unpaidGrnsCount += 1;
+          unpaidGrns.push({
+            id: row.id,
+            grnNumber: row.grn_number,
+            supplierId: row.supplier_id,
+            supplierName: row.supplier_name,
+            totalAmount: total.toFixed(2),
+            paidAmount: paid.toFixed(2),
+            outstandingAmount: remaining.toFixed(2),
+            status: paid > 0.009 ? 'PARTIAL' : 'UNPAID',
+            notes: row.notes,
+            createdAt: row.created_at.toISOString(),
+          });
         }
       }
 
-      const id = randomUUID();
-      const paidAt = dto.paidAt ? new Date(dto.paidAt) : new Date();
-      const result = await client.query<{
+      const bySupplier = Array.from(supplierMap.values())
+        .filter((s) => s.outstanding > 0.009 || s.availableCredit > 0.009)
+        .map((s) => ({
+          supplierId: s.supplierId,
+          supplierName: s.supplierName,
+          mobileNumber: s.mobileNumber,
+          totalBilled: s.totalBilled.toFixed(2),
+          totalPaid: s.totalPaid.toFixed(2),
+          outstanding: s.outstanding.toFixed(2),
+          availableCredit: s.availableCredit.toFixed(2),
+          unpaidGrnsCount: s.unpaidGrnsCount,
+        }))
+        .sort((a, b) => Number(b.outstanding) - Number(a.outstanding));
+
+      const suppliersWithOutstanding = bySupplier.filter(
+        (s) => Number(s.outstanding) > 0.009,
+      ).length;
+
+      return {
+        summary: {
+          totalOutstanding: totalOutstanding.toFixed(2),
+          suppliersWithOutstanding,
+          unpaidOrdersCount: unpaidGrns.length,
+          availableCreditPool: availableCreditPool.toFixed(2),
+        },
+        bySupplier,
+        unpaidGrns,
+      };
+    });
+  }
+
+  async listSupplierCashbookPayments(ctx: ClinicContext, query: SupplierCashbookQueryDto) {
+    return this.sql.withClient(async (client) => {
+      const params: unknown[] = [];
+      const conditions: string[] = [];
+
+      if (query.supplierId) {
+        params.push(query.supplierId);
+        conditions.push(`sp.supplier_id = $${params.length}`);
+      }
+      if (query.paymentMethod && query.paymentMethod !== 'ALL') {
+        params.push(query.paymentMethod);
+        conditions.push(`sp.payment_method = $${params.length}`);
+      }
+      if (query.from) {
+        params.push(query.from);
+        conditions.push(`(sp.paid_at AT TIME ZONE 'Asia/Colombo')::date >= $${params.length}::date`);
+      }
+      if (query.to) {
+        params.push(query.to);
+        conditions.push(`(sp.paid_at AT TIME ZONE 'Asia/Colombo')::date <= $${params.length}::date`);
+      }
+      if (query.search?.trim()) {
+        params.push(`%${query.search.trim()}%`);
+        conditions.push(
+          `(s.name ILIKE $${params.length} OR COALESCE(g.grn_number, '') ILIKE $${params.length} OR COALESCE(sp.reference_no, '') ILIKE $${params.length} OR COALESCE(sp.notes, '') ILIKE $${params.length})`,
+        );
+      }
+
+      const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+      const res = await client.query<{
         id: string;
         supplier_id: string;
+        supplier_name: string;
         grn_id: string | null;
+        grn_number: string | null;
         amount: string;
         payment_method: string;
         reference_no: string | null;
+        notes: string | null;
+        payment_batch_id: string | null;
         paid_at: Date;
         created_by: string;
       }>(
-        `INSERT INTO ${ctx.quotedSchema}.supplier_payments
-           (id, supplier_id, grn_id, amount, payment_method, reference_no, paid_at, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         RETURNING *`,
-        [
-          id,
-          supplierId,
-          dto.grnId ?? null,
-          dto.amount.toFixed(2),
-          dto.paymentMethod.trim(),
-          cleanOptional(dto.referenceNo),
-          paidAt,
-          ctx.userId,
-        ],
+        `SELECT sp.id,
+                sp.supplier_id,
+                s.name AS supplier_name,
+                sp.grn_id,
+                g.grn_number,
+                sp.amount,
+                sp.payment_method,
+                sp.reference_no,
+                sp.notes,
+                sp.payment_batch_id,
+                sp.paid_at,
+                sp.created_by
+         FROM ${ctx.quotedSchema}.supplier_payments sp
+         JOIN ${ctx.quotedSchema}.suppliers s ON s.id = sp.supplier_id
+         LEFT JOIN ${ctx.quotedSchema}.grns g ON g.id = sp.grn_id
+         ${where}
+         ORDER BY sp.paid_at DESC`,
+        params,
       );
 
-      const row = result.rows[0];
+      let totalPaid = 0;
+      const items = res.rows.map((row) => {
+        const amt = Number(row.amount || 0);
+        totalPaid += amt;
+        return {
+          id: row.id,
+          supplierId: row.supplier_id,
+          supplierName: row.supplier_name,
+          grnId: row.grn_id,
+          grnNumber: row.grn_number,
+          amount: amt.toFixed(2),
+          paymentMethod: row.payment_method,
+          referenceNo: row.reference_no,
+          notes: row.notes,
+          paymentBatchId: row.payment_batch_id,
+          paidAt: row.paid_at.toISOString(),
+          createdBy: row.created_by,
+        };
+      });
+
       return {
-        id: row.id,
-        supplierId: row.supplier_id,
-        grnId: row.grn_id,
-        amount: Number(row.amount).toFixed(2),
-        paymentMethod: row.payment_method,
-        referenceNo: row.reference_no,
-        paidAt: row.paid_at.toISOString(),
-        createdBy: row.created_by,
+        items,
+        totalPaid: totalPaid.toFixed(2),
       };
     });
   }
@@ -818,11 +1398,11 @@ export class InventoryService {
         dto.units !== undefined || dto.packUnit !== undefined || dto.unitsPerPack !== undefined;
       const normalizedUnits = shouldSyncUnits
         ? this.normalizeUnitsInput(
-            nextMeasurementType,
-            dto.units,
-            dto.packUnit !== undefined ? dto.packUnit : current.pack_unit,
-            dto.unitsPerPack !== undefined ? dto.unitsPerPack : Number(current.units_per_pack ?? 1),
-          )
+          nextMeasurementType,
+          dto.units,
+          dto.packUnit !== undefined ? dto.packUnit : current.pack_unit,
+          dto.unitsPerPack !== undefined ? dto.unitsPerPack : Number(current.units_per_pack ?? 1),
+        )
         : undefined;
 
       const nextPackUnit =

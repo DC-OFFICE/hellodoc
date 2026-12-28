@@ -25,6 +25,7 @@ import {
 import {
   AcceptStaffInviteDto,
   BillingSettingsDto,
+  CheckoutInvoiceDto,
   CreateInvoiceDto,
   CreateServiceDto,
   CreditNoteDto,
@@ -151,6 +152,12 @@ export class BillingController {
   @Post('clinic/invoices')
   create(@CurrentSession() session: AuthenticatedSession, @Body() dto: CreateInvoiceDto) {
     return this.clinicContext.resolveFinance(session).then((ctx) => this.billing.createInvoice(ctx, dto));
+  }
+
+  @Roles('clinic_manager', 'clinic_cashier')
+  @Post('clinic/invoices/checkout')
+  checkout(@CurrentSession() session: AuthenticatedSession, @Body() dto: CheckoutInvoiceDto) {
+    return this.clinicContext.resolveFinance(session).then((ctx) => this.billing.checkout(ctx, dto));
   }
 
   @Roles('clinic_manager', 'clinic_cashier')
