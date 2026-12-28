@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react';
 import { CalendarCheck2, CalendarDays, Stethoscope, Users } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { GLASS_ICON_CIRCLE, LIQUID_GLASS_CARD } from '@/features/dashboard/glass';
 import { clinicTodayIso } from '@/features/sessions/utils/session-formatters';
 import { api } from '@/lib/api';
 import type { ConsultationSession } from '@/lib/clinic-types';
+import { cn } from '@/lib/utils';
 
 type Summary = {
   totalDoctors: number;
@@ -75,32 +77,32 @@ export function DoctorsSummaryCards({ refreshKey }: { refreshKey: number }) {
   const cards = [
     {
       icon: Users,
-      iconBg: 'bg-primary/10 text-primary',
-      cardClass: 'border-primary/25 bg-linear-to-br from-primary/10 via-card to-card',
+      hero: true,
+      iconClass: 'border border-white/25 bg-white/15 text-white backdrop-blur-md',
       label: 'Total doctors',
       value: summary?.totalDoctors,
       hint: 'Registered doctors',
     },
     {
       icon: Stethoscope,
-      iconBg: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-      cardClass: 'border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card',
+      hero: false,
+      iconClass: 'text-emerald-600 dark:text-emerald-400',
       label: 'Available today',
       value: summary?.doctors,
       hint: 'Doctors with sessions today',
     },
     {
       icon: CalendarDays,
-      iconBg: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-      cardClass: 'border-sky-500/25 bg-linear-to-br from-sky-500/10 via-card to-card',
+      hero: false,
+      iconClass: 'text-sky-600 dark:text-sky-400',
       label: "Today's sessions",
       value: summary?.sessions,
       hint: 'Excludes cancelled sessions',
     },
     {
       icon: CalendarCheck2,
-      iconBg: 'bg-violet-500/10 text-violet-600 dark:text-violet-400',
-      cardClass: 'border-violet-500/25 bg-linear-to-br from-violet-500/10 via-card to-card',
+      hero: false,
+      iconClass: 'text-violet-600 dark:text-violet-400',
       label: 'Appointments',
       value: summary?.appointments,
       hint: "Booked across today's sessions",
@@ -108,23 +110,54 @@ export function DoctorsSummaryCards({ refreshKey }: { refreshKey: number }) {
   ];
 
   return (
-    <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
-      {cards.map(({ icon: Icon, iconBg, cardClass, label, value, hint }) => (
-        <Card key={label} className={`shadow-none ${cardClass}`}>
-          <CardContent className="flex items-center gap-2.5 p-3 sm:gap-3.5 sm:p-4">
-            <div className={`flex size-8 shrink-0 items-center justify-center rounded-lg sm:size-10 sm:rounded-xl ${iconBg}`}>
+    <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      {cards.map(({ icon: Icon, hero, iconClass, label, value, hint }) => (
+        <Card
+          key={label}
+          className={cn(
+            hero
+              ? 'rounded-3xl border border-white/30 bg-gradient-to-br from-[#2563EB] via-[#2563EB] to-[#0EA5E9] text-white shadow-[0_14px_34px_rgba(37,99,235,0.25)] ring-1 ring-white/20 backdrop-blur-xl transition-all duration-200'
+              : LIQUID_GLASS_CARD,
+          )}
+        >
+          <CardContent className="flex items-center gap-3 p-4 sm:gap-3.5 sm:p-5">
+            <div
+              className={cn(
+                hero ? 'flex size-9 shrink-0 items-center justify-center rounded-full sm:size-10' : cn(GLASS_ICON_CIRCLE, 'sm:size-10'),
+                iconClass,
+              )}
+            >
               <Icon className="size-4 sm:size-5" />
             </div>
             <div className="min-w-0">
-              <p className="truncate text-[11px] font-medium text-muted-foreground sm:text-xs">{label}</p>
+              <p
+                className={cn(
+                  'truncate text-[11px] font-semibold uppercase tracking-wider sm:text-xs',
+                  hero ? 'text-white/85' : 'text-muted-foreground',
+                )}
+              >
+                {label}
+              </p>
               {loading ? (
-                <Skeleton className="mt-1 h-6 w-10 sm:h-7" />
+                <Skeleton className={cn('mt-1 h-6 w-10 sm:h-7', hero && 'bg-white/25')} />
               ) : (
-                <p className="mt-0.5 text-lg font-bold tabular-nums leading-tight text-foreground sm:text-2xl">
+                <p
+                  className={cn(
+                    'mt-0.5 text-lg font-bold tabular-nums leading-tight sm:text-2xl',
+                    hero ? 'text-white' : 'text-foreground',
+                  )}
+                >
                   {value ?? '—'}
                 </p>
               )}
-              <p className="mt-0.5 hidden truncate text-[11px] text-muted-foreground sm:block">{hint}</p>
+              <p
+                className={cn(
+                  'mt-0.5 hidden truncate text-[11px] sm:block',
+                  hero ? 'text-white/80' : 'text-muted-foreground',
+                )}
+              >
+                {hint}
+              </p>
             </div>
           </CardContent>
         </Card>

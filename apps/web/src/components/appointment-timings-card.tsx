@@ -1,5 +1,6 @@
 import { Check, Clock, Layers, Stethoscope } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { GLASS_ICON_CIRCLE, LIQUID_GLASS_CARD } from '@/features/dashboard/glass';
 import type { Appointment } from '@/lib/clinic-types';
 import { cn } from '@/lib/utils';
 import { formatClinicDateTime, formatClinicTime, minutesBetween } from '@/lib/visit-timings';
@@ -50,10 +51,12 @@ export function AppointmentTimingsCard({ appointment }: { appointment: Appointme
   const endTime = formatClinicTime(appointment.consultationEndedAt, tz);
 
   return (
-    <Card className="overflow-hidden">
-      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/35 px-5 py-3.5">
-        <div className="flex items-center gap-2">
-          <Layers className="size-4 text-primary" />
+    <Card className={`${LIQUID_GLASS_CARD} overflow-hidden`}>
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 px-6 pt-5 pb-2">
+        <div className="flex items-center gap-3">
+          <div className={GLASS_ICON_CIRCLE}>
+            <Layers className="size-4 text-[#2563EB] dark:text-sky-400" />
+          </div>
           <h2 className="text-sm font-semibold">Queue Timeline</h2>
         </div>
         <p className="text-xs text-muted-foreground">
@@ -61,9 +64,9 @@ export function AppointmentTimingsCard({ appointment }: { appointment: Appointme
         </p>
       </CardHeader>
 
-      <CardContent className="p-0">
+      <CardContent className="px-6 pt-2 pb-5">
         {/* Stepper timeline */}
-        <div className="px-5 py-6 sm:px-6">
+        <div className="rounded-2xl bg-[#2563EB]/[0.045] px-5 py-6 sm:px-6 dark:bg-white/[0.04]">
           <div className="grid grid-cols-1 gap-5 md:grid-cols-4 md:gap-0">
             {steps.map((step, idx) => {
               const isDone = Boolean(step.iso);
@@ -86,7 +89,7 @@ export function AppointmentTimingsCard({ appointment }: { appointment: Appointme
                           ? 'bg-success'
                           : isDone && idx + 1 === firstPendingIdx
                             ? 'bg-primary/40'
-                            : 'border-t-2 border-dashed border-border',
+                            : 'border-t-2 border-dashed border-slate-300/80 dark:border-white/15',
                       )}
                     />
                   ) : null}
@@ -99,7 +102,7 @@ export function AppointmentTimingsCard({ appointment }: { appointment: Appointme
                         ? 'border-success bg-success text-success-foreground'
                         : isNext
                             ? 'border-primary/60 bg-background text-primary ring-4 ring-primary/10'
-                            : 'border-border bg-muted/50 text-muted-foreground',
+                            : 'border-slate-200/80 bg-white/80 text-muted-foreground dark:border-white/15 dark:bg-slate-900/60',
                     )}
                   >
                     {isDone ? (
@@ -129,10 +132,10 @@ export function AppointmentTimingsCard({ appointment }: { appointment: Appointme
           </div>
         </div>
 
-        {/* Bottom summary strip: Waiting Time & Consultation Duration */}
-        <div className="grid divide-y divide-border/60 border-t border-border/60 bg-muted/20 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
-          <div className="flex items-center gap-3.5 px-5 py-4 sm:px-6">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+        {/* Bottom summary tiles: Waiting Time & Consultation Duration */}
+        <div className="grid gap-3 pt-3 sm:grid-cols-2">
+          <div className="flex items-center gap-3.5 rounded-2xl bg-[#2563EB]/[0.045] px-5 py-4 dark:bg-white/[0.04]">
+            <div className={cn(GLASS_ICON_CIRCLE, 'size-10 text-[#2563EB] dark:text-sky-400')}>
               <Clock className="size-5" />
             </div>
             <div className="min-w-0">
@@ -148,8 +151,8 @@ export function AppointmentTimingsCard({ appointment }: { appointment: Appointme
             </div>
           </div>
 
-          <div className="flex items-center gap-3.5 px-5 py-4 sm:px-6">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <div className="flex items-center gap-3.5 rounded-2xl bg-[#2563EB]/[0.045] px-5 py-4 dark:bg-white/[0.04]">
+            <div className={cn(GLASS_ICON_CIRCLE, 'size-10 text-[#2563EB] dark:text-sky-400')}>
               <Stethoscope className="size-5" />
             </div>
             <div className="min-w-0">

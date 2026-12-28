@@ -91,6 +91,7 @@ export function ScheduleTemplateBulkUpdateDialog({
               min={1}
               max={500}
               step={1}
+              className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
               value={Number.isNaN(capacity) ? '' : capacity}
               onChange={(e) => {
                 setCapacity(e.target.value === '' ? Number.NaN : Number(e.target.value));
@@ -106,6 +107,7 @@ export function ScheduleTemplateBulkUpdateDialog({
               min={1}
               max={240}
               step={1}
+              className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
               value={Number.isNaN(duration) ? '' : duration}
               onChange={(e) => {
                 setDuration(e.target.value === '' ? Number.NaN : Number(e.target.value));
@@ -119,11 +121,18 @@ export function ScheduleTemplateBulkUpdateDialog({
         </p>
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         <DialogFooter>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+            disabled={busy}
+            onClick={() => onOpenChange(false)}
+          >
             Cancel
           </Button>
           <Button
             type="button"
+            className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1D4ED8]"
             disabled={busy}
             onClick={async () => {
               if (!template) return;

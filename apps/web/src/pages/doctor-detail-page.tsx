@@ -29,10 +29,18 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { DoctorFormDialog } from '@/components/doctor-form-dialog';
 import { DoctorUpcomingSessionsCard } from '@/components/doctor-upcoming-sessions-card';
+import { HelloDocPatternOverlay } from '@/components/hellodoc-pattern-overlay';
 import { ScheduleTemplateBulkUpdateDialog } from '@/components/schedule-template-bulk-update-dialog';
 import { ScheduleTemplateDeactivateDialog } from '@/components/schedule-template-deactivate-dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import {
   Table,
   TableBody,
@@ -41,6 +49,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { GLASS_ICON_CIRCLE, LIQUID_GLASS_CARD } from '@/features/dashboard/glass';
 import { api, ApiError } from '@/lib/api';
 import type { Doctor, ScheduleTemplate } from '@/lib/clinic-types';
 import { WEEKDAYS } from '@/lib/clinic-types';
@@ -172,7 +181,7 @@ export function DoctorDetailPage() {
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <Badge
                 tone={doctor.status === 'ACTIVE' ? 'active' : 'suspended'}
-                className="gap-1 font-medium"
+                className="gap-1 rounded-full px-2.5 py-0.5 font-medium"
               >
                 {doctor.status === 'ACTIVE' ? (
                   <CheckCircle2 className="size-3" />
@@ -189,7 +198,7 @@ export function DoctorDetailPage() {
                       ? 'suspended'
                       : 'pending'
                 }
-                className="gap-1 font-medium"
+                className="gap-1 rounded-full px-2.5 py-0.5 font-medium"
               >
                 <ShieldCheck className="size-3" />
                 {doctor.credentialReviewStatus === 'VERIFIED'
@@ -205,7 +214,7 @@ export function DoctorDetailPage() {
                   variant="outline"
                   disabled={reviewing}
                   onClick={() => setConfirmSigningAction('SUSPENDED')}
-                  className="h-7 cursor-pointer gap-1.5 text-xs"
+                  className="h-7 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-3 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
                 >
                   <PauseCircle className="size-3.5" />
                   Suspend signing
@@ -216,7 +225,7 @@ export function DoctorDetailPage() {
                   size="sm"
                   disabled={reviewing}
                   onClick={() => setConfirmSigningAction('VERIFIED')}
-                  className="h-7 cursor-pointer gap-1.5 text-xs"
+                  className="h-7 cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-3 text-xs text-white hover:bg-[#1D4ED8]"
                 >
                   <Check className="size-3.5" />
                   Verify for signing
@@ -230,16 +239,20 @@ export function DoctorDetailPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
-            variant="secondary"
+            variant="outline"
             size="sm"
-            className="h-9 cursor-pointer gap-1.5"
+            className="h-9 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm hover:bg-white dark:border-white/15 dark:bg-white/[0.06]"
             onClick={() => setEditOpen(true)}
           >
             <Pencil className="size-3.5" />
             Edit Profile
           </Button>
           <Link to={`/sessions?create=1&doctorId=${doctor.id}`}>
-            <Button type="button" size="sm" className="h-9 cursor-pointer gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              className="h-9 cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1D4ED8]"
+            >
               <Plus className="size-4" />
               Create Session
             </Button>
@@ -248,15 +261,18 @@ export function DoctorDetailPage() {
       </div>
 
       {/* Profile Summary + Upcoming Sessions */}
-      <div className="grid items-stretch gap-4 lg:grid-cols-3">
-        <Card className="h-full shadow-none">
-          <CardHeader className="pb-3">
-            <div className="flex items-center gap-2">
-              <UserRound className="size-4 text-primary" />
+      <div className="grid items-stretch gap-4 lg:grid-cols-12">
+        <Card className={cn(LIQUID_GLASS_CARD, 'relative h-full overflow-hidden lg:col-span-5')}>
+          <HelloDocPatternOverlay />
+          <CardHeader className="relative z-10 pb-3">
+            <div className="flex items-center gap-3">
+              <div className={GLASS_ICON_CIRCLE}>
+                <UserRound className="size-4 text-[#2563EB] dark:text-sky-400" />
+              </div>
               <h2 className="text-base font-semibold text-foreground">Profile</h2>
             </div>
           </CardHeader>
-          <CardContent className="space-y-3 text-sm">
+          <CardContent className="relative z-10 space-y-3 text-sm">
             {[
               { icon: Hash, label: 'Registration', value: doctor.registrationNumber ?? '—', mono: true },
               { icon: Stethoscope, label: 'Specialization', value: doctor.specialization ?? '—' },
@@ -264,7 +280,7 @@ export function DoctorDetailPage() {
               { icon: Phone, label: 'Phone', value: doctor.contactNumber ?? '—', mono: true },
               { icon: Mail, label: 'Email', value: doctor.email ?? '—' },
             ].map(({ icon: Icon, label, value, mono }) => (
-              <div key={label} className="grid grid-cols-[120px_1fr] items-center gap-2">
+              <div key={label} className="grid grid-cols-[110px_1fr] items-center gap-2">
                 <span className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Icon className="size-3.5 shrink-0" />
                   {label}
@@ -283,16 +299,18 @@ export function DoctorDetailPage() {
           </CardContent>
         </Card>
 
-        <div className="h-full lg:col-span-2">
+        <div className="h-full lg:col-span-7">
           <DoctorUpcomingSessionsCard doctorId={doctor.id} refreshKey={sessionsRefreshKey} />
         </div>
       </div>
 
       {/* Manage Weekly Schedule */}
-      <Card className="shadow-none">
+      <Card className={LIQUID_GLASS_CARD}>
         <CardHeader className="pb-4">
-          <div className="flex items-center gap-2">
-            <CalendarDays className="size-4 text-primary" />
+          <div className="flex items-center gap-3">
+            <div className={GLASS_ICON_CIRCLE}>
+              <CalendarDays className="size-4 text-[#2563EB] dark:text-sky-400" />
+            </div>
             <h2 className="text-base font-semibold text-foreground">Manage weekly schedule</h2>
           </div>
         </CardHeader>
@@ -304,15 +322,15 @@ export function DoctorDetailPage() {
                 <label
                   key={day.value}
                   className={cn(
-                    'flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm transition-colors select-none',
+                    'flex cursor-pointer items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs transition-all select-none',
                     checked
-                      ? 'border-primary/40 bg-primary/10 font-medium text-primary'
-                      : 'border-border bg-background text-muted-foreground hover:bg-muted/40 hover:text-foreground',
+                      ? 'border-[#2563EB]/40 bg-[#2563EB]/12 font-semibold text-[#2563EB] dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
+                      : 'border-white/80 bg-white/60 text-muted-foreground hover:bg-white hover:text-foreground dark:border-white/12 dark:bg-white/[0.05]',
                   )}
                 >
                   <input
                     type="checkbox"
-                    className="accent-primary size-3.5 cursor-pointer"
+                    className="accent-[#2563EB] size-3.5 cursor-pointer"
                     checked={checked}
                     onChange={(e) => {
                       setSelectedDays((prev) =>
@@ -331,11 +349,21 @@ export function DoctorDetailPage() {
           <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <div className="space-y-1.5">
               <Label>Start</Label>
-              <Input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
+              <Input
+                type="time"
+                value={startTime}
+                onChange={(e) => setStartTime(e.target.value)}
+                className="h-9 rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
+              />
             </div>
             <div className="space-y-1.5">
               <Label>End</Label>
-              <Input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
+              <Input
+                type="time"
+                value={endTime}
+                onChange={(e) => setEndTime(e.target.value)}
+                className="h-9 rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
+              />
             </div>
             <div className="space-y-1.5">
               <Label>Capacity</Label>
@@ -346,6 +374,7 @@ export function DoctorDetailPage() {
                 step={1}
                 value={capacity}
                 onChange={(e) => setCapacity(e.target.value === '' ? Number.NaN : Number(e.target.value))}
+                className="h-9 rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
               />
             </div>
             <div className="space-y-1.5">
@@ -357,21 +386,28 @@ export function DoctorDetailPage() {
                 step={1}
                 value={duration}
                 onChange={(e) => setDuration(e.target.value === '' ? Number.NaN : Number(e.target.value))}
+                className="h-9 rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
               />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="schedule-horizon">Generate sessions for</Label>
-              <select
-                id="schedule-horizon"
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
+              <Select
                 value={horizonOption}
-                onChange={(e) => setHorizonOption(e.target.value as typeof horizonOption)}
+                onValueChange={(val) => setHorizonOption(val as typeof horizonOption)}
               >
-                <option value="30">30 days</option>
-                <option value="60">60 days</option>
-                <option value="90">90 days</option>
-                <option value="custom">Custom</option>
-              </select>
+                <SelectTrigger
+                  id="schedule-horizon"
+                  className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
+                  <SelectItem value="30" className="rounded-xl">30 days</SelectItem>
+                  <SelectItem value="60" className="rounded-xl">60 days</SelectItem>
+                  <SelectItem value="90" className="rounded-xl">90 days</SelectItem>
+                  <SelectItem value="custom" className="rounded-xl">Custom</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             {horizonOption === 'custom' ? (
               <div className="space-y-1.5">
@@ -386,13 +422,14 @@ export function DoctorDetailPage() {
                   onChange={(e) =>
                     setCustomHorizonDays(e.target.value === '' ? Number.NaN : Number(e.target.value))
                   }
+                  className="h-9 rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                 />
               </div>
             ) : null}
             <div className={horizonOption === 'custom' ? 'sm:col-span-2 lg:col-span-6' : 'sm:col-span-2 lg:col-span-1'}>
               <Button
                 type="button"
-                className="w-full cursor-pointer gap-1.5"
+                className="h-9 w-full cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1D4ED8]"
                 disabled={saving || selectedDays.length === 0 || doctor.status !== 'ACTIVE'}
                 onClick={async () => {
                   const validationError = horizonValid
@@ -447,14 +484,15 @@ export function DoctorDetailPage() {
           {scheduleError ? <p className="text-sm text-destructive">{scheduleError}</p> : null}
 
           {templates.length > 0 ? (
-            <div className="space-y-3 border-t border-border/70 pt-4">
+            <div className="space-y-3 border-t border-white/50 pt-4 dark:border-white/10">
               <div className="flex items-center gap-2">
-                <Layers className="size-4 text-primary" />
+                <Layers className="size-4 text-[#2563EB] dark:text-sky-400" />
                 <h3 className="text-sm font-semibold text-foreground">Current templates</h3>
               </div>
+              <div className="overflow-hidden rounded-2xl border border-white/65 bg-white/40 backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.03]">
               <Table>
                 <TableHeader>
-                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                  <TableRow className="border-white/50 bg-white/40 hover:bg-white/40 dark:border-white/10 dark:bg-white/[0.03] dark:hover:bg-white/[0.03]">
                     <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                       Weekday
                     </TableHead>
@@ -477,7 +515,10 @@ export function DoctorDetailPage() {
                 </TableHeader>
                 <TableBody>
                   {templates.map((t) => (
-                    <TableRow key={t.id}>
+                    <TableRow
+                      key={t.id}
+                      className="border-white/50 transition-colors hover:bg-white/55 dark:border-white/10 dark:hover:bg-white/[0.05]"
+                    >
                       <TableCell className="font-medium">
                         {WEEKDAYS.find((d) => d.value === t.weekday)?.label}
                       </TableCell>
@@ -489,7 +530,7 @@ export function DoctorDetailPage() {
                       <TableCell>
                         <Badge
                           tone={t.isActive ? 'active' : 'suspended'}
-                          className="gap-1 font-medium"
+                          className="gap-1 rounded-full px-2.5 py-0.5 font-medium"
                         >
                           {t.isActive ? (
                             <CheckCircle2 className="size-3" />
@@ -504,6 +545,7 @@ export function DoctorDetailPage() {
                           <div className="flex items-center justify-end gap-1.5">
                             <TableActionButton
                               label="Extend upcoming sessions"
+                              className="rounded-full"
                               onClick={() => {
                                 setScheduleError(null);
                                 setExtendingTemplate(t);
@@ -513,6 +555,7 @@ export function DoctorDetailPage() {
                             </TableActionButton>
                             <TableActionButton
                               label="Bulk update sessions"
+                              className="rounded-full"
                               onClick={() => {
                                 setScheduleError(null);
                                 setBulkUpdatingTemplate(t);
@@ -523,6 +566,7 @@ export function DoctorDetailPage() {
                             <TableActionButton
                               label="Deactivate schedule"
                               tone="destructive"
+                              className="rounded-full"
                               onClick={() => {
                                 setScheduleError(null);
                                 setDeactivatingTemplate(t);
@@ -536,6 +580,7 @@ export function DoctorDetailPage() {
                             <TableActionButton
                               label="Activate schedule"
                               tone="success"
+                              className="rounded-full"
                               disabled={doctor.status !== 'ACTIVE'}
                               onClick={() => {
                                 setScheduleError(null);
@@ -551,6 +596,7 @@ export function DoctorDetailPage() {
                   ))}
                 </TableBody>
               </Table>
+              </div>
             </div>
           ) : null}
         </CardContent>

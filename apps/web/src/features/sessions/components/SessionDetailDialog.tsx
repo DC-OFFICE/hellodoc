@@ -9,6 +9,7 @@ import {
   Users,
 } from 'lucide-react';
 import { DoctorAvatar } from '@/components/doctor-avatar';
+import { HelloDocPatternOverlay } from '@/components/hellodoc-pattern-overlay';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -148,7 +149,7 @@ export function SessionDetailDialog({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+            <div className="flex flex-wrap items-center gap-2.5 pr-8">
               <DialogTitle className="text-lg font-semibold">
                 {editing ? 'Edit Session' : 'Session Detail'}
               </DialogTitle>
@@ -170,7 +171,7 @@ export function SessionDetailDialog({
           ) : session ? (
             <div className="space-y-5 py-2">
               {error ? (
-                <div className="rounded-md border border-destructive/20 bg-destructive/10 p-3 text-xs text-destructive">
+                <div className="rounded-2xl border border-destructive/20 bg-destructive/10 p-3 text-xs text-destructive">
                   {error}
                 </div>
               ) : null}
@@ -184,6 +185,7 @@ export function SessionDetailDialog({
                       <Input
                         id="edit-date"
                         type="date"
+                        className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                         value={localDate}
                         onChange={(e) => setLocalDate(e.target.value)}
                       />
@@ -193,6 +195,7 @@ export function SessionDetailDialog({
                       <Input
                         id="edit-start"
                         type="time"
+                        className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                         value={startTime}
                         onChange={(e) => setStartTime(e.target.value)}
                       />
@@ -202,6 +205,7 @@ export function SessionDetailDialog({
                       <Input
                         id="edit-end"
                         type="time"
+                        className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                         value={endTime}
                         onChange={(e) => setEndTime(e.target.value)}
                       />
@@ -216,6 +220,7 @@ export function SessionDetailDialog({
                         type="number"
                         min={1}
                         max={500}
+                        className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                         value={capacity}
                         onChange={(e) => setCapacity(Number(e.target.value))}
                       />
@@ -227,6 +232,7 @@ export function SessionDetailDialog({
                         type="number"
                         min={1}
                         max={240}
+                        className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                         value={duration}
                         onChange={(e) => setDuration(Number(e.target.value))}
                       />
@@ -238,6 +244,7 @@ export function SessionDetailDialog({
                     <Input
                       id="edit-location"
                       placeholder="e.g. Room 1"
+                      className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                       value={location}
                       onChange={(e) => setLocation(e.target.value)}
                     />
@@ -248,6 +255,7 @@ export function SessionDetailDialog({
                     <Input
                       id="edit-notes"
                       placeholder="Optional notes for staff"
+                      className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                       value={internalNotes}
                       onChange={(e) => setInternalNotes(e.target.value)}
                     />
@@ -257,6 +265,7 @@ export function SessionDetailDialog({
                     <Button
                       type="button"
                       variant="outline"
+                      className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
                       disabled={busy}
                       onClick={() => {
                         setEditing(false);
@@ -265,7 +274,12 @@ export function SessionDetailDialog({
                     >
                       Cancel
                     </Button>
-                    <Button type="button" disabled={busy} onClick={handleSave}>
+                    <Button
+                      type="button"
+                      className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
+                      disabled={busy}
+                      onClick={handleSave}
+                    >
                       {busy ? 'Saving…' : 'Save Changes'}
                     </Button>
                   </div>
@@ -273,7 +287,9 @@ export function SessionDetailDialog({
               ) : (
                 /* View Mode */
                 <div className="space-y-4">
-                  <div className="grid gap-3 rounded-lg border p-4 text-sm sm:grid-cols-2">
+                  <div className="relative overflow-hidden rounded-2xl border border-white/70 bg-white/50 p-4 text-sm backdrop-blur-sm dark:border-white/12 dark:bg-white/[0.04]">
+                    <HelloDocPatternOverlay className="opacity-45" />
+                    <div className="relative z-10 grid gap-3 sm:grid-cols-2">
                     <div>
                       <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         <Stethoscope className="size-3.5" /> Doctor
@@ -339,17 +355,18 @@ export function SessionDetailDialog({
                         {formatClinicDateTime(session.closedAt, session.timezone)}
                       </p>
                     </div>
+                    </div>
                   </div>
 
                   {session.cancellationReason ? (
-                    <div className="rounded-md border border-destructive/20 bg-destructive/5 p-3 text-xs">
+                    <div className="rounded-2xl border border-destructive/20 bg-destructive/5 p-3 text-xs">
                       <span className="font-semibold text-destructive">Cancellation reason:</span>{' '}
                       {session.cancellationReason}
                     </div>
                   ) : null}
 
                   {session.pauseHistory && session.pauseHistory.length > 0 ? (
-                    <div className="rounded-lg border border-border bg-muted/20 p-3.5 space-y-2">
+                    <div className="space-y-2 rounded-2xl border border-white/70 bg-white/50 p-3.5 backdrop-blur-sm dark:border-white/12 dark:bg-white/[0.04]">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                         <PauseCircle className="size-3.5 text-amber-600 dark:text-amber-400" />
                         Pause History ({session.pauseHistory.length})
@@ -358,7 +375,7 @@ export function SessionDetailDialog({
                         {session.pauseHistory.map((item) => (
                           <div
                             key={item.id}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-background px-2.5 py-1.5 text-xs"
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/60 bg-white/60 px-3 py-1.5 text-xs dark:border-white/10 dark:bg-slate-900/50"
                           >
                             <span className="font-medium text-foreground">
                               {item.reason || 'No reason recorded'}
@@ -377,6 +394,7 @@ export function SessionDetailDialog({
                     {session.status === 'SCHEDULED' || session.status === 'OPEN' ? (
                       <Button
                         type="button"
+                        className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
                         onClick={() => {
                           onOpenChange(false);
                           if (onBookAppointment) {
@@ -391,12 +409,18 @@ export function SessionDetailDialog({
                         Book Appointment
                       </Button>
                     ) : null}
-                    <Button asChild type="button" variant="secondary">
+                    <Button
+                      asChild
+                      type="button"
+                      variant="outline"
+                      className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+                    >
                       <Link to={`/sessions/${session.id}/queue`}>Queue Board</Link>
                     </Button>
                     <Button
                       type="button"
                       variant="outline"
+                      className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
                       onClick={() => {
                         onOpenChange(false);
                         navigate(`/doctors/${session.doctorId}`);

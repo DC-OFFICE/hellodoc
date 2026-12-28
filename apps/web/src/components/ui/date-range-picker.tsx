@@ -16,6 +16,13 @@ import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, X } from 'lucide-r
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 
 export interface DateRangeValue {
@@ -358,7 +365,7 @@ export function DateRangePicker({
         align={align}
         avoidCollisions={false}
         onOpenAutoFocus={(e) => e.preventDefault()}
-        className="w-[312px] p-0 shadow-lg"
+        className="w-[312px] rounded-2xl border-white/80 bg-white/95 p-0 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/95"
       >
         {/* Manual date inputs */}
         <div className="grid grid-cols-2 gap-2 border-b border-border p-3">
@@ -377,7 +384,7 @@ export function DateRangePicker({
               }
             }}
             className={cn(
-              'h-8 text-center text-xs tabular-nums',
+              'h-8 rounded-full text-center text-xs tabular-nums',
               activeField === 'from' && 'border-primary ring-1 ring-primary',
             )}
           />
@@ -396,7 +403,7 @@ export function DateRangePicker({
               }
             }}
             className={cn(
-              'h-8 text-center text-xs tabular-nums',
+              'h-8 rounded-full text-center text-xs tabular-nums',
               activeField === 'to' && 'border-primary ring-1 ring-primary',
             )}
           />
@@ -411,41 +418,53 @@ export function DateRangePicker({
               size="icon-xs"
               aria-label="Previous month"
               onClick={() => setViewMonth((prev) => subMonths(prev, 1))}
-              className="size-7 shrink-0"
+              className="size-7 shrink-0 rounded-full"
             >
               <ChevronLeft className="size-3.5" />
             </Button>
 
-            <div className="flex items-center gap-1">
-              <select
-                aria-label="Month"
-                value={viewMonth.getMonth()}
-                onChange={(e) =>
-                  setViewMonth(new Date(viewMonth.getFullYear(), Number(e.target.value), 1))
+            <div className="flex items-center gap-1.5">
+              <Select
+                value={String(viewMonth.getMonth())}
+                onValueChange={(val) =>
+                  setViewMonth(new Date(viewMonth.getFullYear(), Number(val), 1))
                 }
-                className="h-7 cursor-pointer rounded-md bg-transparent px-1.5 text-xs font-semibold text-foreground hover:bg-accent focus:outline-hidden focus:ring-1 focus:ring-ring"
               >
-                {MONTHS.map((label, idx) => (
-                  <option key={label} value={idx} className="bg-popover text-popover-foreground">
-                    {label}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  aria-label="Month"
+                  className="h-7 w-auto gap-1 rounded-full border-white/80 bg-white/70 px-2.5 text-xs font-semibold text-foreground shadow-none backdrop-blur-sm hover:bg-white dark:border-white/15 dark:bg-slate-900/55"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl border-white/80 bg-white/95 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/95">
+                  {MONTHS.map((label, idx) => (
+                    <SelectItem key={label} value={String(idx)} className="rounded-xl text-xs">
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
-              <select
-                aria-label="Year"
-                value={viewMonth.getFullYear()}
-                onChange={(e) =>
-                  setViewMonth(new Date(Number(e.target.value), viewMonth.getMonth(), 1))
+              <Select
+                value={String(viewMonth.getFullYear())}
+                onValueChange={(val) =>
+                  setViewMonth(new Date(Number(val), viewMonth.getMonth(), 1))
                 }
-                className="h-7 cursor-pointer rounded-md bg-transparent px-1.5 text-xs font-semibold text-foreground hover:bg-accent focus:outline-hidden focus:ring-1 focus:ring-ring"
               >
-                {YEARS.map((yr) => (
-                  <option key={yr} value={yr} className="bg-popover text-popover-foreground">
-                    {yr}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  aria-label="Year"
+                  className="h-7 w-auto gap-1 rounded-full border-white/80 bg-white/70 px-2.5 text-xs font-semibold text-foreground shadow-none backdrop-blur-sm hover:bg-white dark:border-white/15 dark:bg-slate-900/55"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl border-white/80 bg-white/95 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/95">
+                  {YEARS.map((yr) => (
+                    <SelectItem key={yr} value={String(yr)} className="rounded-xl text-xs">
+                      {yr}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <Button
@@ -454,7 +473,7 @@ export function DateRangePicker({
               size="icon-xs"
               aria-label="Next month"
               onClick={() => setViewMonth((prev) => addMonths(prev, 1))}
-              className="size-7 shrink-0"
+              className="size-7 shrink-0 rounded-full"
             >
               <ChevronRight className="size-3.5" />
             </Button>

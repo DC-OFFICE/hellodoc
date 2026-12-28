@@ -1,6 +1,8 @@
 import { CalendarPlus } from 'lucide-react';
 import { ResetButton } from '@/components/action-buttons';
 import { Button } from '@/components/ui/button';
+import { GLASS_ICON_CIRCLE } from '@/features/dashboard/glass';
+import { cn } from '@/lib/utils';
 
 export function SessionEmptyState({
   variant,
@@ -18,14 +20,14 @@ export function SessionEmptyState({
         <p className="text-sm text-muted-foreground">
           Try adjusting search, doctor, dates or status.
         </p>
-        {onReset ? <ResetButton onClick={onReset} /> : null}
+        {onReset ? <ResetButton onClick={onReset} className="rounded-full" /> : null}
       </div>
     );
   }
 
   return (
     <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">
-      <div className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+      <div className={cn(GLASS_ICON_CIRCLE, 'size-12 text-[#2563EB] dark:text-sky-400')}>
         <CalendarPlus className="size-5" />
       </div>
       <div>
@@ -34,7 +36,11 @@ export function SessionEmptyState({
           Create your first session to start organizing doctor availability.
         </p>
       </div>
-      <Button type="button" onClick={onCreate}>
+      <Button
+        type="button"
+        onClick={onCreate}
+        className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
+      >
         <CalendarPlus className="size-4" />
         Create Session
       </Button>

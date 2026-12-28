@@ -62,12 +62,19 @@ export function SessionCancelDialog({
           {error ? <p className="text-sm text-red-700">{error}</p> : null}
         </div>
         <DialogFooter>
-          <Button type="button" variant="outline" disabled={busy} onClick={close}>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+            disabled={busy}
+            onClick={close}
+          >
             Keep session
           </Button>
           <Button
             type="button"
             variant="destructive"
+            className="h-9 cursor-pointer rounded-full px-4 text-xs font-semibold"
             disabled={busy || reason.trim().length < 3}
             onClick={async () => {
               setBusy(true);
