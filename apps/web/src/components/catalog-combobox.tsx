@@ -62,7 +62,11 @@ export function CatalogCombobox({
           value={q}
           placeholder={`Search ${label.toLowerCase()}…`}
           aria-invalid={Boolean(error)}
-          className={q || value ? 'pr-8' : undefined}
+          className={
+            q || value
+              ? 'h-9 rounded-full border-white/80 bg-white/70 pr-8 pl-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55'
+              : 'h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55'
+          }
           onFocus={() => setOpen(true)}
           onChange={(e) => {
             setQ(e.target.value);
@@ -82,21 +86,21 @@ export function CatalogCombobox({
               setOpen(true);
               inputRef.current?.focus();
             }}
-            className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <X className="size-3.5" />
           </button>
         ) : null}
         {listShown ? (
           <div
-            className="absolute left-0 right-0 top-full z-50 mt-1 max-h-48 w-full overflow-auto rounded-md border border-border bg-popover text-popover-foreground shadow-md"
+            className="absolute left-0 right-0 top-full z-50 mt-1.5 max-h-48 w-full overflow-auto rounded-2xl border border-white/80 bg-white/95 p-1 text-popover-foreground shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/95"
             onMouseDown={(e) => e.preventDefault()}
           >
             {items.map((item) => (
               <button
                 key={item.id}
                 type="button"
-                className="block w-full cursor-pointer px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground"
+                className="block w-full cursor-pointer rounded-xl px-3 py-2 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground"
                 onClick={() => {
                   onChange(item.id, item.name);
                   setQ(item.name);

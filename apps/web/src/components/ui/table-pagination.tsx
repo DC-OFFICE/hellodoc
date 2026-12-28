@@ -1,3 +1,5 @@
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import {
   Pagination,
   PaginationContent,
@@ -24,7 +26,7 @@ export interface TablePaginationProps {
   onPageChange: (newOffset: number) => void;
   onLimitChange: (newLimit: number) => void;
   disabled?: boolean;
-  variant?: 'default' | 'pill';
+  variant?: 'default' | 'pill' | 'compact';
   className?: string;
 }
 
@@ -79,6 +81,48 @@ export function TablePagination({
   };
 
   const pageItems = buildPageItems(currentPage, pageCount);
+
+  if (variant === 'compact') {
+    return (
+      <div
+        className={cn(
+          'flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground',
+          className,
+        )}
+      >
+        <span className="tabular-nums">
+          Showing {from}–{to} of {total}
+        </span>
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 cursor-pointer rounded-full border-white/80 bg-white/70 px-2.5 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+            disabled={!canPrevious}
+            onClick={() => goToPage(currentPage - 1)}
+          >
+            <ChevronLeft className="size-3.5" />
+            Prev
+          </Button>
+          <span className="px-1.5 font-medium text-foreground tabular-nums">
+            {currentPage} / {pageCount}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 cursor-pointer rounded-full border-white/80 bg-white/70 px-2.5 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+            disabled={!canNext}
+            onClick={() => goToPage(currentPage + 1)}
+          >
+            Next
+            <ChevronRight className="size-3.5" />
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

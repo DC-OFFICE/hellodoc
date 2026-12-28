@@ -1,8 +1,15 @@
 import * as React from 'react';
-import { DayPicker } from 'react-day-picker';
+import { DayPicker, type DropdownProps } from 'react-day-picker';
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { buttonVariants } from '@/components/ui/button';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 
 import 'react-day-picker/style.css';
 
@@ -25,11 +32,11 @@ function Calendar({ className, classNames, showOutsideDays = true, ...props }: C
         nav: 'flex items-center gap-1',
         button_previous: cn(
           buttonVariants({ variant: 'outline' }),
-          'absolute left-1 top-1 size-8 rounded-lg bg-background p-0 text-foreground/80 hover:bg-muted',
+          'absolute left-1 top-1 size-8 rounded-full bg-background p-0 text-foreground/80 hover:bg-muted',
         ),
         button_next: cn(
           buttonVariants({ variant: 'outline' }),
-          'absolute right-1 top-1 size-8 rounded-lg bg-background p-0 text-foreground/80 hover:bg-muted',
+          'absolute right-1 top-1 size-8 rounded-full bg-background p-0 text-foreground/80 hover:bg-muted',
         ),
         month_grid: 'w-full border-collapse space-y-1',
         weekdays: 'flex',
@@ -50,6 +57,35 @@ function Calendar({ className, classNames, showOutsideDays = true, ...props }: C
         ...classNames,
       }}
       components={{
+        Dropdown: ({ value, onChange, options, 'aria-label': ariaLabel }: DropdownProps) => (
+          <Select
+            value={value != null ? String(value) : undefined}
+            onValueChange={(next) => {
+              onChange?.({
+                target: { value: next },
+              } as unknown as React.ChangeEvent<HTMLSelectElement>);
+            }}
+          >
+            <SelectTrigger
+              aria-label={ariaLabel}
+              className="h-7 w-auto gap-1 rounded-full border-white/80 bg-white/70 px-2.5 text-xs font-semibold text-foreground shadow-none backdrop-blur-sm hover:bg-white dark:border-white/15 dark:bg-slate-900/55"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="rounded-2xl border-white/80 bg-white/95 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/95">
+              {options?.map((opt) => (
+                <SelectItem
+                  key={opt.value}
+                  value={String(opt.value)}
+                  disabled={opt.disabled}
+                  className="rounded-xl text-xs"
+                >
+                  {opt.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ),
         Chevron: ({ orientation }) => {
           if (orientation === 'left') return <ChevronLeft className="size-4" />;
           if (orientation === 'right') return <ChevronRight className="size-4" />;

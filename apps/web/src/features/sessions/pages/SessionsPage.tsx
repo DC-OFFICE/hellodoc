@@ -9,6 +9,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { LIQUID_GLASS_CARD } from '@/features/dashboard/glass';
 import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import type { ConsultationSession, Doctor } from '@/lib/clinic-types';
@@ -277,7 +278,7 @@ export function SessionsPage() {
       scheduledCapacity,
       cancelledCount,
       openCount,
-      rangeLabel: `Next 90 days from ${today}`,
+      rangeLabel: 'In next 90 days',
     };
   }, [summarySource, hasEverLoaded]);
 
@@ -307,7 +308,7 @@ export function SessionsPage() {
         }}
       />
 
-      <Card className="shadow-none">
+      <Card className={LIQUID_GLASS_CARD}>
         <CardContent className="space-y-4 pt-5">
           <SessionsToolbar
             filters={filters}

@@ -285,10 +285,17 @@ export function ClinicLayout({ title }: { title?: string }) {
       {/* min-w-0: wide tables scroll inside their own container instead of widening the page on tablets. */}
       <SidebarInset className="relative min-w-0 bg-background">
         {location.pathname === '/dashboard' ||
+        location.pathname === '/doctors' ||
+        location.pathname.startsWith('/doctors/') ||
+        location.pathname === '/sessions' ||
+        location.pathname.startsWith('/sessions/') ||
+        location.pathname === '/patients' ||
+        location.pathname.startsWith('/patients/') ||
+        location.pathname === '/appointments' ||
+        location.pathname.startsWith('/appointments/') ||
         location.pathname === '/doctor/worklist' ||
         location.pathname === '/doctor/calendar' ||
-        location.pathname.startsWith('/consultations/') ||
-        (isDoctor && location.pathname.startsWith('/patients/')) ? (
+        location.pathname.startsWith('/consultations/') ? (
           <div
             aria-hidden="true"
             className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
@@ -311,12 +318,12 @@ export function ClinicLayout({ title }: { title?: string }) {
                 backgroundColor: isDoctor ? doctorTheme.glowMid : 'rgba(147, 197, 253, 0.25)',
               }}
             />
-            {isDoctor ? (
-              <div
-                className="absolute -bottom-24 -left-20 h-[360px] w-[380px] rounded-full blur-3xl transition-colors duration-300"
-                style={{ backgroundColor: doctorTheme.glowBottomLeft }}
-              />
-            ) : null}
+            <div
+              className="absolute -bottom-24 -left-20 h-[360px] w-[380px] rounded-full blur-3xl transition-colors duration-300"
+              style={{
+                backgroundColor: isDoctor ? doctorTheme.glowBottomLeft : 'rgba(59, 130, 246, 0.20)',
+              }}
+            />
           </div>
         ) : null}
         <header

@@ -16,6 +16,13 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
 import { isSriLankanMobile, sanitizePhoneInput, SRI_LANKA_MOBILE_MESSAGE } from '@/lib/phone';
@@ -203,7 +210,7 @@ function RelationshipCombobox({
           variant="outline"
           role="combobox"
           aria-expanded={open}
-          className="h-9 w-full justify-between bg-background px-3 text-sm font-normal text-foreground hover:bg-background"
+          className="h-9 w-full justify-between rounded-full border-white/80 bg-white/70 px-3.5 text-sm font-normal text-foreground shadow-2xs backdrop-blur-sm hover:bg-white/90 dark:border-white/15 dark:bg-slate-900/55"
         >
           <span className={cn('truncate', !value && 'text-muted-foreground')}>
             {value || 'Select relationship (optional)'}
@@ -228,14 +235,20 @@ function RelationshipCombobox({
           </span>
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[--radix-popover-trigger-width] p-2" align="start">
+      <PopoverContent
+        className="w-[--radix-popover-trigger-width] rounded-2xl border-white/80 bg-white/95 p-2 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/95"
+        align="start"
+      >
         <div className="relative mb-2">
-          <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             placeholder="Search relationship…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className={cn('h-8 pl-7 text-xs', search && 'pr-7')}
+            className={cn(
+              'h-8 rounded-full border-white/80 bg-white/70 pl-8 text-xs dark:border-white/15 dark:bg-slate-900/55',
+              search && 'pr-7',
+            )}
             autoFocus
           />
           {search ? (
@@ -552,10 +565,10 @@ export function PatientFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[90vh] w-full max-w-2xl flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+        <DialogHeader className="shrink-0 px-6 pt-6 pb-2 text-left">
           <DialogTitle className="flex items-center gap-2">
-            <UserPlus className="size-5 text-primary" />
+            <UserPlus className="size-5 text-[#2563EB] dark:text-sky-400" />
             {isEdit ? 'Edit Patient' : 'Register Patient'}
           </DialogTitle>
           <DialogDescription>
@@ -565,8 +578,9 @@ export function PatientFormDialog({
           </DialogDescription>
         </DialogHeader>
 
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-2">
         {matches.length > 0 ? (
-          <Alert variant="destructive" className="my-2 border-amber-300 bg-amber-50 text-amber-900">
+          <Alert variant="destructive" className="my-2 rounded-2xl border-amber-300 bg-amber-50 text-amber-900">
             <AlertCircle className="size-4 text-amber-700" />
             <AlertTitle className="text-amber-900">
               {dupCode === 'POSSIBLE_DUPLICATE'
@@ -592,7 +606,7 @@ export function PatientFormDialog({
           </Alert>
         ) : null}
 
-        <form className="space-y-5" onSubmit={onSubmit} noValidate>
+        <form id="patient-form-dialog" className="space-y-5" onSubmit={onSubmit} noValidate>
           {/* Personal information */}
           <section className="space-y-3">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -604,6 +618,7 @@ export function PatientFormDialog({
                 <Input
                   id="fullName"
                   placeholder="e.g. Kasun Silva"
+                  className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                   {...form.register('fullName', {
                     onChange: (e) => {
                       if (!preferredNameEdited) {
@@ -624,6 +639,7 @@ export function PatientFormDialog({
                 <Input
                   id="preferredName"
                   placeholder="Optional nickname / familiar name"
+                  className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                   {...form.register('preferredName', {
                     onChange: () => {
                       setPreferredNameEdited(true);
@@ -634,17 +650,28 @@ export function PatientFormDialog({
 
               <div className="space-y-1.5">
                 <Label htmlFor="sex">Sex</Label>
-                <select
-                  id="sex"
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
-                  {...form.register('sex')}
+                <Select
+                  value={form.watch('sex') || 'UNSET'}
+                  onValueChange={(val) =>
+                    form.setValue('sex', (val === 'UNSET' ? '' : val) as FormValues['sex'], {
+                      shouldValidate: true,
+                    })
+                  }
                 >
-                  <option value="">Not recorded</option>
-                  <option value="MALE">Male</option>
-                  <option value="FEMALE">Female</option>
-                  <option value="OTHER">Other</option>
-                  <option value="UNKNOWN">Unknown</option>
-                </select>
+                  <SelectTrigger
+                    id="sex"
+                    className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
+                  >
+                    <SelectValue placeholder="Not recorded" />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
+                    <SelectItem value="UNSET" className="rounded-xl">Not recorded</SelectItem>
+                    <SelectItem value="MALE" className="rounded-xl">Male</SelectItem>
+                    <SelectItem value="FEMALE" className="rounded-xl">Female</SelectItem>
+                    <SelectItem value="OTHER" className="rounded-xl">Other</SelectItem>
+                    <SelectItem value="UNKNOWN" className="rounded-xl">Unknown</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
 
               <div className="space-y-1.5">
@@ -653,6 +680,7 @@ export function PatientFormDialog({
                   id="dateOfBirth"
                   type="date"
                   max={new Date().toISOString().split('T')[0]}
+                  className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                   {...form.register('dateOfBirth', {
                     onChange: (e) => {
                       const dobVal = e.target.value;
@@ -675,6 +703,7 @@ export function PatientFormDialog({
                   id="approximateAgeYears"
                   placeholder="e.g. 35 (if DOB unknown)"
                   inputMode="numeric"
+                  className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                   {...form.register('approximateAgeYears')}
                 />
                 {form.formState.errors.approximateAgeYears ? (
@@ -700,6 +729,7 @@ export function PatientFormDialog({
                   inputMode="numeric"
                   maxLength={10}
                   placeholder="0771234567"
+                  className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                   aria-invalid={Boolean(form.formState.errors.primaryPhone)}
                   {...form.register('primaryPhone', {
                     onChange: (e) => {
@@ -722,6 +752,7 @@ export function PatientFormDialog({
                   inputMode="numeric"
                   maxLength={10}
                   placeholder="Optional secondary"
+                  className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                   aria-invalid={Boolean(form.formState.errors.secondaryPhone)}
                   {...form.register('secondaryPhone', {
                     onChange: (e) => {
@@ -741,6 +772,7 @@ export function PatientFormDialog({
                 <Input
                   id="guardianName"
                   placeholder="Name if minor / dependent"
+                  className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                   {...form.register('guardianName')}
                 />
               </div>
@@ -761,6 +793,7 @@ export function PatientFormDialog({
                   inputMode="numeric"
                   maxLength={10}
                   placeholder="0771234567"
+                  className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                   aria-invalid={Boolean(form.formState.errors.guardianPhone)}
                   {...form.register('guardianPhone', {
                     onChange: (e) => {
@@ -782,6 +815,7 @@ export function PatientFormDialog({
                 <Input
                   id="contactExceptionReason"
                   placeholder="Required ONLY if no phone provided"
+                  className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                   {...form.register('contactExceptionReason')}
                 />
               </div>
@@ -791,6 +825,7 @@ export function PatientFormDialog({
                 <Input
                   id="address"
                   placeholder="Optional street address / town"
+                  className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                   {...form.register('address')}
                 />
               </div>
@@ -798,7 +833,7 @@ export function PatientFormDialog({
           </section>
 
           {review && dupCode ? (
-            <div className="rounded-lg border border-amber-300 bg-amber-50/70 p-3 text-xs text-amber-900 space-y-2">
+            <div className="rounded-2xl border border-amber-300 bg-amber-50/70 p-3 text-xs text-amber-900 space-y-2">
               <p className="font-semibold">Confirmation required to proceed:</p>
               {dupCode === 'POSSIBLE_DUPLICATE' ? (
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -826,30 +861,37 @@ export function PatientFormDialog({
           {serverError ? (
             <p className="text-xs text-destructive font-medium">{serverError}</p>
           ) : null}
-
-          <DialogFooter className="gap-2 sm:justify-between">
-            <div className="text-xs text-muted-foreground self-center">
-              {summary.name !== '—' ? (
-                <span>
-                  Registering: <strong>{summary.name}</strong>
-                </span>
-              ) : null}
-            </div>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={submitting}
-                onClick={() => onOpenChange(false)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={submitting}>
-                {submitting ? 'Saving…' : isEdit ? 'Save Changes' : review ? 'Confirm & Register' : 'Review & Register'}
-              </Button>
-            </div>
-          </DialogFooter>
         </form>
+        </div>
+
+        <DialogFooter className="shrink-0 gap-2 px-6 pt-3 pb-6 sm:justify-between">
+          <div className="text-xs text-muted-foreground self-center">
+            {summary.name !== '—' ? (
+              <span>
+                Registering: <strong>{summary.name}</strong>
+              </span>
+            ) : null}
+          </div>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+              disabled={submitting}
+              onClick={() => onOpenChange(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="patient-form-dialog"
+              className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
+              disabled={submitting}
+            >
+              {submitting ? 'Saving…' : isEdit ? 'Save Changes' : review ? 'Confirm & Register' : 'Review & Register'}
+            </Button>
+          </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
