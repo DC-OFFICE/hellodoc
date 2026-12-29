@@ -14,8 +14,10 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { GLASS_ICON_CIRCLE, LIQUID_GLASS_SUBCARD } from '@/features/dashboard/glass';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
+import { cn } from '@/lib/utils';
 
 export type ServiceRecord = {
   id: string;
@@ -180,149 +182,166 @@ export function ServiceFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Tag className="size-5 text-primary" />
-              {isEdit ? 'Edit Service' : 'Add New Billing Service'}
-            </DialogTitle>
-            <DialogDescription>
-              {isEdit
-                ? `Updating pricing and billing properties for code: ${service?.code}`
-                : 'Register a clinical consultation, pharmacy category, procedure, or diagnostic service.'}
-            </DialogDescription>
+      <DialogContent className="max-h-[90vh] max-w-xl overflow-hidden rounded-3xl border-white/80 bg-white/90 p-0 shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-slate-900/90">
+        <form onSubmit={handleSubmit} className="flex max-h-[90vh] flex-col">
+          <DialogHeader className="border-b border-white/60 px-6 pt-6 pb-4 dark:border-white/10">
+            <div className="flex items-center gap-3">
+              <div className={GLASS_ICON_CIRCLE}>
+                <Tag className="size-4 text-[#2563EB] dark:text-sky-400" />
+              </div>
+              <div>
+                <DialogTitle className="text-base font-semibold">
+                  {isEdit ? 'Edit Service' : 'Add New Billing Service'}
+                </DialogTitle>
+                <DialogDescription className="mt-0.5 text-xs">
+                  {isEdit
+                    ? `Updating pricing and billing properties for code: ${service?.code}`
+                    : 'Register a clinical consultation, pharmacy category, procedure, or diagnostic service.'}
+                </DialogDescription>
+              </div>
+            </div>
           </DialogHeader>
 
-          {error && (
-            <Alert variant="destructive">
-              <AlertCircle className="size-4" />
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
+          <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
+            {error && (
+              <Alert variant="destructive" className="rounded-2xl">
+                <AlertCircle className="size-4" />
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
 
-          {!isEdit && (
-            <div className="rounded-lg border bg-muted/40 p-3 space-y-2">
-              <p className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-                <Layers className="size-3.5" />
-                Quick presets:
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {COMMON_PRESETS.map((preset) => (
-                  <button
-                    key={preset.code}
-                    type="button"
-                    onClick={() => applyPreset(preset)}
-                    className="inline-flex items-center text-xs px-2.5 py-1 rounded-md border bg-background hover:bg-accent text-foreground transition-colors"
-                  >
-                    {preset.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="service-code">
-                Service Code <span className="text-destructive">*</span>
-              </Label>
-              {isEdit ? (
-                <div className="pt-1">
-                  <Badge tone="suspended" className="font-mono text-sm px-2.5 py-1">
-                    {code}
-                  </Badge>
+            {!isEdit && (
+              <div className={cn(LIQUID_GLASS_SUBCARD, 'space-y-2.5 p-3.5 hover:bg-white/45 dark:hover:bg-white/[0.04]')}>
+                <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <Layers className="size-3.5 text-[#2563EB] dark:text-sky-400" />
+                  Quick presets
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {COMMON_PRESETS.map((preset) => (
+                    <button
+                      key={preset.code}
+                      type="button"
+                      onClick={() => applyPreset(preset)}
+                      className="inline-flex cursor-pointer items-center rounded-full border border-white/80 bg-white/80 px-3 py-1 text-xs font-medium text-foreground shadow-2xs transition-colors hover:border-[#2563EB]/30 hover:bg-[#2563EB]/10 hover:text-[#2563EB] dark:border-white/15 dark:bg-white/[0.07] dark:hover:bg-white/[0.12]"
+                    >
+                      {preset.name}
+                    </button>
+                  ))}
                 </div>
-              ) : (
-                <Input
-                  id="service-code"
-                  placeholder="e.g. DOC_CONSULT"
-                  value={code}
-                  readOnly
-                  disabled
-                  className="font-mono uppercase bg-muted/50 cursor-not-allowed"
-                  required
-                />
-              )}
-              {!isEdit && (
-                <p className="text-[11px] text-muted-foreground">Unique identifier used in billing.</p>
-              )}
+              </div>
+            )}
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="service-code" className="text-xs font-semibold">
+                  Service Code <span className="text-destructive">*</span>
+                </Label>
+                {isEdit ? (
+                  <div className="pt-1">
+                    <Badge tone="suspended" className="rounded-full px-3 py-1 font-mono text-xs">
+                      {code}
+                    </Badge>
+                  </div>
+                ) : (
+                  <Input
+                    id="service-code"
+                    placeholder="e.g. DOC_CONSULT"
+                    value={code}
+                    readOnly
+                    disabled
+                    className="h-9 cursor-not-allowed rounded-full border-white/80 bg-white/55 font-mono uppercase dark:border-white/15 dark:bg-white/[0.04]"
+                    required
+                  />
+                )}
+                {!isEdit && (
+                  <p className="text-[11px] text-muted-foreground">Unique identifier used in billing.</p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="service-price" className="text-xs font-semibold">
+                  Default Price (LKR) <span className="text-destructive">*</span>
+                </Label>
+                <div className="relative">
+                  <span className="absolute top-1/2 left-3.5 -translate-y-1/2 text-xs font-semibold text-muted-foreground">
+                    LKR
+                  </span>
+                  <Input
+                    id="service-price"
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="1500.00"
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                    className="h-9 rounded-full border-white/80 bg-white/75 pl-12 font-medium tabular-nums shadow-2xs dark:border-white/15 dark:bg-slate-950/55"
+                    required
+                  />
+                </div>
+                <p className="text-[11px] text-muted-foreground">Can be adjusted per invoice at cashier checkout.</p>
+              </div>
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="service-price">
-                Default Price (LKR) <span className="text-destructive">*</span>
+              <Label htmlFor="service-name" className="text-xs font-semibold">
+                Service Name <span className="text-destructive">*</span>
               </Label>
-              <div className="relative">
-                <span className="absolute left-3 top-2.5 text-xs font-semibold text-muted-foreground">
-                  LKR
-                </span>
-                <Input
-                  id="service-price"
-                  type="text"
-                  inputMode="decimal"
-                  placeholder="1500.00"
-                  value={price}
-                  onChange={(e) => setPrice(e.target.value)}
-                  className="pl-12 font-medium"
-                  required
-                />
-              </div>
-              <p className="text-[11px] text-muted-foreground">Can be adjusted per invoice at cashier checkout.</p>
+              <Input
+                id="service-name"
+                placeholder="e.g. Doctor Consultation Fee"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="h-9 rounded-full border-white/80 bg-white/75 shadow-2xs dark:border-white/15 dark:bg-slate-950/55"
+                required
+              />
             </div>
-          </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="service-name">
-              Service Name <span className="text-destructive">*</span>
-            </Label>
-            <Input
-              id="service-name"
-              placeholder="e.g. Doctor Consultation Fee"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="service-desc">Description (Optional)</Label>
-            <Input
-              id="service-desc"
-              placeholder="Clinical details, notes, or patient instructions"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-          </div>
-
-          {isEdit && (
-            <div className="space-y-1.5 flex flex-col justify-center pt-1">
-              <Label htmlFor="service-active" className="cursor-pointer">
-                Active Status
+            <div className="space-y-1.5">
+              <Label htmlFor="service-desc" className="text-xs font-semibold">
+                Description (Optional)
               </Label>
-              <div className="flex items-center gap-3 pt-1">
-                <Switch
-                  id="service-active"
-                  checked={active}
-                  onCheckedChange={setActive}
-                />
-                <span className="text-xs text-muted-foreground">
-                  {active ? 'Available for cashier billing' : 'Deactivated / Hidden from invoices'}
-                </span>
-              </div>
+              <Input
+                id="service-desc"
+                placeholder="Clinical details, notes, or patient instructions"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className="h-9 rounded-full border-white/80 bg-white/75 shadow-2xs dark:border-white/15 dark:bg-slate-950/55"
+              />
             </div>
-          )}
 
-          <DialogFooter className="gap-2 pt-2">
+            {isEdit && (
+              <div className="flex flex-col justify-center space-y-1.5 pt-1">
+                <Label htmlFor="service-active" className="cursor-pointer text-xs font-semibold">
+                  Active Status
+                </Label>
+                <div className="flex items-center gap-3 pt-1">
+                  <Switch
+                    id="service-active"
+                    checked={active}
+                    onCheckedChange={setActive}
+                  />
+                  <span className="text-xs text-muted-foreground">
+                    {active ? 'Available for cashier billing' : 'Deactivated / Hidden from invoices'}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="gap-2 border-t border-white/60 bg-white/40 px-6 py-4 dark:border-white/10 dark:bg-white/[0.02]">
             <Button
               type="button"
               variant="outline"
+              className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 dark:border-white/15 dark:bg-white/[0.06]"
               onClick={() => onOpenChange(false)}
               disabled={submitting}
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={submitting}>
+            <Button
+              type="submit"
+              disabled={submitting}
+              className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-5 font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
+            >
               {submitting ? 'Saving…' : isEdit ? 'Save Changes' : 'Register Service'}
             </Button>
           </DialogFooter>
@@ -370,25 +389,31 @@ export function DeleteServiceDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md rounded-3xl border-white/80 bg-white/90 shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-slate-900/90">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-destructive">
-            <Trash2 className="size-5" />
-            Delete Billing Service
-          </DialogTitle>
-          <DialogDescription>
-            Remove <strong>{service.name}</strong> ({service.code})?
-          </DialogDescription>
+          <div className="flex items-center gap-3">
+            <div className={cn(GLASS_ICON_CIRCLE, 'text-destructive')}>
+              <Trash2 className="size-4" />
+            </div>
+            <div>
+              <DialogTitle className="text-base font-semibold text-destructive">
+                Delete Billing Service
+              </DialogTitle>
+              <DialogDescription className="mt-0.5 text-xs">
+                Remove <strong>{service.name}</strong> ({service.code})?
+              </DialogDescription>
+            </div>
+          </div>
         </DialogHeader>
 
         {error && (
-          <Alert variant="destructive">
+          <Alert variant="destructive" className="rounded-2xl">
             <AlertCircle className="size-4" />
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
 
-        <p className="rounded-md border border-amber-200 bg-amber-50/50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-200">
+        <p className="rounded-2xl border border-amber-200 bg-amber-50/60 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/25 dark:text-amber-200">
           Services used in past invoices will be archived instead of deleted.
         </p>
 
@@ -396,6 +421,7 @@ export function DeleteServiceDialog({
           <Button
             type="button"
             variant="outline"
+            className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 dark:border-white/15 dark:bg-white/[0.06]"
             onClick={() => onOpenChange(false)}
             disabled={submitting}
           >
@@ -404,6 +430,7 @@ export function DeleteServiceDialog({
           <Button
             type="button"
             variant="destructive"
+            className="h-9 cursor-pointer rounded-full px-5 font-semibold"
             onClick={handleDelete}
             disabled={submitting}
           >

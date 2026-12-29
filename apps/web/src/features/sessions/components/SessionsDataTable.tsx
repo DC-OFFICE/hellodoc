@@ -74,7 +74,7 @@ export function SessionsDataTable({
             type="button"
             variant="ghost"
             size="sm"
-            className="-ml-3 h-8"
+            className="-ml-2 h-8 px-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase hover:bg-transparent hover:text-foreground"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
             Doctor
@@ -111,7 +111,7 @@ export function SessionsDataTable({
             type="button"
             variant="ghost"
             size="sm"
-            className="-ml-3 h-8"
+            className="-ml-2 h-8 px-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase hover:bg-transparent hover:text-foreground"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
             Date
@@ -129,7 +129,7 @@ export function SessionsDataTable({
             type="button"
             variant="ghost"
             size="sm"
-            className="-ml-3 h-8"
+            className="-ml-2 h-8 px-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase hover:bg-transparent hover:text-foreground"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
             Time
@@ -153,7 +153,11 @@ export function SessionsDataTable({
         id: 'duration',
         accessorFn: (row) =>
           new Date(row.endAt).getTime() - new Date(row.startAt).getTime(),
-        header: 'Duration',
+        header: () => (
+          <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+            Duration
+          </span>
+        ),
         cell: ({ row }) => formatSessionDuration(row.original.startAt, row.original.endAt),
       },
       {
@@ -163,7 +167,7 @@ export function SessionsDataTable({
             type="button"
             variant="ghost"
             size="sm"
-            className="-ml-3 h-8"
+            className="-ml-2 h-8 px-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase hover:bg-transparent hover:text-foreground"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
             Capacity
@@ -181,7 +185,7 @@ export function SessionsDataTable({
             type="button"
             variant="ghost"
             size="sm"
-            className="-ml-3 h-8"
+            className="-ml-2 h-8 px-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase hover:bg-transparent hover:text-foreground"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
             Status
@@ -192,7 +196,11 @@ export function SessionsDataTable({
       },
       {
         id: 'actions',
-        header: () => <div className="text-right">Actions</div>,
+        header: () => (
+          <div className="text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+            Actions
+          </div>
+        ),
         enableSorting: false,
         cell: ({ row }) => {
           const session = row.original;
@@ -272,53 +280,51 @@ export function SessionsDataTable({
   });
 
   return (
-    <div className="space-y-3">
-      <div className="overflow-hidden rounded-2xl border border-white/65 bg-white/40 backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.03]">
-        <Table>
-          <TableHeader>
-            {table.getHeaderGroups().map((hg) => (
-              <TableRow key={hg.id} className="border-white/50 bg-white/40 hover:bg-white/40 dark:border-white/10 dark:bg-white/[0.03] dark:hover:bg-white/[0.03]">
-                {hg.headers.map((header) => (
-                  <TableHead key={header.id}>
-                    {header.isPlaceholder
-                      ? null
-                      : flexRender(header.column.columnDef.header, header.getContext())}
-                  </TableHead>
-                ))}
-              </TableRow>
-            ))}
-          </TableHeader>
-          <TableBody>
-            {table.getRowModel().rows.map((row) => (
-              <TableRow
-                key={row.id}
-                className="cursor-pointer border-white/50 transition-colors hover:bg-white/55 dark:border-white/10 dark:hover:bg-white/[0.05]"
-                onClick={() => {
-                  if (onSelectSession) onSelectSession(row.original.id, false);
-                  else navigate(`/sessions?detail=${row.original.id}`);
-                }}
-              >
-                {row.getVisibleCells().map((cell) => (
-                  <TableCell key={cell.id} className="whitespace-normal">
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+    <div>
+      <Table>
+        <TableHeader>
+          {table.getHeaderGroups().map((hg) => (
+            <TableRow key={hg.id} className="border-white/50 bg-white/40 hover:bg-white/40 dark:border-white/10 dark:bg-white/[0.03] dark:hover:bg-white/[0.03]">
+              {hg.headers.map((header) => (
+                <TableHead key={header.id} className="h-10 py-2 first:pl-6 last:pr-6">
+                  {header.isPlaceholder
+                    ? null
+                    : flexRender(header.column.columnDef.header, header.getContext())}
+                </TableHead>
+              ))}
+            </TableRow>
+          ))}
+        </TableHeader>
+        <TableBody>
+          {table.getRowModel().rows.map((row) => (
+            <TableRow
+              key={row.id}
+              className="cursor-pointer border-white/50 transition-colors hover:bg-white/55 dark:border-white/10 dark:hover:bg-white/[0.05]"
+              onClick={() => {
+                if (onSelectSession) onSelectSession(row.original.id, false);
+                else navigate(`/sessions?detail=${row.original.id}`);
+              }}
+            >
+              {row.getVisibleCells().map((cell) => (
+                <TableCell key={cell.id} className="py-2.5 whitespace-normal first:pl-6 last:pr-6">
+                  {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
 
-        <div className="border-t border-white/50 bg-white/30 px-4 py-3 dark:border-white/10 dark:bg-white/[0.02]">
-          <TablePagination
-            variant="compact"
-            total={data.length}
-            limit={pageSize}
-            offset={pageIndex * pageSize}
-            pageSizeOptions={[10, 20, 30, 50]}
-            onPageChange={(newOffset) => onPageChange(Math.floor(newOffset / pageSize) + 1)}
-            onLimitChange={onPageSizeChange}
-          />
-        </div>
+      <div className="border-t border-white/50 bg-white/30 px-4 py-3 dark:border-white/10 dark:bg-white/[0.02]">
+        <TablePagination
+          variant="compact"
+          total={data.length}
+          limit={pageSize}
+          offset={pageIndex * pageSize}
+          pageSizeOptions={[10, 20, 30, 50]}
+          onPageChange={(newOffset) => onPageChange(Math.floor(newOffset / pageSize) + 1)}
+          onLimitChange={onPageSizeChange}
+        />
       </div>
 
       <SessionCancelDialog

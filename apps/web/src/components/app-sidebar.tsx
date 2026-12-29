@@ -247,7 +247,11 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
                         asChild
                         isActive={active}
                         tooltip={item.title}
-                        className={isDoctor ? 'rounded-full' : undefined}
+                        className={
+                          isDoctor
+                            ? 'rounded-full'
+                            : 'rounded-xl transition-all data-[active=true]:bg-gradient-to-r data-[active=true]:from-[#2563EB] data-[active=true]:to-[#0EA5E9] data-[active=true]:text-white data-[active=true]:shadow-[0_4px_14px_rgba(37,99,235,0.28)]'
+                        }
                         style={
                           isDoctor && active
                             ? {
