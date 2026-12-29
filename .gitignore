@@ -2,6 +2,8 @@ node_modules/
 dist/
 coverage/
 *.log
+.env
+.env.*
 apps/api/.env
 !.env.example
 !.env*.example
@@ -16,4 +18,3 @@ apps/web/e2e/.auth/
 .playwright-browsers/
 .pg-restore-cluster/
 .tmp/
-config.bat
