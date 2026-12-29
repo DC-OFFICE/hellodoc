@@ -2,7 +2,13 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from 
 import { CurrentSession, Roles } from '../auth/decorators.js';
 import type { AuthenticatedSession } from '../auth/session.service.js';
 import { CatalogsService } from './catalogs.service.js';
-import { CreateCatalogItemDto, ListCatalogQueryDto, UpdateCatalogItemDto } from './dto/catalog.dto.js';
+import {
+  CreateCatalogItemDto,
+  CreateLabTemplateDto,
+  ListCatalogQueryDto,
+  UpdateCatalogItemDto,
+  UpdateLabTemplateDto,
+} from './dto/catalog.dto.js';
 
 @Controller('platform')
 export class PlatformCatalogsController {
@@ -181,5 +187,30 @@ export class PlatformCatalogsController {
     @Body() dto: UpdateCatalogItemDto,
   ) {
     return this.catalogs.update('exam-finding', id, dto, session.userId);
+  }
+
+  @Roles('platform_admin')
+  @Get('lab-templates')
+  listLabTemplates(@Query() query: ListCatalogQueryDto) {
+    return this.catalogs.listLabTemplates(query);
+  }
+
+  @Roles('platform_admin')
+  @Post('lab-templates')
+  createLabTemplate(
+    @CurrentSession() session: AuthenticatedSession,
+    @Body() dto: CreateLabTemplateDto,
+  ) {
+    return this.catalogs.createLabTemplate(dto, session.userId);
+  }
+
+  @Roles('platform_admin')
+  @Patch('lab-templates/:id')
+  updateLabTemplate(
+    @CurrentSession() session: AuthenticatedSession,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateLabTemplateDto,
+  ) {
+    return this.catalogs.updateLabTemplate(id, dto, session.userId);
   }
 }

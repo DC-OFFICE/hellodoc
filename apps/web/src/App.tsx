@@ -14,6 +14,7 @@ import { LoginPage } from '@/pages/login-page';
 import { PlatformAdminPage } from '@/pages/platform-admin-page';
 import { PlatformClinicDetailPage } from '@/pages/platform-clinic-detail-page';
 import { PlatformSmsGatewayPage } from '@/pages/platform-sms-gateway-page';
+import { PlatformLabTemplatesPage } from '@/pages/platform-lab-templates-page';
 import {
   PlatformConditionsPage,
   PlatformPauseReasonsPage,
@@ -113,6 +114,10 @@ export default function App() {
                   <Route
                     path="/platform-admin/conditions"
                     element={<PlatformConditionsPage />}
+                  />
+                  <Route
+                    path="/platform-admin/lab-templates"
+                    element={<PlatformLabTemplatesPage />}
                   />
                 </Route>
 

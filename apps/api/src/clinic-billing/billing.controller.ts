@@ -129,11 +129,13 @@ export class BillingController {
   billableAppointments(
     @CurrentSession() session: AuthenticatedSession,
     @Query('stage') stage?: string,
+    @Query('includePast') includePast?: string,
   ) {
     const normalizedStage = stage?.toUpperCase() === 'RECEPTION' ? 'RECEPTION' : undefined;
+    const includePastBool = includePast?.toLowerCase() === 'true';
     return this.clinicContext
       .resolveFinance(session)
-      .then((ctx) => this.billing.listBillableAppointments(ctx, normalizedStage));
+      .then((ctx) => this.billing.listBillableAppointments(ctx, normalizedStage, includePastBool));
   }
 
   @Roles('clinic_manager', 'clinic_cashier')

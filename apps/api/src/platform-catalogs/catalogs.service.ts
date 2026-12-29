@@ -7,7 +7,13 @@ import {
 import { normalizeCatalogName } from '../common/identifiers.js';
 import { PrismaPlatformService } from '../platform/prisma-platform.service.js';
 import { AuditService } from '../audit/audit.service.js';
-import { CreateCatalogItemDto, ListCatalogQueryDto, UpdateCatalogItemDto } from './dto/catalog.dto.js';
+import {
+  CreateCatalogItemDto,
+  CreateLabTemplateDto,
+  ListCatalogQueryDto,
+  UpdateCatalogItemDto,
+  UpdateLabTemplateDto,
+} from './dto/catalog.dto.js';
 
 type CatalogKind =
   | 'specialization'
@@ -442,5 +448,228 @@ export class CatalogsService {
       throw new BadRequestException(`Invalid or inactive ${kind}`);
     }
     return item;
+  }
+
+  async listLabTemplates(query: ListCatalogQueryDto = {}) {
+    const limit = Math.min(Math.max(query.limit ?? 10, 1), 100);
+    const offset = Math.max(query.offset ?? 0, 0);
+    const q = query.q?.trim();
+    const where = {
+      ...(q
+        ? {
+            OR: [
+              { name: { contains: q, mode: 'insensitive' as const } },
+              { serviceCode: { contains: q, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
+      ...(query.status === 'ACTIVE' ? { active: true } : {}),
+      ...(query.status === 'INACTIVE' ? { active: false } : {}),
+    };
+    const [total, rawItems, activeCount, inactiveCount] = await this.prisma.$transaction([
+      this.prisma.labServiceTemplate.count({ where }),
+      this.prisma.labServiceTemplate.findMany({
+        where,
+        orderBy: [{ active: 'desc' }, { name: 'asc' }],
+        skip: offset,
+        take: limit,
+        include: {
+          items: {
+            orderBy: [{ sortOrder: 'asc' }, { itemName: 'asc' }],
+          },
+        },
+      }),
+      this.prisma.labServiceTemplate.count({ where: { active: true } }),
+      this.prisma.labServiceTemplate.count({ where: { active: false } }),
+    ]);
+
+    return {
+      items: rawItems.map((tpl) => ({
+        id: tpl.id,
+        serviceCode: tpl.serviceCode,
+        name: tpl.name,
+        defaultSellingPrice: Number(tpl.defaultSellingPrice).toFixed(2),
+        active: tpl.active,
+        createdAt: tpl.createdAt.toISOString(),
+        updatedAt: tpl.updatedAt.toISOString(),
+        items: tpl.items.map((item) => ({
+          id: item.id,
+          itemName: item.itemName,
+          measurementType: item.measurementType,
+          defaultQuantity: Number(item.defaultQuantity),
+          sortOrder: item.sortOrder,
+        })),
+      })),
+      total,
+      limit,
+      offset,
+      activeCount,
+      inactiveCount,
+      totalAll: activeCount + inactiveCount,
+    };
+  }
+
+  async listActiveLabTemplates() {
+    const templates = await this.prisma.labServiceTemplate.findMany({
+      where: { active: true },
+      orderBy: { name: 'asc' },
+      include: {
+        items: {
+          orderBy: [{ sortOrder: 'asc' }, { itemName: 'asc' }],
+        },
+      },
+    });
+    return templates.map((tpl) => ({
+      id: tpl.id,
+      serviceCode: tpl.serviceCode,
+      name: tpl.name,
+      defaultSellingPrice: Number(tpl.defaultSellingPrice),
+      items: tpl.items.map((item) => ({
+        itemName: item.itemName,
+        measurementType: item.measurementType,
+        defaultQuantity: Number(item.defaultQuantity),
+      })),
+    }));
+  }
+
+  async createLabTemplate(dto: CreateLabTemplateDto, actorId: string) {
+    const name = dto.name.trim();
+    const serviceCode = dto.serviceCode.trim().toUpperCase();
+    const nameNormalized = normalizeCatalogName(name);
+    if (!nameNormalized) {
+      throw new BadRequestException('Invalid lab service name');
+    }
+
+    const items = (dto.items ?? []).map((item, idx) => ({
+      itemName: item.itemName.trim(),
+      measurementType: (item.measurementType?.trim() || 'PCS').toUpperCase(),
+      defaultQuantity: item.defaultQuantity,
+      sortOrder: idx + 1,
+    }));
+
+    try {
+      const created = await this.prisma.labServiceTemplate.create({
+        data: {
+          serviceCode,
+          name,
+          nameNormalized,
+          defaultSellingPrice: dto.defaultSellingPrice,
+          items: {
+            create: items,
+          },
+        },
+        include: {
+          items: {
+            orderBy: [{ sortOrder: 'asc' }, { itemName: 'asc' }],
+          },
+        },
+      });
+
+      await this.audit.record({
+        actorId,
+        action: 'lab-template.created',
+        targetType: 'lab-template',
+        targetId: created.id,
+        metadata: { serviceCode, name, itemCount: items.length },
+      });
+
+      return {
+        ...created,
+        defaultSellingPrice: Number(created.defaultSellingPrice).toFixed(2),
+        items: created.items.map((i) => ({
+          ...i,
+          defaultQuantity: Number(i.defaultQuantity),
+        })),
+      };
+    } catch (error) {
+      if ((error as { code?: string }).code === 'P2002') {
+        throw new ConflictException('A lab service template with this code or name already exists');
+      }
+      throw error;
+    }
+  }
+
+  async updateLabTemplate(id: string, dto: UpdateLabTemplateDto, actorId: string) {
+    const existing = await this.prisma.labServiceTemplate.findUnique({ where: { id } });
+    if (!existing) {
+      throw new NotFoundException('Lab service template not found');
+    }
+
+    const data: {
+      serviceCode?: string;
+      name?: string;
+      nameNormalized?: string;
+      defaultSellingPrice?: number;
+      active?: boolean;
+    } = {};
+
+    if (dto.serviceCode !== undefined) {
+      data.serviceCode = dto.serviceCode.trim().toUpperCase();
+    }
+    if (dto.name !== undefined) {
+      const name = dto.name.trim();
+      const nameNormalized = normalizeCatalogName(name);
+      if (!nameNormalized) {
+        throw new BadRequestException('Invalid lab service name');
+      }
+      data.name = name;
+      data.nameNormalized = nameNormalized;
+    }
+    if (dto.defaultSellingPrice !== undefined) {
+      data.defaultSellingPrice = dto.defaultSellingPrice;
+    }
+    if (dto.active !== undefined) {
+      data.active = dto.active;
+    }
+
+    try {
+      const updated = await this.prisma.$transaction(async (tx) => {
+        if (dto.items !== undefined) {
+          await tx.labServiceTemplateItem.deleteMany({ where: { templateId: id } });
+          if (dto.items.length > 0) {
+            await tx.labServiceTemplateItem.createMany({
+              data: dto.items.map((item, idx) => ({
+                templateId: id,
+                itemName: item.itemName.trim(),
+                measurementType: (item.measurementType?.trim() || 'PCS').toUpperCase(),
+                defaultQuantity: item.defaultQuantity,
+                sortOrder: idx + 1,
+              })),
+            });
+          }
+        }
+        return tx.labServiceTemplate.update({
+          where: { id },
+          data,
+          include: {
+            items: {
+              orderBy: [{ sortOrder: 'asc' }, { itemName: 'asc' }],
+            },
+          },
+        });
+      });
+
+      await this.audit.record({
+        actorId,
+        action: 'lab-template.updated',
+        targetType: 'lab-template',
+        targetId: id,
+        metadata: { ...data, itemsUpdated: dto.items !== undefined },
+      });
+
+      return {
+        ...updated,
+        defaultSellingPrice: Number(updated.defaultSellingPrice).toFixed(2),
+        items: updated.items.map((i) => ({
+          ...i,
+          defaultQuantity: Number(i.defaultQuantity),
+        })),
+      };
+    } catch (error) {
+      if ((error as { code?: string }).code === 'P2002') {
+        throw new ConflictException('A lab service template with this code or name already exists');
+      }
+      throw error;
+    }
   }
 }

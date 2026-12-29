@@ -1670,16 +1670,14 @@ export class InventoryService {
             : null;
           const expiryDate = rawExpiry ? parseIsoDateOnly(rawExpiry, 'Expiry date') : null;
 
-          if (stockItem.category === 'MEDICINE') {
-            if (!rawBatch) {
-              throw new BadRequestException(`Batch number is required for ${stockItem.name}`);
-            }
-            if (!manufactureDate) {
-              throw new BadRequestException(`Manufacture date is required for ${stockItem.name}`);
-            }
-            if (!expiryDate) {
-              throw new BadRequestException(`Expiry date is required for ${stockItem.name}`);
-            }
+          if (!rawBatch) {
+            throw new BadRequestException(`Batch number is required for ${stockItem.name}`);
+          }
+          if (!manufactureDate) {
+            throw new BadRequestException(`Manufacture date is required for ${stockItem.name}`);
+          }
+          if (!expiryDate) {
+            throw new BadRequestException(`Expiry date is required for ${stockItem.name}`);
           }
 
           if (manufactureDate && expiryDate && expiryDate <= manufactureDate) {
