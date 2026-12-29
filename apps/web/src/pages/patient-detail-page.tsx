@@ -500,12 +500,23 @@ export function PatientDetailPage() {
         <div className="flex flex-wrap gap-2">
           {/* Doctors review history only; patient management stays with front desk and managers. */}
           {!isDoctor && patient.status === 'ACTIVE' ? (
-            <Button type="button" size="sm" onClick={() => setShowBookAppointment(true)}>
+            <Button
+              type="button"
+              size="sm"
+              className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
+              onClick={() => setShowBookAppointment(true)}
+            >
               <Plus className="mr-1.5 size-3.5" /> Book Appointment
             </Button>
           ) : null}
           {!isDoctor ? (
-            <Button type="button" size="sm" variant="outline" onClick={() => setShowEditPatient(true)}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm hover:bg-white dark:border-white/15 dark:bg-white/[0.06]"
+              onClick={() => setShowEditPatient(true)}
+            >
               <Pencil className="mr-1.5 size-3.5" /> Edit Patient
             </Button>
           ) : null}
@@ -514,14 +525,21 @@ export function PatientDetailPage() {
               type="button"
               size="sm"
               variant="outline"
-              className="border-destructive/30 text-destructive hover:bg-destructive/5 hover:text-destructive"
+              className="h-9 cursor-pointer rounded-full border-destructive/30 bg-white/70 px-4 text-xs font-semibold text-destructive backdrop-blur-sm hover:bg-destructive/10 hover:text-destructive dark:bg-white/[0.06]"
               disabled={busy}
               onClick={() => setShowDeactivate(true)}
             >
               <Ban className="mr-1.5 size-3.5" /> Deactivate
             </Button>
           ) : (
-            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setConfirmReactivate(true)}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm hover:bg-white dark:border-white/15 dark:bg-white/[0.06]"
+              disabled={busy}
+              onClick={() => setConfirmReactivate(true)}
+            >
               Reactivate
             </Button>
           )}
@@ -632,13 +650,7 @@ export function PatientDetailPage() {
                 </CardHeader>
                 <CardContent className="space-y-2.5">
                   {patient.contacts.length === 0 ? (
-                    <div
-                      className={
-                        isDoctor
-                          ? 'rounded-2xl border border-dashed border-white/60 bg-white/30 px-4 py-3 text-sm text-muted-foreground dark:border-white/15 dark:bg-slate-800/25'
-                          : 'rounded-lg border border-dashed border-border bg-muted/30 px-3 py-3 text-sm text-muted-foreground'
-                      }
-                    >
+                    <div className="rounded-2xl border border-dashed border-white/60 bg-white/30 px-4 py-3 text-sm text-muted-foreground dark:border-white/15 dark:bg-slate-800/25">
                       No phone on file.
                       {patient.contactExceptionReason
                         ? ` Exception: ${patient.contactExceptionReason}`
@@ -648,17 +660,13 @@ export function PatientDetailPage() {
                     patient.contacts.map((c) => (
                       <div
                         key={c.id}
-                        className={
-                          isDoctor
-                            ? 'rounded-2xl border border-white/60 bg-white/40 px-4 py-3 backdrop-blur-sm dark:border-white/10 dark:bg-slate-800/35'
-                            : 'rounded-xl border border-border bg-muted/20 px-3.5 py-2.5'
-                        }
+                        className="rounded-2xl border border-white/60 bg-white/40 px-4 py-3 backdrop-blur-sm dark:border-white/10 dark:bg-slate-800/35"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <Badge
                               tone={c.isPrimary ? 'active' : 'default'}
-                              className={isDoctor ? 'gap-1.5 rounded-full px-2.5 py-0.5' : 'gap-1'}
+                              className="gap-1.5 rounded-full px-2.5 py-0.5"
                             >
                               <Phone className="size-3" />
                               {c.contactType}
@@ -666,11 +674,7 @@ export function PatientDetailPage() {
                             {c.isPrimary ? (
                               <Badge
                                 tone="default"
-                                className={
-                                  isDoctor
-                                    ? 'rounded-full border border-[var(--doctor-accent,#2563EB)]/20 bg-[var(--doctor-accent-soft,rgba(37,99,235,0.12))] px-2.5 py-0.5 text-[var(--doctor-accent,#2563EB)]'
-                                    : 'rounded-md'
-                                }
+                                className="rounded-full border border-[var(--doctor-accent,#2563EB)]/20 bg-[var(--doctor-accent-soft,rgba(37,99,235,0.12))] px-2.5 py-0.5 text-[var(--doctor-accent,#2563EB)]"
                               >
                                 Primary
                               </Badge>

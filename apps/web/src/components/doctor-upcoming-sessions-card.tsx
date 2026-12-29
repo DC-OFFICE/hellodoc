@@ -21,7 +21,9 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { TablePagination } from '@/components/ui/table-pagination';
+import { GLASS_ICON_CIRCLE, LIQUID_GLASS_CARD } from '@/features/dashboard/glass';
 import { SessionsCalendarView } from '@/features/sessions/components/SessionsCalendarView';
+import { cn } from '@/lib/utils';
 import {
   addDaysIso,
   clinicTodayIso,
@@ -97,7 +99,7 @@ export function DoctorUpcomingSessionsCard({
 
   const thisWeekEnd = addDaysIso(thisWeekStart, 6);
   const thisWeekSessions = useMemo(
-    () => sessions.filter((s) => s.localDate <= thisWeekEnd),
+    () => sessions.filter((s) => s.localDate <= thisWeekEnd).slice(0, 3),
     [sessions, thisWeekEnd],
   );
   const calendarSessions = useMemo(() => {
@@ -111,39 +113,51 @@ export function DoctorUpcomingSessionsCard({
   );
 
   return (
-    <Card className="flex h-full flex-col shadow-none">
+    <Card className={cn(LIQUID_GLASS_CARD, 'flex h-full flex-col overflow-hidden')}>
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2 pb-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <CalendarDays className="size-4 text-primary" />
-            <h2 className="text-base font-semibold text-foreground">Upcoming sessions</h2>
+        <div className="flex items-center gap-3">
+          <div className={GLASS_ICON_CIRCLE}>
+            <CalendarDays className="size-4 text-[#2563EB] dark:text-sky-400" />
           </div>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {view === 'calendar'
-              ? 'Week view · Asia/Colombo'
-              : `This week (${thisWeekStart} → ${thisWeekEnd})`}
-          </p>
+          <div>
+            <h2 className="text-base font-semibold text-foreground">Upcoming sessions</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {view === 'calendar'
+                ? 'Week view · Asia/Colombo'
+                : `This week (${thisWeekStart} → ${thisWeekEnd})`}
+            </p>
+          </div>
         </div>
-        <div className="flex items-center rounded-md border border-border bg-muted/40 p-0.5">
+        <div className="flex items-center gap-1 rounded-full border border-white/75 bg-white/55 p-1 backdrop-blur-sm dark:border-white/12 dark:bg-white/[0.06]">
           <Button
             type="button"
             size="sm"
             variant={view === 'list' ? 'default' : 'ghost'}
+            className={
+              view === 'list'
+                ? 'h-7 rounded-full bg-[#2563EB] px-3 text-xs font-semibold text-white hover:bg-[#1D4ED8]'
+                : 'h-7 rounded-full px-3 text-xs'
+            }
             onClick={() => setView('list')}
           >
-            <List className="size-4" />
+            <List className="size-3.5" />
             List
           </Button>
           <Button
             type="button"
             size="sm"
             variant={view === 'calendar' ? 'default' : 'ghost'}
+            className={
+              view === 'calendar'
+                ? 'h-7 rounded-full bg-[#2563EB] px-3 text-xs font-semibold text-white hover:bg-[#1D4ED8]'
+                : 'h-7 rounded-full px-3 text-xs'
+            }
             onClick={() => {
               setWeekStart(thisWeekStart);
               setView('calendar');
             }}
           >
-            <LayoutGrid className="size-4" />
+            <LayoutGrid className="size-3.5" />
             Calendar
           </Button>
         </div>
@@ -175,10 +189,10 @@ export function DoctorUpcomingSessionsCard({
                   : 'No more sessions this week.'}
               </p>
             ) : (
-              <div className="overflow-x-auto border-t border-border/70">
+              <div className="overflow-x-auto border-t border-white/50 dark:border-white/10">
                 <Table>
                   <TableHeader>
-                    <TableRow className="bg-muted/40 hover:bg-muted/40">
+                    <TableRow className="border-white/50 bg-white/40 hover:bg-white/40 dark:border-white/10 dark:bg-white/[0.03] dark:hover:bg-white/[0.03]">
                       <TableHead className="pl-6 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                         Date
                       </TableHead>
@@ -195,7 +209,10 @@ export function DoctorUpcomingSessionsCard({
                   </TableHeader>
                   <TableBody>
                     {thisWeekSessions.map((session) => (
-                      <TableRow key={session.id}>
+                      <TableRow
+                        key={session.id}
+                        className="border-white/50 transition-colors hover:bg-white/55 dark:border-white/10 dark:hover:bg-white/[0.05]"
+                      >
                         <TableCell className="pl-6 font-medium text-foreground">
                           <span className="inline-flex items-center gap-2 whitespace-nowrap">
                             <Calendar className="size-3.5 text-muted-foreground" />
@@ -216,7 +233,7 @@ export function DoctorUpcomingSessionsCard({
                         </TableCell>
                         <TableCell className="pr-6 text-right">
                           <div className="flex items-center justify-end gap-1.5">
-                            <TableActionButton asChild label="View session">
+                            <TableActionButton asChild label="View session" className="rounded-full">
                               <Link to={`/sessions/${session.id}`}>
                                 <Eye className="size-3.5" />
                               </Link>
@@ -230,12 +247,12 @@ export function DoctorUpcomingSessionsCard({
               </div>
             )}
             {sessions.length > 0 ? (
-              <div className="mt-auto flex justify-end border-t border-border/60 px-6 py-2.5">
+              <div className="mt-auto flex justify-end border-t border-white/50 bg-white/25 px-6 py-2.5 dark:border-white/10 dark:bg-white/[0.02]">
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="cursor-pointer text-xs font-medium text-primary hover:text-primary"
+                  className="cursor-pointer rounded-full text-xs font-medium text-[#2563EB] hover:text-[#1D4ED8] dark:text-sky-400"
                   onClick={() => {
                     setOffset(0);
                     setAllDialogOpen(true);
@@ -250,10 +267,10 @@ export function DoctorUpcomingSessionsCard({
       </CardContent>
 
       <Dialog open={allDialogOpen} onOpenChange={setAllDialogOpen}>
-        <DialogContent className="flex max-h-[85vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
-          <DialogHeader className="shrink-0 border-b border-border/70 px-6 py-4">
+        <DialogContent className="flex max-h-[85vh] flex-col gap-0 overflow-hidden rounded-3xl border-white/80 bg-white/90 p-0 shadow-2xl backdrop-blur-2xl sm:max-w-3xl dark:border-white/15 dark:bg-slate-900/90">
+          <DialogHeader className="shrink-0 border-b border-white/60 px-6 py-4 dark:border-white/10">
             <DialogTitle className="flex items-center gap-2 text-base">
-              <CalendarDays className="size-4 text-primary" />
+              <CalendarDays className="size-4 text-[#2563EB] dark:text-sky-400" />
               All upcoming sessions
             </DialogTitle>
             <DialogDescription>
@@ -263,7 +280,7 @@ export function DoctorUpcomingSessionsCard({
           <div className="min-h-0 flex-1 overflow-auto">
             <Table>
               <TableHeader>
-                <TableRow className="bg-muted/40 hover:bg-muted/40">
+                <TableRow className="border-white/50 bg-white/40 hover:bg-white/40 dark:border-white/10 dark:bg-white/[0.03] dark:hover:bg-white/[0.03]">
                   <TableHead className="pl-6 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                     Date
                   </TableHead>
@@ -301,7 +318,7 @@ export function DoctorUpcomingSessionsCard({
                     </TableCell>
                     <TableCell className="pr-6 text-right">
                       <div className="flex items-center justify-end gap-1.5">
-                        <TableActionButton asChild label="View session">
+                        <TableActionButton asChild label="View session" className="rounded-full">
                           <Link to={`/sessions/${session.id}`}>
                             <Eye className="size-3.5" />
                           </Link>
@@ -313,8 +330,9 @@ export function DoctorUpcomingSessionsCard({
               </TableBody>
             </Table>
           </div>
-          <div className="shrink-0 border-t border-border/70 bg-muted/20 px-4 py-3">
+          <div className="shrink-0 border-t border-white/50 bg-white/30 px-4 py-3 dark:border-white/10 dark:bg-white/[0.02]">
             <TablePagination
+              variant="compact"
               total={sessions.length}
               limit={limit}
               offset={offset}

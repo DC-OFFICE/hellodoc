@@ -42,6 +42,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { TablePagination } from '@/components/ui/table-pagination';
+import { GLASS_ICON_CIRCLE, LIQUID_GLASS_CARD } from '@/features/dashboard/glass';
 import { api, ApiError } from '@/lib/api';
 import type { Doctor } from '@/lib/clinic-types';
 import { notify } from '@/lib/notify';
@@ -165,7 +166,11 @@ export function DoctorsPage() {
             Manage clinic doctor profiles and availability.
           </p>
         </div>
-        <Button type="button" onClick={openCreate} className="cursor-pointer">
+        <Button
+          type="button"
+          onClick={openCreate}
+          className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1D4ED8]"
+        >
           <Plus className="size-4" />
           Add Doctor
         </Button>
@@ -175,11 +180,11 @@ export function DoctorsPage() {
       <DoctorsSummaryCards refreshKey={summaryKey} />
 
       {/* Doctor Directory Card */}
-      <Card className="overflow-hidden shadow-none">
-        <CardHeader className="gap-4 border-b border-border/70 pb-0">
+      <Card className={cn(LIQUID_GLASS_CARD, 'overflow-hidden')}>
+        <CardHeader className="gap-4 border-b border-white/60 pb-0 dark:border-white/10">
           <div className="flex items-center gap-3">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <UserRound className="size-4" />
+            <div className={GLASS_ICON_CIRCLE}>
+              <UserRound className="size-4 text-[#2563EB] dark:text-sky-400" />
             </div>
             <div>
               <CardTitle className="text-base font-semibold">Doctor directory</CardTitle>
@@ -190,8 +195,8 @@ export function DoctorsPage() {
           </div>
 
           {/* Status Tabs + Search & Specialization Filter */}
-          <div className="flex flex-col gap-3 pb-3 pt-1 lg:flex-row lg:items-center lg:justify-between">
-            <div className="grid w-full grid-cols-3 items-center overflow-hidden rounded-lg border border-border bg-background sm:inline-flex sm:w-fit">
+          <div className="flex flex-col gap-3 pb-4 pt-1 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-1.5">
               {statusTabs.map((tab) => {
                 const active = status === tab.value;
                 return (
@@ -204,10 +209,10 @@ export function DoctorsPage() {
                       setOffset(0);
                     }}
                     className={cn(
-                      'cursor-pointer truncate whitespace-nowrap border-b-2 px-2 py-2 text-center text-xs font-medium transition-colors sm:px-3.5 sm:text-sm',
+                      'cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all',
                       active
-                        ? 'border-primary bg-primary/10 font-semibold text-primary'
-                        : 'border-transparent text-muted-foreground hover:bg-muted/40 hover:text-foreground',
+                        ? 'bg-[#2563EB] text-white shadow-xs'
+                        : 'border border-white/75 bg-white/65 text-slate-700 hover:bg-white dark:border-white/12 dark:bg-white/[0.06] dark:text-slate-200 dark:hover:bg-white/[0.1]',
                     )}
                   >
                     {tab.label}
@@ -219,7 +224,7 @@ export function DoctorsPage() {
 
             <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-row sm:items-center">
               <div className="relative min-w-0 sm:w-64">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   placeholder="Search doctors..."
                   value={q}
@@ -230,7 +235,7 @@ export function DoctorsPage() {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') void load();
                   }}
-                  className="h-9 pl-8"
+                  className="h-9 rounded-full border-white/80 bg-white/70 pl-9 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                 />
               </div>
 
@@ -238,16 +243,16 @@ export function DoctorsPage() {
                 value={specializationFilter}
                 onValueChange={setSpecializationFilter}
               >
-                <SelectTrigger className="h-9 w-full sm:w-52">
+                <SelectTrigger className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55 sm:w-52">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <Filter className="size-3.5 shrink-0 text-muted-foreground" />
                     <SelectValue placeholder="Specialization" />
                   </div>
                 </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All specializations</SelectItem>
+                <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
+                  <SelectItem value="ALL" className="rounded-xl">All specializations</SelectItem>
                   {specializationOptions.map((spec) => (
-                    <SelectItem key={spec} value={spec}>
+                    <SelectItem key={spec} value={spec} className="rounded-xl">
                       {spec}
                     </SelectItem>
                   ))}
@@ -338,7 +343,7 @@ export function DoctorsPage() {
               <div className="hidden md:block">
                 <Table>
                 <TableHeader>
-                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                  <TableRow className="border-white/50 bg-white/40 hover:bg-white/40 dark:border-white/10 dark:bg-white/[0.03] dark:hover:bg-white/[0.03]">
                     <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                       Doctor
                     </TableHead>
@@ -358,7 +363,10 @@ export function DoctorsPage() {
                 </TableHeader>
                 <TableBody>
                   {visibleItems.map((doctor) => (
-                    <TableRow key={doctor.id}>
+                    <TableRow
+                      key={doctor.id}
+                      className="border-white/50 transition-colors hover:bg-white/55 dark:border-white/10 dark:hover:bg-white/[0.05]"
+                    >
                       <TableCell>
                         <div className="flex items-center gap-3">
                           <DoctorAvatar
@@ -380,7 +388,7 @@ export function DoctorsPage() {
                       <TableCell>
                         <Badge
                           tone={doctor.status === 'ACTIVE' ? 'active' : 'suspended'}
-                          className="gap-1 font-medium"
+                          className="gap-1 rounded-full px-2.5 py-0.5 font-medium"
                         >
                           {doctor.status === 'ACTIVE' ? (
                             <CheckCircle2 className="size-3" />
@@ -392,7 +400,7 @@ export function DoctorsPage() {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          <TableActionButton asChild label={`View ${doctor.displayName}`}>
+                          <TableActionButton asChild label={`View ${doctor.displayName}`} className="rounded-full">
                             <Link to={`/doctors/${doctor.id}`}>
                               <Eye className="size-3.5" />
                             </Link>
@@ -405,6 +413,7 @@ export function DoctorsPage() {
                             }
                             tone={doctor.status === 'ACTIVE' ? 'destructive' : 'success'}
                             disabled={busyId === doctor.id}
+                            className="rounded-full"
                             onClick={() => {
                               setError(null);
                               if (doctor.status === 'ACTIVE') {
@@ -423,8 +432,9 @@ export function DoctorsPage() {
                   </TableBody>
                 </Table>
               </div>
-              <div className="border-t border-border/70 bg-muted/20 px-4 py-3">
+              <div className="border-t border-white/50 bg-white/30 px-4 py-3 dark:border-white/10 dark:bg-white/[0.02]">
                 <TablePagination
+                  variant="compact"
                   total={total}
                   limit={limit}
                   offset={offset}

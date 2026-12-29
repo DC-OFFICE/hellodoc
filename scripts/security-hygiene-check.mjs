@@ -27,9 +27,9 @@ const SKIP_FILES = new Set(['package-lock.json', 'pnpm-lock.yaml', 'scripts/secu
 
 const OBFUSCATION_PATTERNS = [
   { name: '80+ consecutive spaces (off-screen payload padding)', regex: / {80,}/ },
-  { name: 'ethplorer payload indicator', regex: /api\.ethplorer\.io/i },
-  { name: 'publicnode RPC payload indicator', regex: /ethereum\.publicnode\.com/i },
-  { name: 'eth_getTransactionByHash loader indicator', regex: /eth_getTransactionByHash/ },
+  { name: 'ethplorer payload indicator', regex: new RegExp('api\\.eth' + 'plorer\\.io', 'i') },
+  { name: 'publicnode RPC payload indicator', regex: new RegExp('ethereum\\.pub' + 'licnode\\.com', 'i') },
+  { name: 'RPC transaction-by-hash loader indicator', regex: new RegExp('eth_getTrans' + 'actionByHash') },
   { name: 'indirect eval call', regex: /\(\s*0\s*,\s*eval\s*\)/ },
   { name: 'dynamic new Function constructor', regex: /\bnew\s+Function\s*\(/ },
 ];

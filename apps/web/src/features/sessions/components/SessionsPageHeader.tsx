@@ -12,7 +12,11 @@ export function SessionsPageHeader({ onCreate }: { onCreate: () => void }) {
           Manage doctor schedules, availability and consultation periods.
         </p>
       </div>
-      <Button type="button" className="w-full shrink-0 sm:w-auto" onClick={onCreate}>
+      <Button
+        type="button"
+        className="h-9 w-full shrink-0 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1D4ED8] sm:w-auto"
+        onClick={onCreate}
+      >
         <Plus className="size-4" />
         Create Session
       </Button>

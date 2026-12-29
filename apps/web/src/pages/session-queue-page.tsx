@@ -34,8 +34,17 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { GLASS_ICON_CIRCLE, LIQUID_GLASS_CARD } from '@/features/dashboard/glass';
 import { api, ApiError } from '@/lib/api';
+import { cn } from '@/lib/utils';
 
 type QueueEntry = {
   id: string;
@@ -259,10 +268,10 @@ export function SessionQueuePage() {
     index?: number;
     actions?: ReactNode;
   }) => (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/80 bg-card px-3.5 py-2.5 transition-colors hover:bg-muted/20">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#2563EB]/[0.045] px-4 py-3 transition-colors hover:bg-[#2563EB]/[0.075] dark:bg-white/[0.05] dark:hover:bg-white/[0.08]">
       <div className="flex min-w-0 items-center gap-3">
         {typeof index === 'number' ? (
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-xs font-semibold text-primary tabular-nums">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[#2563EB]/12 text-xs font-semibold text-[#2563EB] tabular-nums dark:bg-sky-400/15 dark:text-sky-300">
             {index + 1}
           </span>
         ) : null}
@@ -341,7 +350,7 @@ export function SessionQueuePage() {
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <Badge
                 tone={board.session.status === 'OPEN' ? 'active' : 'pending'}
-                className="gap-1.5 font-semibold"
+                className="gap-1.5 rounded-full px-2.5 py-0.5 font-semibold"
               >
                 <span
                   className={
@@ -352,7 +361,7 @@ export function SessionQueuePage() {
                 />
                 {board.session.status}
               </Badge>
-              <Badge tone="default" className="gap-1.5 font-semibold">
+              <Badge tone="default" className="gap-1.5 rounded-full px-2.5 py-0.5 font-semibold">
                 <Radio className="size-3" />
                 {connection.toUpperCase()}
               </Badge>
@@ -364,7 +373,7 @@ export function SessionQueuePage() {
           <Button
             type="button"
             variant="outline"
-            className="gap-1.5"
+            className="h-9 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm hover:bg-white dark:border-white/15 dark:bg-white/[0.06]"
             onClick={() => setDetailOpen(true)}
           >
             <Info className="size-4 text-muted-foreground" />
@@ -374,7 +383,7 @@ export function SessionQueuePage() {
             <Button
               type="button"
               disabled={busy}
-              className="gap-1.5"
+              className="h-9 cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
               onClick={() => void run(() => api(`/clinic/sessions/${id}/open`, { method: 'POST', json: {} }))}
             >
               <Play className="size-4" />
@@ -386,7 +395,7 @@ export function SessionQueuePage() {
               type="button"
               variant="outline"
               disabled={busy}
-              className="gap-1.5"
+              className="h-9 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm hover:bg-white dark:border-white/15 dark:bg-white/[0.06]"
               onClick={() => {
                 setPauseReasonChoice(pauseReasons[0] ?? 'OTHER');
                 setPauseCustomReason('');
@@ -401,7 +410,7 @@ export function SessionQueuePage() {
             <Button
               type="button"
               disabled={busy}
-              className="gap-1.5"
+              className="h-9 cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
               onClick={() => void run(() => api(`/clinic/sessions/${id}/resume`, { method: 'POST', json: {} }))}
             >
               <Play className="size-4" />
@@ -411,7 +420,7 @@ export function SessionQueuePage() {
           <Button
             type="button"
             disabled={busy || board.session.status !== 'OPEN'}
-            className="gap-1.5"
+            className="h-9 cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
             onClick={() =>
               void run(() => api(`/clinic/sessions/${id}/queue/call-next`, { method: 'POST', json: {} }))
             }
@@ -425,10 +434,10 @@ export function SessionQueuePage() {
               variant="outline"
               disabled={busy || patientWithDoctor}
               title={patientWithDoctor ? 'Finish the current consultation first' : undefined}
-              className="gap-1.5"
+              className="h-9 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm hover:bg-white dark:border-white/15 dark:bg-white/[0.06]"
               onClick={() => setConfirmComplete(true)}
             >
-              <CheckCircle2 className="size-4 text-primary" />
+              <CheckCircle2 className="size-4 text-[#2563EB] dark:text-sky-400" />
               Complete session
             </Button>
           ) : null}
@@ -436,7 +445,7 @@ export function SessionQueuePage() {
       </div>
 
       {/* Session Pipeline Status Card */}
-      <div className="flex flex-col gap-2 border-b border-border/70 pb-4 sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-2 border-b border-white/50 pb-4 sm:flex-row sm:items-center dark:border-white/10">
         {(
           [
             {
@@ -498,12 +507,12 @@ export function SessionQueuePage() {
                 <ChevronRight className="hidden size-4 shrink-0 text-muted-foreground/50 sm:block" />
               ) : null}
               <div
-                className={`flex flex-1 items-center justify-between rounded-xl border px-3.5 py-2.5 transition-all ${
+                className={`flex flex-1 items-center justify-between rounded-2xl border px-3.5 py-2.5 backdrop-blur-md transition-all ${
                   isCurrent
                     ? currentClass
                     : count > 0
                       ? activeClass
-                      : 'border-border/80 bg-card text-muted-foreground'
+                      : 'border-white/75 bg-white/50 text-muted-foreground dark:border-white/12 dark:bg-white/[0.04]'
                 }`}
               >
                 <div className="flex items-center gap-2">
@@ -548,6 +557,7 @@ export function SessionQueuePage() {
             <Button
               type="button"
               variant="outline"
+              className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
               disabled={busy}
               onClick={() => setConfirmComplete(false)}
             >
@@ -555,6 +565,7 @@ export function SessionQueuePage() {
             </Button>
             <Button
               type="button"
+              className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
               disabled={busy}
               onClick={() => {
                 setConfirmComplete(false);
@@ -577,24 +588,28 @@ export function SessionQueuePage() {
       <div className="grid grid-cols-1 gap-4 pt-1 lg:grid-cols-12">
         {/* LEFT COLUMN: Waiting Queue + Booked / Held / Skipped */}
         <div className="min-w-0 space-y-5 lg:col-span-7">
-          <Card className="flex flex-col border-sky-500/30 bg-card shadow-xs">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 border-b border-border/60 px-5 pt-3.5 pb-2.5">
-              <div className="flex items-center gap-2.5">
-                <h2 className="flex items-center gap-2 text-base font-semibold">
+          <Card className={cn(LIQUID_GLASS_CARD, 'flex flex-col border-sky-500/25')}>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 px-6 pt-5 pb-2">
+              <div className="flex items-center gap-3">
+                <div className={GLASS_ICON_CIRCLE}>
                   <Users className="size-4 text-sky-600 dark:text-sky-400" />
-                  Waiting ({board.waiting.length})
-                </h2>
-                <span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
-                  Checked in
-                </span>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <h2 className="text-base font-semibold">
+                    Waiting ({board.waiting.length})
+                  </h2>
+                  <span className="rounded-full bg-sky-500/12 px-2.5 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                    Checked in
+                  </span>
+                </div>
               </div>
               {board.waiting[0] ? (
-                <Badge tone="default" className="font-mono">
+                <Badge tone="default" className="rounded-full px-2.5 py-0.5 font-mono">
                   Next: #{board.waiting[0].queueDisplay}
                 </Badge>
               ) : null}
             </CardHeader>
-            <CardContent className="max-h-[300px] space-y-2 overflow-y-auto px-5 pt-3 pb-4">
+            <CardContent className="max-h-[300px] space-y-2 overflow-y-auto px-6 pt-3 pb-5">
               {board.waiting.length === 0 ? (
                 <p className="py-6 text-center text-sm text-muted-foreground">
                   No checked-in patients waiting.
@@ -611,7 +626,7 @@ export function SessionQueuePage() {
                           size="sm"
                           variant="outline"
                           disabled={busy}
-                          className="gap-1.5"
+                          className="h-8 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-3 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
                           onClick={() => {
                             setHoldReasonChoice(HOLD_REASONS[0]);
                             setHoldCustomReason('');
@@ -625,7 +640,7 @@ export function SessionQueuePage() {
                           size="sm"
                           variant="outline"
                           disabled={busy}
-                          className="gap-1.5"
+                          className="h-8 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-3 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
                           onClick={() => {
                             setSkipReasonChoice(SKIP_REASONS[0]);
                             setSkipCustomReason('');
@@ -644,33 +659,37 @@ export function SessionQueuePage() {
           </Card>
 
           <div className="flex items-center gap-3 px-1">
-            <div className="h-px flex-1 bg-border/80" />
+            <div className="h-px flex-1 bg-white/60 dark:bg-white/10" />
             <span className="text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
               Off-Queue · Arrivals &amp; Hold
             </span>
-            <div className="h-px flex-1 bg-border/80" />
+            <div className="h-px flex-1 bg-white/60 dark:bg-white/10" />
           </div>
 
-          <Card className="flex flex-col border-dashed border-border bg-muted/40 shadow-none">
-            <CardHeader className="space-y-2.5 border-b border-border/60 px-5 pt-3.5 pb-2.5">
-              <div className="flex items-center gap-2.5">
-                <h2 className="flex items-center gap-2 text-base font-semibold text-foreground/90">
+          <Card className={cn(LIQUID_GLASS_CARD, 'flex flex-col bg-white/40 dark:bg-slate-900/35')}>
+            <CardHeader className="space-y-3 px-6 pt-5 pb-2">
+              <div className="flex items-center gap-3">
+                <div className={GLASS_ICON_CIRCLE}>
                   <Calendar className="size-4 text-indigo-600 dark:text-indigo-400" />
-                  Booked / Held / Skipped
-                </h2>
-                <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                  Not in queue
-                </span>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <h2 className="text-base font-semibold text-foreground/90">
+                    Booked / Held / Skipped
+                  </h2>
+                  <span className="rounded-full bg-white/70 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground dark:bg-white/[0.08]">
+                    Not in queue
+                  </span>
+                </div>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex items-center gap-1 rounded-lg bg-muted/60 p-1">
+                <div className="inline-flex items-center gap-1 rounded-full border border-white/75 bg-white/55 p-1 backdrop-blur-sm dark:border-white/12 dark:bg-white/[0.06]">
                   <button
                     type="button"
                     onClick={() => setSecondaryTab('booked')}
                     className={
                       secondaryTab === 'booked'
-                        ? 'cursor-pointer rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground shadow-xs'
-                        : 'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
+                        ? 'cursor-pointer rounded-full bg-[#2563EB] px-3 py-1 text-xs font-semibold text-white shadow-xs'
+                        : 'cursor-pointer rounded-full px-3 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
                     }
                   >
                     Booked ({board.reserved.length})
@@ -680,8 +699,8 @@ export function SessionQueuePage() {
                     onClick={() => setSecondaryTab('held')}
                     className={
                       secondaryTab === 'held'
-                        ? 'cursor-pointer rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground shadow-xs'
-                        : 'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
+                        ? 'cursor-pointer rounded-full bg-[#2563EB] px-3 py-1 text-xs font-semibold text-white shadow-xs'
+                        : 'cursor-pointer rounded-full px-3 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
                     }
                   >
                     Hold ({board.held.length})
@@ -691,8 +710,8 @@ export function SessionQueuePage() {
                     onClick={() => setSecondaryTab('skipped')}
                     className={
                       secondaryTab === 'skipped'
-                        ? 'cursor-pointer rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground shadow-xs'
-                        : 'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
+                        ? 'cursor-pointer rounded-full bg-[#2563EB] px-3 py-1 text-xs font-semibold text-white shadow-xs'
+                        : 'cursor-pointer rounded-full px-3 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
                     }
                   >
                     Skipped ({board.skipped.length})
@@ -700,7 +719,7 @@ export function SessionQueuePage() {
                 </div>
                 <Badge
                   tone="active"
-                  className="gap-1 font-medium"
+                  className="gap-1 rounded-full px-2.5 py-0.5 font-medium"
                   title={
                     board.completed.length
                       ? `Completed: ${board.completed.map((c) => `#${c.queueDisplay}`).join(', ')}`
@@ -712,7 +731,7 @@ export function SessionQueuePage() {
                 </Badge>
               </div>
             </CardHeader>
-            <CardContent className="max-h-[300px] space-y-2 overflow-y-auto px-5 pt-0 pb-4">
+            <CardContent className="max-h-[300px] space-y-2 overflow-y-auto px-6 pt-3 pb-5">
               {secondaryList.length === 0 ? (
                 <p className="py-6 text-center text-sm text-muted-foreground">
                   {secondaryTab === 'booked'
@@ -733,7 +752,7 @@ export function SessionQueuePage() {
                             size="sm"
                             variant="outline"
                             disabled={busy}
-                            className="gap-1.5"
+                            className="h-8 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-3 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
                             onClick={() =>
                               void run(() =>
                                 api(`/clinic/appointments/${entry.appointmentId}/check-in`, {
@@ -743,7 +762,7 @@ export function SessionQueuePage() {
                               )
                             }
                           >
-                            <CheckCircle2 className="size-3.5 text-primary" />
+                            <CheckCircle2 className="size-3.5 text-[#2563EB] dark:text-sky-400" />
                             Check in
                           </Button>
                         ) : null}
@@ -752,7 +771,7 @@ export function SessionQueuePage() {
                             size="sm"
                             variant="outline"
                             disabled={busy}
-                            className="gap-1.5"
+                            className="h-8 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-3 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
                             onClick={() =>
                               void run(() =>
                                 api(`/clinic/queue/${entry.id}/restore`, { method: 'POST', json: {} }),
@@ -780,43 +799,38 @@ export function SessionQueuePage() {
         {/* RIGHT COLUMN: Unified Now Spotlight Card */}
         <div className="min-w-0 lg:sticky lg:top-[4.5rem] lg:col-span-5 lg:self-start">
           <Card
-            className={`shadow-sm ${
+            className={cn(
+              LIQUID_GLASS_CARD,
               board.currentInService
-                ? 'border-emerald-500/40'
+                ? 'border-emerald-500/40 bg-emerald-50/75 hover:bg-emerald-50/85 dark:bg-slate-900/70 dark:hover:bg-slate-900/80'
                 : board.currentCalled
-                  ? 'border-amber-500/40'
-                  : 'border-border'
-            }`}
+                  ? 'border-amber-500/40 bg-amber-50/75 hover:bg-amber-50/85 dark:bg-slate-900/70 dark:hover:bg-slate-900/80'
+                  : 'bg-white/75 hover:bg-white/85 dark:bg-slate-900/65 dark:hover:bg-slate-900/75',
+            )}
           >
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 px-5 pt-4 pb-3">
-              <h2 className="flex items-center gap-2 text-base font-semibold">
-                <Stethoscope className="size-4 text-primary" />
-                Now
-              </h2>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 px-6 pt-5 pb-2">
+              <div className="flex items-center gap-3">
+                <div className={GLASS_ICON_CIRCLE}>
+                  <Stethoscope className="size-4 text-[#2563EB] dark:text-sky-400" />
+                </div>
+                <h2 className="text-base font-semibold">Now</h2>
+              </div>
               {board.currentInService ? (
-                <Badge tone="active" className="gap-1.5 font-medium">
+                <Badge tone="active" className="gap-1.5 rounded-full px-2.5 py-0.5 font-medium">
                   <span className="size-1.5 rounded-full bg-emerald-500" />
                   In Service
                 </Badge>
               ) : board.currentCalled ? (
-                <Badge tone="pending" className="gap-1.5 font-medium">
+                <Badge tone="pending" className="gap-1.5 rounded-full px-2.5 py-0.5 font-medium">
                   <span className="size-1.5 rounded-full bg-amber-500" />
                   Called
                 </Badge>
               ) : (
-                <Badge tone="default">Idle</Badge>
+                <Badge tone="default" className="rounded-full px-2.5 py-0.5">Idle</Badge>
               )}
             </CardHeader>
-            <CardContent className="space-y-3 px-5 pt-0 pb-5">
-              <div
-                className={`rounded-xl border px-4 py-4 ${
-                  board.currentInService
-                    ? 'border-emerald-500/25 bg-emerald-500/8'
-                    : board.currentCalled
-                      ? 'border-amber-500/25 bg-amber-500/8'
-                      : 'border-border/80 bg-muted/20'
-                }`}
-              >
+            <CardContent className="space-y-4 px-6 pt-2 pb-6">
+              <div>
                 {nowPrimary ? (
                   <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -858,13 +872,13 @@ export function SessionQueuePage() {
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 border-t border-border/50 pt-3">
+                    <div className="flex flex-wrap items-center gap-2 pt-2">
                       {nowPrimary.state === 'CALLED' ? (
                         <>
                           <Button
                             size="sm"
                             disabled={busy}
-                            className="flex-1 gap-1.5"
+                            className="h-9 flex-1 cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
                             onClick={() =>
                               void run(() =>
                                 api(`/clinic/queue/${nowPrimary.id}/start-turn`, {
@@ -881,7 +895,7 @@ export function SessionQueuePage() {
                             size="sm"
                             variant="outline"
                             disabled={busy}
-                            className="gap-1.5 bg-background"
+                            className="h-9 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
                             onClick={() => {
                               setSkipReasonChoice(SKIP_REASONS[0]);
                               setSkipCustomReason('');
@@ -896,7 +910,7 @@ export function SessionQueuePage() {
                         <Button
                           size="sm"
                           disabled={busy}
-                          className="w-full gap-1.5"
+                          className="h-9 w-full cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
                           onClick={() =>
                             void run(() =>
                               api(`/clinic/queue/${nowPrimary.id}/finish-turn`, {
@@ -940,7 +954,7 @@ export function SessionQueuePage() {
                             <Button
                               size="sm"
                               disabled={busy}
-                              className="gap-1.5"
+                              className="h-8 cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-3 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
                               onClick={() =>
                                 void run(() =>
                                   api(`/clinic/queue/${entry.id}/start-turn`, {
@@ -957,7 +971,7 @@ export function SessionQueuePage() {
                               size="sm"
                               variant="outline"
                               disabled={busy}
-                              className="gap-1.5"
+                              className="h-8 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-3 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
                               onClick={() => {
                                 setSkipReasonChoice(SKIP_REASONS[0]);
                                 setSkipCustomReason('');
@@ -972,7 +986,7 @@ export function SessionQueuePage() {
                           <Button
                             size="sm"
                             disabled={busy}
-                            className="gap-1.5"
+                            className="h-8 cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-3 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
                             onClick={() =>
                               void run(() =>
                                 api(`/clinic/queue/${entry.id}/finish-turn`, {
@@ -1028,19 +1042,22 @@ export function SessionQueuePage() {
           <div className="space-y-3">
             <div className="space-y-1.5">
               <Label htmlFor="skip-patient-reason-select">Reason *</Label>
-              <select
-                id="skip-patient-reason-select"
-                value={skipReasonChoice}
-                onChange={(e) => setSkipReasonChoice(e.target.value)}
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
-              >
-                {SKIP_REASONS.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-                <option value="OTHER">Other (specify)</option>
-              </select>
+              <Select value={skipReasonChoice} onValueChange={setSkipReasonChoice}>
+                <SelectTrigger
+                  id="skip-patient-reason-select"
+                  className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
+                  {SKIP_REASONS.map((r) => (
+                    <SelectItem key={r} value={r} className="rounded-xl">
+                      {r}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value="OTHER" className="rounded-xl">Other (specify)</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             {skipReasonChoice === 'OTHER' ? (
               <div className="space-y-1.5">
@@ -1048,6 +1065,7 @@ export function SessionQueuePage() {
                 <Input
                   id="skip-patient-custom-reason"
                   placeholder="Enter reason (min 3 characters)"
+                  className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                   value={skipCustomReason}
                   onChange={(e) => setSkipCustomReason(e.target.value)}
                   autoFocus
@@ -1061,7 +1079,8 @@ export function SessionQueuePage() {
           <DialogFooter>
             <Button
               type="button"
-              variant="secondary"
+              variant="outline"
+              className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
               onClick={() => {
                 setSkipTarget(null);
                 setSkipCustomReason('');
@@ -1071,6 +1090,7 @@ export function SessionQueuePage() {
             </Button>
             <Button
               type="button"
+              className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
               disabled={
                 busy ||
                 (skipReasonChoice === 'OTHER' && skipCustomReason.trim().length < 3)
@@ -1130,19 +1150,22 @@ export function SessionQueuePage() {
           <div className="space-y-3">
             <div className="space-y-1.5">
               <Label htmlFor="pause-session-reason-select">Reason *</Label>
-              <select
-                id="pause-session-reason-select"
-                value={pauseReasonChoice}
-                onChange={(e) => setPauseReasonChoice(e.target.value)}
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
-              >
-                {pauseReasons.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-                <option value="OTHER">Other (specify)</option>
-              </select>
+              <Select value={pauseReasonChoice} onValueChange={setPauseReasonChoice}>
+                <SelectTrigger
+                  id="pause-session-reason-select"
+                  className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
+                  {pauseReasons.map((r) => (
+                    <SelectItem key={r} value={r} className="rounded-xl">
+                      {r}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value="OTHER" className="rounded-xl">Other (specify)</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             {pauseReasonChoice === 'OTHER' ? (
               <div className="space-y-1.5">
@@ -1150,6 +1173,7 @@ export function SessionQueuePage() {
                 <Input
                   id="pause-session-custom-reason"
                   placeholder="Enter reason (min 3 characters)"
+                  className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                   value={pauseCustomReason}
                   onChange={(e) => setPauseCustomReason(e.target.value)}
                   autoFocus
@@ -1161,11 +1185,17 @@ export function SessionQueuePage() {
             ) : null}
           </div>
           <DialogFooter>
-            <Button type="button" variant="secondary" onClick={() => setPauseDialogOpen(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+              onClick={() => setPauseDialogOpen(false)}
+            >
               Cancel
             </Button>
             <Button
               type="button"
+              className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
               disabled={
                 busy ||
                 (pauseReasonChoice === 'OTHER' && pauseCustomReason.trim().length < 3)
@@ -1211,19 +1241,22 @@ export function SessionQueuePage() {
           <div className="space-y-3">
             <div className="space-y-1.5">
               <Label htmlFor="hold-patient-reason-select">Reason *</Label>
-              <select
-                id="hold-patient-reason-select"
-                value={holdReasonChoice}
-                onChange={(e) => setHoldReasonChoice(e.target.value)}
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
-              >
-                {HOLD_REASONS.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-                <option value="OTHER">Other (specify)</option>
-              </select>
+              <Select value={holdReasonChoice} onValueChange={setHoldReasonChoice}>
+                <SelectTrigger
+                  id="hold-patient-reason-select"
+                  className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
+                  {HOLD_REASONS.map((r) => (
+                    <SelectItem key={r} value={r} className="rounded-xl">
+                      {r}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value="OTHER" className="rounded-xl">Other (specify)</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             {holdReasonChoice === 'OTHER' ? (
               <div className="space-y-1.5">
@@ -1231,6 +1264,7 @@ export function SessionQueuePage() {
                 <Input
                   id="hold-patient-custom-reason"
                   placeholder="Enter reason (min 3 characters)"
+                  className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                   value={holdCustomReason}
                   onChange={(e) => setHoldCustomReason(e.target.value)}
                   autoFocus
@@ -1242,11 +1276,17 @@ export function SessionQueuePage() {
             ) : null}
           </div>
           <DialogFooter>
-            <Button type="button" variant="secondary" onClick={() => setHoldTarget(null)}>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+              onClick={() => setHoldTarget(null)}
+            >
               Cancel
             </Button>
             <Button
               type="button"
+              className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
               disabled={
                 busy ||
                 (holdReasonChoice === 'OTHER' && holdCustomReason.trim().length < 3)

@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Calendar, Check, ClipboardCheck, Info, Loader2, Lock, MapPin, Phone, Search, User, X } from 'lucide-react';
 import { DoctorAvatar } from '@/components/doctor-avatar';
+import { HelloDocPatternOverlay } from '@/components/hellodoc-pattern-overlay';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Calendar as DatePickerCalendar } from '@/components/ui/calendar';
 import {
   Dialog,
   DialogContent,
@@ -15,6 +17,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Select,
   SelectContent,
@@ -33,6 +36,8 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { addDaysIso, clinicTodayIso } from '@/features/sessions/utils/session-formatters';
+import { formatRegisteredDate } from '@/features/patients/utils/patient-display';
+import { GLASS_ICON_CIRCLE } from '@/features/dashboard/glass';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { PatientFormDialog } from '@/components/patient-form-dialog';
 import { api, ApiError } from '@/lib/api';
@@ -90,6 +95,7 @@ export function AppointmentBookingDialog({
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [doctorId, setDoctorId] = useState('');
   const [sessionDate, setSessionDate] = useState(clinicTodayIso());
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [sessions, setSessions] = useState<ConsultationSession[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [sessionId, setSessionId] = useState('');
@@ -364,32 +370,46 @@ export function AppointmentBookingDialog({
       ) : null}
 
       {step === 'done' && created ? (
-        <div className="space-y-3 text-sm">
-          <p className="text-4xl font-semibold tracking-wider text-primary">
-            #{created.queueDisplay}
-          </p>
-          <p>
-            <span className="text-muted-foreground">Booking ref:</span> {created.bookingReference}
-          </p>
-          <p>
-            <span className="text-muted-foreground">Patient:</span> {created.patientFullName} (
-            {created.patientNumber})
-          </p>
-          <div className="flex items-center gap-2">
-            <span className="text-muted-foreground">Doctor:</span>
-            {created.doctorId ? (
-              <DoctorAvatar
-                doctorId={created.doctorId}
-                displayName={created.doctorDisplayName ?? 'Doctor'}
-                size="sm"
-                className="shrink-0"
-              />
-            ) : null}
-            <span>{created.doctorDisplayName}</span>
+        <div className="relative overflow-hidden rounded-2xl border border-white/75 bg-white/55 p-5 text-sm backdrop-blur-sm dark:border-white/12 dark:bg-white/[0.04]">
+          <HelloDocPatternOverlay className="opacity-45" />
+          <div className="relative z-10 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-mono text-4xl font-bold tracking-wider text-[#2563EB] dark:text-sky-400">
+                #{created.queueDisplay}
+              </p>
+              <Badge tone="active" className="rounded-full px-2.5 py-0.5">
+                Confirmed
+              </Badge>
+            </div>
+            <div className="space-y-2 pt-1">
+              <p>
+                <span className="text-muted-foreground">Booking ref:</span>{' '}
+                <span className="font-mono font-medium text-foreground">{created.bookingReference}</span>
+              </p>
+              <p>
+                <span className="text-muted-foreground">Patient:</span>{' '}
+                <span className="font-medium text-foreground">
+                  {created.patientFullName} ({created.patientNumber})
+                </span>
+              </p>
+              <div className="flex items-center gap-2">
+                <span className="text-muted-foreground">Doctor:</span>
+                {created.doctorId ? (
+                  <DoctorAvatar
+                    doctorId={created.doctorId}
+                    displayName={created.doctorDisplayName ?? 'Doctor'}
+                    size="sm"
+                    className="shrink-0"
+                  />
+                ) : null}
+                <span className="font-medium text-foreground">{created.doctorDisplayName}</span>
+              </div>
+              <p>
+                <span className="text-muted-foreground">Date:</span>{' '}
+                <span className="font-medium text-foreground">{created.localDate}</span>
+              </p>
+            </div>
           </div>
-          <p>
-            <span className="text-muted-foreground">Date:</span> {created.localDate}
-          </p>
         </div>
       ) : null}
 
@@ -424,8 +444,8 @@ export function AppointmentBookingDialog({
                       }
                     }}
                     placeholder="Type name or 07X mobile…"
-                    className={`pl-9 ${
-                      selectedPatient ? 'pr-8 font-medium border-primary/50 bg-primary/5 text-foreground' : ''
+                    className={`h-9 rounded-full border-white/80 bg-white/70 pl-9 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55 ${
+                      selectedPatient ? 'pr-8 font-medium border-[#2563EB]/50 bg-[#2563EB]/5 text-foreground' : ''
                     }`}
                     autoComplete="off"
                   />
@@ -445,7 +465,7 @@ export function AppointmentBookingDialog({
 
                 {/* Floating Search Dropdown */}
                 {dropdownOpen && !selectedPatient && (
-                  <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-60 overflow-y-auto rounded-md border border-border bg-popover text-popover-foreground shadow-lg">
+                  <div className="absolute left-0 right-0 top-full z-50 mt-1.5 max-h-60 overflow-y-auto rounded-2xl border border-white/80 bg-white/95 p-1 text-popover-foreground shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/95">
                     {searching ? (
                       <div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
                         <Loader2 className="size-3.5 animate-spin" />
@@ -518,10 +538,10 @@ export function AppointmentBookingDialog({
                     readOnly={Boolean(selectedPatient)}
                     onChange={(e) => !selectedPatient && setPatientPhone(e.target.value)}
                     placeholder="0771234567"
-                    className={`pl-9 ${
+                    className={`h-9 rounded-full border-white/80 pl-9 shadow-2xs backdrop-blur-sm dark:border-white/15 ${
                       selectedPatient
-                        ? 'bg-muted/70 text-muted-foreground cursor-not-allowed select-none font-medium'
-                        : ''
+                        ? 'bg-white/50 text-muted-foreground cursor-not-allowed select-none font-medium dark:bg-slate-900/40'
+                        : 'bg-white/70 dark:bg-slate-900/55'
                     }`}
                   />
                 </div>
@@ -559,12 +579,12 @@ export function AppointmentBookingDialog({
                     setSessionId('');
                   }}
                 >
-                  <SelectTrigger className="w-full">
+                  <SelectTrigger className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55">
                     <SelectValue placeholder="Select doctor" />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
                     {doctors.map((d) => (
-                      <SelectItem key={d.id} value={d.id}>
+                      <SelectItem key={d.id} value={d.id} className="rounded-xl">
                         {d.displayName}
                       </SelectItem>
                     ))}
@@ -573,17 +593,44 @@ export function AppointmentBookingDialog({
               </div>
               <div className="space-y-1.5">
                 <Label>From date</Label>
-                <Input
-                  type="date"
-                  min={clinicTodayIso()}
-                  value={sessionDate}
-                  onChange={(e) => {
-                    // Appointments cannot be booked in the past: typed past dates snap back to today.
-                    const today = clinicTodayIso();
-                    const next = e.target.value;
-                    setSessionDate(next && next < today ? today : next);
-                  }}
-                />
+                <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}>
+                  <PopoverTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-9 w-full cursor-pointer justify-between rounded-full border-white/80 bg-white/70 px-3.5 text-sm font-normal text-foreground shadow-2xs backdrop-blur-sm hover:bg-white/90 dark:border-white/15 dark:bg-slate-900/55"
+                    >
+                      <span className="truncate">
+                        {sessionDate ? formatRegisteredDate(`${sessionDate}T12:00:00`) : 'Select date'}
+                      </span>
+                      <Calendar className="size-4 shrink-0 text-muted-foreground" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    className="w-auto rounded-2xl border-white/80 bg-white/95 p-0 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/95"
+                    align="start"
+                  >
+                    <DatePickerCalendar
+                      mode="single"
+                      captionLayout="dropdown"
+                      selected={sessionDate ? new Date(`${sessionDate}T12:00:00`) : undefined}
+                      disabled={{ before: new Date(`${clinicTodayIso()}T00:00:00`) }}
+                      onSelect={(date) => {
+                        const today = clinicTodayIso();
+                        if (!date) {
+                          setSessionDate(today);
+                        } else {
+                          const y = date.getFullYear();
+                          const m = String(date.getMonth() + 1).padStart(2, '0');
+                          const d = String(date.getDate()).padStart(2, '0');
+                          const iso = `${y}-${m}-${d}`;
+                          setSessionDate(iso < today ? today : iso);
+                        }
+                        setDatePickerOpen(false);
+                      }}
+                    />
+                  </PopoverContent>
+                </Popover>
               </div>
             </div>
             <div className="space-y-1.5">
@@ -593,7 +640,7 @@ export function AppointmentBookingDialog({
                 onValueChange={handleSelectSession}
                 disabled={!sessions.length}
               >
-                <SelectTrigger className="w-full">
+                <SelectTrigger className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55">
                   <SelectValue
                     placeholder={
                       !doctorId
@@ -608,14 +655,14 @@ export function AppointmentBookingDialog({
                     }
                   />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
                   {sessionsOnDate.length ? (
                     <SelectGroup>
                       <SelectLabel>Sessions on {sessionDate}</SelectLabel>
                       {sessionsOnDate.map((s) => {
                         const hasActive = activeBookingSessionIds.has(s.id);
                         return (
-                          <SelectItem key={s.id} value={s.id} disabled={hasActive}>
+                          <SelectItem key={s.id} value={s.id} disabled={hasActive} className="rounded-xl">
                             {formatSessionLabel(s)} · cap {s.capacity}
                             {hasActive ? ' · Active booking exists' : ''}
                           </SelectItem>
@@ -629,7 +676,7 @@ export function AppointmentBookingDialog({
                       {laterSessions.map((s) => {
                         const hasActive = activeBookingSessionIds.has(s.id);
                         return (
-                          <SelectItem key={s.id} value={s.id} disabled={hasActive}>
+                          <SelectItem key={s.id} value={s.id} disabled={hasActive} className="rounded-xl">
                             {formatSessionLabel(s)} · cap {s.capacity}
                             {hasActive ? ' · Active booking exists' : ''}
                           </SelectItem>
@@ -670,18 +717,22 @@ export function AppointmentBookingDialog({
                 value={bookingSource}
                 onValueChange={(value) => setBookingSource(value as 'PHONE' | 'WALK_IN')}
               >
-                <SelectTrigger className="w-full">
+                <SelectTrigger className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="PHONE">Phone</SelectItem>
-                  <SelectItem value="WALK_IN">Walk-in</SelectItem>
+                <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
+                  <SelectItem value="PHONE" className="rounded-xl">Phone</SelectItem>
+                  <SelectItem value="WALK_IN" className="rounded-xl">Walk-in</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-1.5">
               <Label>Internal notes (optional)</Label>
-              <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
+              <Input
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
+              />
             </div>
           </section>
         </div>
@@ -691,22 +742,22 @@ export function AppointmentBookingDialog({
         <div className="space-y-4">
           {/* Step progress */}
           <div className="flex items-center justify-between gap-2 px-1 text-xs">
-            <div className="flex items-center gap-1.5 font-medium text-teal-700 dark:text-teal-300">
-              <span className="flex size-5 items-center justify-center rounded-full bg-teal-600 text-white">
+            <div className="flex items-center gap-1.5 font-medium text-[#2563EB] dark:text-sky-400">
+              <span className="flex size-5 items-center justify-center rounded-full bg-[#2563EB] text-white">
                 <Check className="size-3" />
               </span>
               <span className="hidden sm:inline">Select Patient</span>
             </div>
-            <div className="h-px flex-1 bg-teal-500/40" />
-            <div className="flex items-center gap-1.5 font-medium text-teal-700 dark:text-teal-300">
-              <span className="flex size-5 items-center justify-center rounded-full bg-teal-600 text-white">
+            <div className="h-px flex-1 bg-[#2563EB]/30" />
+            <div className="flex items-center gap-1.5 font-medium text-[#2563EB] dark:text-sky-400">
+              <span className="flex size-5 items-center justify-center rounded-full bg-[#2563EB] text-white">
                 <Check className="size-3" />
               </span>
               <span className="hidden sm:inline">Select Session</span>
             </div>
-            <div className="h-px flex-1 bg-teal-500/40" />
-            <div className="flex items-center gap-1.5 font-semibold text-teal-700 dark:text-teal-300">
-              <span className="flex size-5 items-center justify-center rounded-full bg-teal-600 text-white text-[11px]">
+            <div className="h-px flex-1 bg-[#2563EB]/30" />
+            <div className="flex items-center gap-1.5 font-semibold text-[#2563EB] dark:text-sky-400">
+              <span className="flex size-5 items-center justify-center rounded-full bg-[#2563EB] text-[11px] text-white">
                 3
               </span>
               <span>Confirm Appointment</span>
@@ -714,9 +765,9 @@ export function AppointmentBookingDialog({
           </div>
 
           {/* Highlight banner */}
-          <div className="flex items-center gap-3 rounded-lg border border-teal-200 bg-teal-50/70 px-3.5 py-2.5 dark:border-teal-800/50 dark:bg-teal-950/30">
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-teal-600/10 text-teal-700 dark:text-teal-300">
-              <ClipboardCheck className="size-4" />
+          <div className="flex items-center gap-3 rounded-2xl border border-[#2563EB]/20 bg-[#2563EB]/[0.06] px-4 py-3 backdrop-blur-sm dark:border-sky-400/20 dark:bg-sky-400/10">
+            <div className={GLASS_ICON_CIRCLE}>
+              <ClipboardCheck className="size-4 text-[#2563EB] dark:text-sky-400" />
             </div>
             <div>
               <p className="text-sm font-semibold text-foreground">Confirm Appointment</p>
@@ -728,9 +779,9 @@ export function AppointmentBookingDialog({
 
           {/* Details grid */}
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <div className="flex items-start gap-2.5 rounded-lg border border-border bg-card p-3">
-              <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                <User className="size-3.5" />
+            <div className="flex items-start gap-3 rounded-2xl border border-white/75 bg-white/60 p-3.5 backdrop-blur-sm dark:border-white/12 dark:bg-white/[0.04]">
+              <div className={GLASS_ICON_CIRCLE}>
+                <User className="size-4 text-[#2563EB] dark:text-sky-400" />
               </div>
               <div className="min-w-0">
                 <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
@@ -745,7 +796,7 @@ export function AppointmentBookingDialog({
               </div>
             </div>
 
-            <div className="flex items-start gap-2.5 rounded-lg border border-border bg-card p-3">
+            <div className="flex items-start gap-3 rounded-2xl border border-white/75 bg-white/60 p-3.5 backdrop-blur-sm dark:border-white/12 dark:bg-white/[0.04]">
               <DoctorAvatar
                 doctorId={selectedSession.doctorId || doctorId}
                 displayName={
@@ -753,7 +804,7 @@ export function AppointmentBookingDialog({
                   doctors.find((d) => d.id === doctorId)?.displayName ??
                   'Doctor'
                 }
-                className="mt-0.5 size-8 shrink-0"
+                className="mt-0.5 size-9 shrink-0"
               />
               <div className="min-w-0">
                 <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
@@ -766,9 +817,9 @@ export function AppointmentBookingDialog({
               </div>
             </div>
 
-            <div className="flex items-start gap-2.5 rounded-lg border border-border bg-card p-3">
-              <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                <Calendar className="size-3.5" />
+            <div className="flex items-start gap-3 rounded-2xl border border-white/75 bg-white/60 p-3.5 backdrop-blur-sm dark:border-white/12 dark:bg-white/[0.04]">
+              <div className={GLASS_ICON_CIRCLE}>
+                <Calendar className="size-4 text-[#2563EB] dark:text-sky-400" />
               </div>
               <div className="min-w-0">
                 <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
@@ -780,12 +831,12 @@ export function AppointmentBookingDialog({
               </div>
             </div>
 
-            <div className="flex items-start gap-2.5 rounded-lg border border-border bg-card p-3">
-              <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+            <div className="flex items-start gap-3 rounded-2xl border border-white/75 bg-white/60 p-3.5 backdrop-blur-sm dark:border-white/12 dark:bg-white/[0.04]">
+              <div className={GLASS_ICON_CIRCLE}>
                 {bookingSource === 'PHONE' ? (
-                  <Phone className="size-3.5" />
+                  <Phone className="size-4 text-[#2563EB] dark:text-sky-400" />
                 ) : (
-                  <MapPin className="size-3.5" />
+                  <MapPin className="size-4 text-[#2563EB] dark:text-sky-400" />
                 )}
               </div>
               <div className="min-w-0">
@@ -800,13 +851,13 @@ export function AppointmentBookingDialog({
           </div>
 
           {notes.trim() ? (
-            <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
+            <div className="rounded-2xl border border-white/70 bg-white/50 px-3.5 py-2.5 text-xs backdrop-blur-sm dark:border-white/12 dark:bg-white/[0.04]">
               <span className="font-medium text-muted-foreground">Internal notes: </span>
               <span className="text-foreground">{notes.trim()}</span>
             </div>
           ) : null}
 
-          <div className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs text-sky-900 dark:border-sky-800/50 dark:bg-sky-950/30 dark:text-sky-200">
+          <div className="flex items-center gap-2 rounded-2xl border border-sky-200/80 bg-sky-50/75 px-3.5 py-2.5 text-xs text-sky-900 backdrop-blur-sm dark:border-sky-800/50 dark:bg-sky-950/30 dark:text-sky-200">
             <Info className="size-4 shrink-0 text-sky-600 dark:text-sky-400" />
             <span>
               Availability snapshot:{' '}
@@ -821,11 +872,17 @@ export function AppointmentBookingDialog({
   const actions =
     step === 'done' && created ? (
       <>
-        <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+          onClick={() => onOpenChange(false)}
+        >
           Close
         </Button>
         <Button
           type="button"
+          className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
           onClick={() => {
             onOpenChange(false);
             navigate(`/appointments/${created.id}`);
@@ -836,20 +893,41 @@ export function AppointmentBookingDialog({
       </>
     ) : step === 'confirm' ? (
       <>
-        <Button type="button" variant="secondary" onClick={() => setStep('form')} disabled={submitting}>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+          onClick={() => setStep('form')}
+          disabled={submitting}
+        >
           Back
         </Button>
-        <Button type="button" onClick={() => void submit()} disabled={submitting} className="gap-1.5">
+        <Button
+          type="button"
+          onClick={() => void submit()}
+          disabled={submitting}
+          className="h-9 cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
+        >
           <Check className="size-4" />
           {submitting ? 'Booking…' : 'Confirm Appointment'}
         </Button>
       </>
     ) : (
       <>
-        <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+          onClick={() => onOpenChange(false)}
+        >
           Cancel
         </Button>
-        <Button type="button" onClick={goConfirm} disabled={selectedSessionHasActiveBooking}>
+        <Button
+          type="button"
+          onClick={goConfirm}
+          disabled={selectedSessionHasActiveBooking}
+          className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
+        >
           Review booking
         </Button>
       </>
@@ -864,7 +942,9 @@ export function AppointmentBookingDialog({
               {step === 'done' ? 'Appointment confirmed' : 'Book appointment'}
             </SheetTitle>
             <SheetDescription>
-              Select patient and consultation session. Queue numbers are assigned by the server.
+              {step === 'done'
+                ? 'Your booking is confirmed and added to the session queue.'
+                : 'Select patient and consultation session. Queue numbers are assigned by the server.'}
             </SheetDescription>
           </SheetHeader>
           <div className="flex-1 overflow-y-auto px-5 py-4">{body}</div>
@@ -878,16 +958,18 @@ export function AppointmentBookingDialog({
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="flex max-h-[90vh] w-full max-w-2xl flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
-          <DialogHeader className="px-6 pt-6 pb-2 text-left">
+          <DialogHeader className="shrink-0 px-6 pt-6 pb-2 text-left">
             <DialogTitle>
               {step === 'done' ? 'Appointment confirmed' : 'Book appointment'}
             </DialogTitle>
             <DialogDescription>
-              Select patient and consultation session. Queue numbers are assigned by the server.
+              {step === 'done'
+                ? 'Your booking is confirmed and added to the session queue.'
+                : 'Select patient and consultation session. Queue numbers are assigned by the server.'}
             </DialogDescription>
           </DialogHeader>
-          <div className="flex-1 overflow-y-auto px-6 py-2">{body}</div>
-          <DialogFooter className="px-6 pt-2 pb-6">{actions}</DialogFooter>
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-2">{body}</div>
+          <DialogFooter className="shrink-0 px-6 pt-3 pb-6">{actions}</DialogFooter>
         </DialogContent>
       </Dialog>
 

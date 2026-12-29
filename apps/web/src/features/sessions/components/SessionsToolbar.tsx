@@ -19,6 +19,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet';
+import { GLASS_ICON_CIRCLE } from '@/features/dashboard/glass';
 import type { Doctor } from '@/lib/clinic-types';
 import type { SessionFilters, SessionStatusFilter, SessionViewMode } from '../hooks/useSessionFilters';
 
@@ -47,10 +48,10 @@ function FilterFields({
       <div className="xl:col-span-2">
         <Label htmlFor="session-search">Search</Label>
         <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             id="session-search"
-            className="pl-8"
+            className="h-9 rounded-full border-white/80 bg-white/70 pl-9 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
             placeholder="Search by doctor name…"
             value={searchDraft}
             onChange={(e) => setSearchDraft(e.target.value)}
@@ -63,13 +64,13 @@ function FilterFields({
           value={filters.doctorId || 'all'}
           onValueChange={(v) => onChange({ doctorId: v === 'all' ? '' : v })}
         >
-          <SelectTrigger className="w-full">
+          <SelectTrigger className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55">
             <SelectValue placeholder="All doctors" />
           </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All doctors</SelectItem>
+          <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
+            <SelectItem value="all" className="rounded-xl">All doctors</SelectItem>
             {doctors.map((d) => (
-              <SelectItem key={d.id} value={d.id}>
+              <SelectItem key={d.id} value={d.id} className="rounded-xl">
                 {d.displayName}
               </SelectItem>
             ))}
@@ -83,6 +84,7 @@ function FilterFields({
           value={{ from: filters.from, to: filters.to }}
           align="start"
           className="w-full"
+          triggerClassName="rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
           onChange={(next) => onChange({ from: next.from, to: next.to })}
         />
       </div>
@@ -92,15 +94,15 @@ function FilterFields({
           value={filters.status}
           onValueChange={(v) => onChange({ status: v as SessionStatusFilter })}
         >
-          <SelectTrigger className="w-full">
+          <SelectTrigger className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="ALL">All statuses</SelectItem>
-            <SelectItem value="SCHEDULED">Scheduled</SelectItem>
-            <SelectItem value="OPEN">Open</SelectItem>
-            <SelectItem value="CLOSED">Closed</SelectItem>
-            <SelectItem value="CANCELLED">Cancelled</SelectItem>
+          <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
+            <SelectItem value="ALL" className="rounded-xl">All statuses</SelectItem>
+            <SelectItem value="SCHEDULED" className="rounded-xl">Scheduled</SelectItem>
+            <SelectItem value="OPEN" className="rounded-xl">Open</SelectItem>
+            <SelectItem value="CLOSED" className="rounded-xl">Closed</SelectItem>
+            <SelectItem value="CANCELLED" className="rounded-xl">Cancelled</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -132,8 +134,8 @@ export function SessionsToolbar({ filters, doctors, onChange, onReset }: Props) 
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <CalendarDays className="size-4.5" />
+          <div className={GLASS_ICON_CIRCLE}>
+            <CalendarDays className="size-4 text-[#2563EB] dark:text-sky-400" />
           </div>
           <div>
             <h2 className="text-base font-semibold text-foreground">All sessions</h2>
@@ -143,29 +145,39 @@ export function SessionsToolbar({ filters, doctors, onChange, onReset }: Props) 
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="hidden items-center rounded-md border border-border bg-muted/40 p-0.5 md:flex">
+          <div className="hidden items-center gap-1 rounded-full border border-white/75 bg-white/55 p-1 backdrop-blur-sm md:flex dark:border-white/12 dark:bg-white/[0.06]">
             <Button
               type="button"
               size="sm"
               variant={filters.view === 'list' ? 'default' : 'ghost'}
+              className={
+                filters.view === 'list'
+                  ? 'h-7 rounded-full bg-[#2563EB] px-3 text-xs font-semibold text-white hover:bg-[#1D4ED8]'
+                  : 'h-7 rounded-full px-3 text-xs'
+              }
               onClick={() => setView('list')}
             >
-              <List className="size-4" />
+              <List className="size-3.5" />
               List
             </Button>
             <Button
               type="button"
               size="sm"
               variant={filters.view === 'calendar' ? 'default' : 'ghost'}
+              className={
+                filters.view === 'calendar'
+                  ? 'h-7 rounded-full bg-[#2563EB] px-3 text-xs font-semibold text-white hover:bg-[#1D4ED8]'
+                  : 'h-7 rounded-full px-3 text-xs'
+              }
               onClick={() => setView('calendar')}
             >
-              <LayoutGrid className="size-4" />
+              <LayoutGrid className="size-3.5" />
               Calendar
             </Button>
           </div>
           <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
             <SheetTrigger asChild>
-              <Button type="button" variant="secondary" size="sm" className="md:hidden">
+              <Button type="button" variant="secondary" size="sm" className="rounded-full md:hidden">
                 <Filter className="size-4" />
                 Filters
               </Button>
@@ -195,7 +207,7 @@ export function SessionsToolbar({ filters, doctors, onChange, onReset }: Props) 
               </div>
             </SheetContent>
           </Sheet>
-          <ResetButton onClick={handleReset} />
+          <ResetButton onClick={handleReset} className="rounded-full" />
         </div>
       </div>
 
@@ -209,11 +221,15 @@ export function SessionsToolbar({ filters, doctors, onChange, onReset }: Props) 
         />
       </div>
 
-      <div className="flex items-center rounded-md border border-border bg-muted/40 p-0.5 md:hidden">
+      <div className="flex items-center gap-1 rounded-full border border-white/75 bg-white/55 p-1 backdrop-blur-sm md:hidden dark:border-white/12 dark:bg-white/[0.06]">
         <Button
           type="button"
           size="sm"
-          className="flex-1"
+          className={
+            filters.view === 'list'
+              ? 'h-8 flex-1 rounded-full bg-[#2563EB] text-xs font-semibold text-white hover:bg-[#1D4ED8]'
+              : 'h-8 flex-1 rounded-full text-xs'
+          }
           variant={filters.view === 'list' ? 'default' : 'ghost'}
           onClick={() => setView('list')}
         >
@@ -223,7 +239,11 @@ export function SessionsToolbar({ filters, doctors, onChange, onReset }: Props) 
         <Button
           type="button"
           size="sm"
-          className="flex-1"
+          className={
+            filters.view === 'calendar'
+              ? 'h-8 flex-1 rounded-full bg-[#2563EB] text-xs font-semibold text-white hover:bg-[#1D4ED8]'
+              : 'h-8 flex-1 rounded-full text-xs'
+          }
           variant={filters.view === 'calendar' ? 'default' : 'ghost'}
           onClick={() => setView('calendar')}
         >

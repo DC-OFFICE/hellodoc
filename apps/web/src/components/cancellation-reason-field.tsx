@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 
 export const SESSION_CANCELLATION_REASONS = ['Doctor emergency', 'Insufficient bookings', 'Schedule change'];
 export const APPOINTMENT_CANCELLATION_REASONS = [...SESSION_CANCELLATION_REASONS, 'Patient request'];
@@ -31,23 +38,28 @@ export function CancellationReasonField({
         <Label htmlFor={id}>
           {label} <span className="text-destructive">*</span>
         </Label>
-        <select
-          id={id}
-          className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-xs focus:ring-1 focus:ring-ring focus:outline-hidden"
-          value={selected}
-          onChange={(e) => {
-            setSelected(e.target.value);
-            onChange(e.target.value === OTHER ? custom : e.target.value);
+        <Select
+          value={selected || undefined}
+          onValueChange={(val) => {
+            setSelected(val);
+            onChange(val === OTHER ? custom : val);
           }}
         >
-          <option value="">Select a reason</option>
-          {reasons.map((reason) => (
-            <option key={reason} value={reason}>
-              {reason}
-            </option>
-          ))}
-          <option value={OTHER}>Other</option>
-        </select>
+          <SelectTrigger
+            id={id}
+            className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
+          >
+            <SelectValue placeholder="Select a reason" />
+          </SelectTrigger>
+          <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
+            {reasons.map((reason) => (
+              <SelectItem key={reason} value={reason} className="rounded-xl">
+                {reason}
+              </SelectItem>
+            ))}
+            <SelectItem value={OTHER} className="rounded-xl">Other</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
       {selected === OTHER ? (
         <div>
@@ -59,6 +71,7 @@ export function CancellationReasonField({
             autoFocus
             value={custom}
             maxLength={160}
+            className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
             onChange={(e) => {
               setCustom(e.target.value);
               onChange(e.target.value);

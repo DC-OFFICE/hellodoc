@@ -204,12 +204,12 @@ export function CreateSessionDialog({
               value={form.watch('doctorId') || undefined}
               onValueChange={(v) => form.setValue('doctorId', v, { shouldValidate: true })}
             >
-              <SelectTrigger className="w-full">
+              <SelectTrigger className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55">
                 <SelectValue placeholder="Select doctor" />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
                 {doctors.map((d) => (
-                  <SelectItem key={d.id} value={d.id}>
+                  <SelectItem key={d.id} value={d.id} className="rounded-xl">
                     {d.displayName}
                     {d.specialization ? ` · ${d.specialization}` : ''}
                   </SelectItem>
@@ -222,7 +222,12 @@ export function CreateSessionDialog({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="create-session-date">Consultation date</Label>
-            <Input id="create-session-date" type="date" {...form.register('localDate')} />
+            <Input
+              id="create-session-date"
+              type="date"
+              className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
+              {...form.register('localDate')}
+            />
           </div>
         </div>
       </section>
@@ -239,15 +244,30 @@ export function CreateSessionDialog({
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="space-y-1.5">
             <Label htmlFor="create-session-start">Start</Label>
-            <Input id="create-session-start" type="time" {...form.register('startTime')} />
+            <Input
+              id="create-session-start"
+              type="time"
+              className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
+              {...form.register('startTime')}
+            />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="create-session-end">End</Label>
-            <Input id="create-session-end" type="time" {...form.register('endTime')} />
+            <Input
+              id="create-session-end"
+              type="time"
+              className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
+              {...form.register('endTime')}
+            />
           </div>
           <div className="space-y-1.5">
             <Label>Session duration</Label>
-            <Input value={durationLabel} readOnly disabled />
+            <Input
+              value={durationLabel}
+              readOnly
+              disabled
+              className="h-9 rounded-full border-white/80 bg-white/50 px-3.5 dark:border-white/15 dark:bg-slate-900/40"
+            />
           </div>
         </div>
       </section>
@@ -270,6 +290,7 @@ export function CreateSessionDialog({
               min={1}
               max={500}
               step={1}
+              className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
               aria-invalid={Boolean(form.formState.errors.capacity)}
               {...form.register('capacity', { valueAsNumber: true })}
             />
@@ -285,6 +306,7 @@ export function CreateSessionDialog({
               min={1}
               max={240}
               step={1}
+              className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
               aria-invalid={Boolean(form.formState.errors.expectedDurationMinutes)}
               {...form.register('expectedDurationMinutes', { valueAsNumber: true })}
             />
@@ -303,16 +325,24 @@ export function CreateSessionDialog({
         <h3 className="text-sm font-semibold text-foreground">Additional information</h3>
         <div className="space-y-1.5">
           <Label htmlFor="create-session-location">Location (optional)</Label>
-          <Input id="create-session-location" {...form.register('location')} />
+          <Input
+            id="create-session-location"
+            className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
+            {...form.register('location')}
+          />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="create-session-notes">Internal notes (optional)</Label>
-          <Input id="create-session-notes" {...form.register('internalNotes')} />
+          <Input
+            id="create-session-notes"
+            className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
+            {...form.register('internalNotes')}
+          />
         </div>
       </section>
 
       {error ? (
-        <div className="flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
+        <div className="flex items-start gap-2 rounded-2xl border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
           <span>{error}</span>
         </div>
@@ -322,10 +352,20 @@ export function CreateSessionDialog({
 
   const actions = (
     <>
-      <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+      <Button
+        type="button"
+        variant="outline"
+        className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+        onClick={() => onOpenChange(false)}
+      >
         Cancel
       </Button>
-      <Button type="submit" form="create-session-form" disabled={form.formState.isSubmitting}>
+      <Button
+        type="submit"
+        form="create-session-form"
+        className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1D4ED8]"
+        disabled={form.formState.isSubmitting}
+      >
         {form.formState.isSubmitting ? 'Creating…' : 'Create Session'}
       </Button>
     </>

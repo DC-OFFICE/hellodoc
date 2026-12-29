@@ -106,7 +106,7 @@ export function DoctorDeactivateDialog({
               <p className="text-muted-foreground">No upcoming sessions.</p>
             ) : null}
             {blocked ? (
-              <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+              <div className="space-y-2 rounded-2xl border border-amber-300/80 bg-amber-50/80 p-3.5 text-amber-900 backdrop-blur-sm dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
                 <p className="font-medium">
                   {future.booked.length} session(s) have booked patients. Cancel or reschedule them first:
                 </p>
@@ -140,12 +140,19 @@ export function DoctorDeactivateDialog({
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
         <DialogFooter>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+            disabled={busy}
+            onClick={() => onOpenChange(false)}
+          >
             Close
           </Button>
           <Button
             type="button"
             variant="destructive"
+            className="h-9 cursor-pointer rounded-full px-4 text-xs font-semibold"
             disabled={busy || !future || blocked}
             onClick={() => void deactivate()}
           >

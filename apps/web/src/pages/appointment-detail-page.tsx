@@ -37,6 +37,14 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { GLASS_ICON_CIRCLE, LIQUID_GLASS_CARD } from '@/features/dashboard/glass';
 import { addDaysIso, clinicTodayIso } from '@/features/sessions/utils/session-formatters';
 import { api, ApiError } from '@/lib/api';
 import type { Appointment, ConsultationSession } from '@/lib/clinic-types';
@@ -189,7 +197,7 @@ export function AppointmentDetailPage() {
             <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
               Queue #{appointment.queueDisplay}
             </h1>
-            <Badge tone={statusTone} className="gap-1.5 px-2.5 py-1">
+            <Badge tone={statusTone} className="gap-1.5 rounded-full px-3 py-1">
               {appointment.status === 'CONFIRMED' ? (
                 <CheckCircle2 className="size-3.5" />
               ) : null}
@@ -207,7 +215,7 @@ export function AppointmentDetailPage() {
         {/* Action controls & inline tracking link box */}
         <div className="flex flex-wrap items-center gap-2.5">
           {trackingUrl ? (
-            <div className="flex max-w-full items-center gap-2 rounded-lg border border-border/80 bg-card px-3 py-1.5">
+            <div className="flex max-w-full items-center gap-2 rounded-full border border-white/80 bg-white/70 px-4 py-1.5 backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55">
               <div className="min-w-0">
                 <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                   Tracking Link
@@ -220,6 +228,7 @@ export function AppointmentDetailPage() {
                 type="button"
                 variant="ghost"
                 size="icon-sm"
+                className="rounded-full"
                 title="Copy tracking link"
                 onClick={async () => {
                   await navigator.clipboard.writeText(trackingUrl);
@@ -237,6 +246,7 @@ export function AppointmentDetailPage() {
                 <Button
                   type="button"
                   disabled={busy}
+                  className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
                   onClick={async () => {
                     setBusy(true);
                     try {
@@ -263,6 +273,7 @@ export function AppointmentDetailPage() {
                 type="button"
                 variant="outline"
                 disabled={busy}
+                className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm hover:bg-white dark:border-white/15 dark:bg-white/[0.06]"
                 onClick={async () => {
                   setBusy(true);
                   try {
@@ -290,11 +301,21 @@ export function AppointmentDetailPage() {
               Checked in or cancelled: no further reschedule or cancel. */}
           {canChangeBooking ? (
             <>
-              <Button type="button" variant="secondary" onClick={() => setShowReschedule(true)}>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm hover:bg-white dark:border-white/15 dark:bg-white/[0.06]"
+                onClick={() => setShowReschedule(true)}
+              >
                 <CalendarClock className="size-4" />
                 Reschedule
               </Button>
-              <Button type="button" variant="outline" onClick={() => setShowCancel(true)}>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-9 cursor-pointer rounded-full border-destructive/30 bg-white/70 px-4 text-xs font-semibold text-destructive backdrop-blur-sm hover:bg-destructive/10 dark:bg-white/[0.06]"
+                onClick={() => setShowCancel(true)}
+              >
                 <XCircle className="size-4" />
                 Cancel
               </Button>
@@ -305,13 +326,15 @@ export function AppointmentDetailPage() {
 
       {/* Patient & Session 2-column grid */}
       <div className="grid gap-4 md:grid-cols-2">
-        <Card className="overflow-hidden">
-          <CardHeader className="flex-row items-center gap-2 border-b border-border/60 bg-muted/35 px-5 py-3.5">
-            <User className="size-4 text-primary" />
+        <Card className={`${LIQUID_GLASS_CARD} overflow-hidden`}>
+          <CardHeader className="flex-row items-center gap-3 px-6 pt-5 pb-2">
+            <div className={GLASS_ICON_CIRCLE}>
+              <User className="size-4 text-[#2563EB] dark:text-sky-400" />
+            </div>
             <h2 className="text-sm font-semibold">Patient</h2>
           </CardHeader>
-          <CardContent className="flex flex-1 flex-col justify-between gap-5 p-5">
-            <div className="flex items-center gap-4">
+          <CardContent className="flex flex-1 flex-col justify-between gap-4 px-6 pt-2 pb-5">
+            <div className="flex items-center gap-4 rounded-2xl bg-[#2563EB]/[0.045] p-3.5 dark:bg-white/[0.04]">
               <PatientAvatar
                 patientId={appointment.patientId}
                 displayName={appointment.patientFullName ?? 'Patient'}
@@ -322,13 +345,17 @@ export function AppointmentDetailPage() {
                 <p className="truncate text-base font-semibold text-foreground">
                   {appointment.patientFullName}
                 </p>
-                <span className="inline-flex items-center rounded-md border border-border/70 bg-muted/50 px-2 py-0.5 font-mono text-xs text-muted-foreground">
+                <span className="inline-flex items-center rounded-full border border-white/70 bg-white/70 px-2.5 py-0.5 font-mono text-xs text-muted-foreground dark:border-white/12 dark:bg-white/[0.06]">
                   {appointment.patientNumber}
                 </span>
               </div>
             </div>
             <Link to={`/patients/${appointment.patientId}`} className="block">
-              <Button className="w-full" variant="default" type="button">
+              <Button
+                className="h-9 w-full cursor-pointer rounded-full bg-[#2563EB] text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
+                variant="default"
+                type="button"
+              >
                 <ExternalLink className="size-4" />
                 Open patient
               </Button>
@@ -336,13 +363,15 @@ export function AppointmentDetailPage() {
           </CardContent>
         </Card>
 
-        <Card className="overflow-hidden">
-          <CardHeader className="flex-row items-center gap-2 border-b border-border/60 bg-muted/35 px-5 py-3.5">
-            <Stethoscope className="size-4 text-primary" />
+        <Card className={`${LIQUID_GLASS_CARD} overflow-hidden`}>
+          <CardHeader className="flex-row items-center gap-3 px-6 pt-5 pb-2">
+            <div className={GLASS_ICON_CIRCLE}>
+              <Stethoscope className="size-4 text-[#2563EB] dark:text-sky-400" />
+            </div>
             <h2 className="text-sm font-semibold">Session</h2>
           </CardHeader>
-          <CardContent className="flex flex-1 flex-col justify-between gap-5 p-5">
-            <div className="grid gap-4 sm:grid-cols-2 sm:items-center">
+          <CardContent className="flex flex-1 flex-col justify-between gap-4 px-6 pt-2 pb-5">
+            <div className="grid gap-4 rounded-2xl bg-[#2563EB]/[0.045] p-3.5 sm:grid-cols-2 sm:items-center dark:bg-white/[0.04]">
               <div className="flex items-center gap-3.5">
                 {appointment.doctorId ? (
                   <DoctorAvatar
@@ -360,7 +389,7 @@ export function AppointmentDetailPage() {
                 </div>
               </div>
 
-              <div className="space-y-2 text-sm sm:border-l sm:border-border/60 sm:pl-4">
+              <div className="space-y-2 text-sm sm:border-l sm:border-slate-200/60 sm:pl-4 dark:sm:border-white/10">
                 <div className="flex items-center gap-2 text-foreground">
                   <Calendar className="size-4 shrink-0 text-muted-foreground" />
                   <span className="font-medium">{appointment.localDate}</span>
@@ -373,7 +402,11 @@ export function AppointmentDetailPage() {
             </div>
 
             <Link to={`/sessions/${appointment.sessionId}`} className="block">
-              <Button className="w-full" variant="secondary" type="button">
+              <Button
+                className="h-9 w-full cursor-pointer rounded-full border-white/80 bg-white/70 text-xs font-semibold backdrop-blur-sm hover:bg-white dark:border-white/15 dark:bg-white/[0.06]"
+                variant="outline"
+                type="button"
+              >
                 <ExternalLink className="size-4" />
                 Open session
               </Button>
@@ -383,13 +416,15 @@ export function AppointmentDetailPage() {
       </div>
 
       {/* Booking Details */}
-      <Card className="overflow-hidden">
-        <CardHeader className="flex-row items-center gap-2 border-b border-border/60 bg-muted/35 px-5 py-3.5">
-          <Calendar className="size-4 text-primary" />
+      <Card className={`${LIQUID_GLASS_CARD} overflow-hidden`}>
+        <CardHeader className="flex-row items-center gap-3 px-6 pt-5 pb-2">
+          <div className={GLASS_ICON_CIRCLE}>
+            <Calendar className="size-4 text-[#2563EB] dark:text-sky-400" />
+          </div>
           <h2 className="text-sm font-semibold">Booking Details</h2>
         </CardHeader>
-        <CardContent className="p-5">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <CardContent className="px-6 pt-2 pb-5">
+          <div className="grid gap-4 rounded-2xl bg-[#2563EB]/[0.045] p-4 sm:grid-cols-2 lg:grid-cols-5 dark:bg-white/[0.04]">
             <div className="space-y-1">
               <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Bookmark className="size-3.5" />
@@ -414,7 +449,7 @@ export function AppointmentDetailPage() {
                 Status
               </p>
               <div>
-                <Badge tone={statusTone}>{displayStatus}</Badge>
+                <Badge tone={statusTone} className="rounded-full px-2.5 py-0.5">{displayStatus}</Badge>
               </div>
             </div>
 
@@ -456,7 +491,7 @@ export function AppointmentDetailPage() {
           {(appointment.status === 'RESCHEDULED' && currentBooking) ||
           appointment.rescheduledFromId ||
           appointment.rescheduleReason ? (
-            <div className="mt-4 space-y-2 rounded-lg border border-border/60 bg-muted/25 p-4 text-sm">
+            <div className="mt-4 space-y-2 rounded-2xl border border-white/60 bg-white/45 p-4 text-sm backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.04]">
               <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <CalendarClock className="size-3.5" />
                 Rescheduling Details
@@ -539,6 +574,7 @@ export function AppointmentDetailPage() {
             <Button
               type="button"
               variant="outline"
+              className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
               disabled={busy}
               onClick={() => {
                 setShowCancel(false);
@@ -550,6 +586,7 @@ export function AppointmentDetailPage() {
             <Button
               type="button"
               variant="destructive"
+              className="h-9 cursor-pointer rounded-full px-4 text-xs font-semibold"
               disabled={busy || cancelReason.trim().length < 3}
               onClick={() => void onCancel()}
             >
@@ -573,7 +610,7 @@ export function AppointmentDetailPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <CalendarClock className="size-4 text-primary" />
+              <CalendarClock className="size-4 text-[#2563EB] dark:text-sky-400" />
               Reschedule appointment
             </DialogTitle>
             <DialogDescription>
@@ -585,39 +622,46 @@ export function AppointmentDetailPage() {
           <div className="space-y-4 py-1">
             <div className="space-y-1.5">
               <Label>New session</Label>
-              <select
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
-                value={newSessionId}
-                onChange={(e) => setNewSessionId(e.target.value)}
-              >
-                <option value="">Select destination session</option>
-                {sessions.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.localDate} ·{' '}
-                    {new Date(s.startAt).toLocaleTimeString('en-US', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                      hour12: true,
-                    })}
-                  </option>
-                ))}
-              </select>
+              <Select value={newSessionId || undefined} onValueChange={setNewSessionId}>
+                <SelectTrigger className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55">
+                  <SelectValue placeholder="Select destination session" />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
+                  {sessions.map((s) => (
+                    <SelectItem key={s.id} value={s.id} className="rounded-xl">
+                      {s.localDate} ·{' '}
+                      {new Date(s.startAt).toLocaleTimeString('en-US', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: true,
+                      })}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-1.5">
               <Label>Reason (optional)</Label>
               <Input
                 placeholder="Optional reason for rescheduling"
+                className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                 value={rescheduleReason}
                 onChange={(e) => setRescheduleReason(e.target.value)}
               />
             </div>
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setShowReschedule(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+              onClick={() => setShowReschedule(false)}
+            >
               Close
             </Button>
             <Button
               type="button"
+              className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
               disabled={busy || !newSessionId}
               onClick={() => void onReschedule()}
             >

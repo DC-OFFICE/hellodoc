@@ -204,6 +204,7 @@ export function SessionsDataTable({
             >
               <TableActionButton
                 label="View details"
+                className="rounded-full"
                 onClick={() =>
                   onSelectSession
                     ? onSelectSession(session.id, false)
@@ -214,12 +215,14 @@ export function SessionsDataTable({
               </TableActionButton>
               <TableActionButton
                 label="Manage queue"
+                className="rounded-full"
                 onClick={() => navigate(`/sessions/${session.id}/queue`)}
               >
                 <ListOrdered className="size-3.5" />
               </TableActionButton>
               <TableActionButton
                 label="Edit session"
+                className="rounded-full"
                 disabled={!canModify}
                 onClick={() =>
                   onSelectSession
@@ -232,6 +235,7 @@ export function SessionsDataTable({
               <TableActionButton
                 label="Cancel session"
                 tone="destructive"
+                className="rounded-full"
                 disabled={!canModify}
                 onClick={() => setCancelTarget(session)}
               >
@@ -269,11 +273,11 @@ export function SessionsDataTable({
 
   return (
     <div className="space-y-3">
-      <div className="overflow-hidden rounded-lg border border-border/80 bg-card shadow-2xs">
+      <div className="overflow-hidden rounded-2xl border border-white/65 bg-white/40 backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.03]">
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((hg) => (
-              <TableRow key={hg.id} className="hover:bg-transparent">
+              <TableRow key={hg.id} className="border-white/50 bg-white/40 hover:bg-white/40 dark:border-white/10 dark:bg-white/[0.03] dark:hover:bg-white/[0.03]">
                 {hg.headers.map((header) => (
                   <TableHead key={header.id}>
                     {header.isPlaceholder
@@ -288,7 +292,7 @@ export function SessionsDataTable({
             {table.getRowModel().rows.map((row) => (
               <TableRow
                 key={row.id}
-                className="cursor-pointer hover:bg-muted/35"
+                className="cursor-pointer border-white/50 transition-colors hover:bg-white/55 dark:border-white/10 dark:hover:bg-white/[0.05]"
                 onClick={() => {
                   if (onSelectSession) onSelectSession(row.original.id, false);
                   else navigate(`/sessions?detail=${row.original.id}`);
@@ -304,8 +308,9 @@ export function SessionsDataTable({
           </TableBody>
         </Table>
 
-        <div className="border-t border-border/70 bg-muted/20 px-4 py-3">
+        <div className="border-t border-white/50 bg-white/30 px-4 py-3 dark:border-white/10 dark:bg-white/[0.02]">
           <TablePagination
+            variant="compact"
             total={data.length}
             limit={pageSize}
             offset={pageIndex * pageSize}
