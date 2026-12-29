@@ -344,18 +344,23 @@ export function PosRegister({
   const [visitDoctorId, setVisitDoctorId] = useState('');
   const [visitSessionId, setVisitSessionId] = useState('');
   const [visitQueue, setVisitQueue] = useState('');
+  const [showPastSessions, setShowPastSessions] = useState(false);
 
   // Appointments in the doctor's session awaiting reception billing.
-  const loadBillable = () => {
-    void api<{ items: BillableAppointment[] }>('/clinic/billing/billable-appointments?stage=RECEPTION', {
+  const loadBillable = (includePast = showPastSessions) => {
+    const qs = includePast
+      ? '/clinic/billing/billable-appointments?stage=RECEPTION&includePast=true'
+      : '/clinic/billing/billable-appointments?stage=RECEPTION';
+    void api<{ items: BillableAppointment[] }>(qs, {
       toast: false,
     })
       .then((data) => setBillable(data.items ?? []))
       .catch(() => setBillable([]));
   };
   useEffect(() => {
-    loadBillable();
-  }, []);
+    loadBillable(showPastSessions);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showPastSessions]);
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
@@ -929,6 +934,23 @@ export function PosRegister({
                 >
                   Refresh list
                 </button>
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground select-none">
+                  <input
+                    type="checkbox"
+                    className="h-3.5 w-3.5 rounded border-input accent-primary"
+                    checked={showPastSessions}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setShowPastSessions(next);
+                      setVisitSessionId('');
+                      setVisitQueue('');
+                      setAppointmentId('');
+                    }}
+                  />
+                  Show past sessions
+                </label>
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="space-y-1">

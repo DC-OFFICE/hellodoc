@@ -659,7 +659,11 @@ export class BillingService {
    * - default: completed consultations (with or without a signed prescription) or appointments with
    *   a signed prescription that have no non-voided invoice yet.
    */
-  async listBillableAppointments(ctx: ClinicContext, stage?: 'RECEPTION') {
+  async listBillableAppointments(
+    ctx: ClinicContext,
+    stage?: 'RECEPTION',
+    includePast = false,
+  ) {
     const isReception = stage === 'RECEPTION';
     return this.sql.withClient(async (client) => {
       const rows = await client.query<{
@@ -716,6 +720,7 @@ export class BillingService {
          LEFT JOIN ${ctx.quotedSchema}.prescriptions p ON p.encounter_id = e.id AND p.status = 'SIGNED'
          WHERE a.status = 'CONFIRMED'
            AND pt.status = 'ACTIVE'
+           ${isReception && !includePast ? 'AND s.local_date >= CURRENT_DATE' : ''}
            ${isReception ? '' : "AND (q.state = 'COMPLETED' OR p.id IS NOT NULL)"}
            AND NOT EXISTS (
              SELECT 1 FROM ${ctx.quotedSchema}.invoices inv

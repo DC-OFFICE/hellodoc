@@ -53,15 +53,30 @@ type AddStockItemDialogProps = {
   onOpenChange: (open: boolean) => void;
   brands: StockBrand[];
   item?: StockItem | null;
+  defaultValues?: {
+    name?: string;
+    category?: StockItemCategory;
+    measurementType?: string;
+  } | null;
   onOpenAddBrand: () => void;
   onSuccess: (item: StockItem) => void;
 };
+
+function resolveDefaultLabUnit(unit?: string): string {
+  const upper = (unit ?? '').trim().toUpperCase();
+  if (upper === 'ML') return LAB_CONSUMABLE_MEASUREMENT_TYPES.find((m) => m.toUpperCase() === 'ML') ?? 'Pieces';
+  if (upper === 'L') return LAB_CONSUMABLE_MEASUREMENT_TYPES.find((m) => m.toUpperCase() === 'L') ?? 'Pieces';
+  if (upper === 'PCS' || upper === 'PIECE' || upper === 'PIECES') return 'Pieces';
+  const exact = LAB_CONSUMABLE_MEASUREMENT_TYPES.find((m) => m.toUpperCase() === upper);
+  return exact ?? 'Pieces';
+}
 
 export function AddStockItemDialog({
   open,
   onOpenChange,
   brands,
   item,
+  defaultValues,
   onOpenAddBrand,
   onSuccess,
 }: AddStockItemDialogProps) {
@@ -130,11 +145,16 @@ export function AddStockItemDialog({
           setUnits([]);
         }
       } else {
+        const defaultCategory = defaultValues?.category ?? 'MEDICINE';
+        const defaultUnit =
+          defaultCategory === 'LAB_CONSUMABLE'
+            ? resolveDefaultLabUnit(defaultValues?.measurementType)
+            : (defaultValues?.measurementType ?? 'Tablets');
         reset({
           brandId: availableBrands[0]?.id ?? '',
-          category: 'MEDICINE',
-          name: '',
-          measurementType: 'Tablets',
+          category: defaultCategory,
+          name: defaultValues?.name ?? '',
+          measurementType: defaultUnit,
           packUnit: '',
           unitsPerPack: 1,
           buyingPrice: 0,

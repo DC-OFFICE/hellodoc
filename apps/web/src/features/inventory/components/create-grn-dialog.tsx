@@ -238,19 +238,17 @@ export function CreateGrnDialog({
     const manufactureDate = manufactureDateInput.trim() || null;
     const expiryDate = expiryDateInput.trim() || null;
 
-    if (stockItem.category === 'MEDICINE') {
-      if (!batchNumber) {
-        notify.error(`Batch number is required for ${stockItem.name}`);
-        return;
-      }
-      if (!manufactureDate) {
-        notify.error(`Manufacture date is required for ${stockItem.name}`);
-        return;
-      }
-      if (!expiryDate) {
-        notify.error(`Expiry date is required for ${stockItem.name}`);
-        return;
-      }
+    if (!batchNumber) {
+      notify.error(`Batch number is required for ${stockItem.name}`);
+      return;
+    }
+    if (!manufactureDate) {
+      notify.error(`Manufacture date is required for ${stockItem.name}`);
+      return;
+    }
+    if (!expiryDate) {
+      notify.error(`Expiry date is required for ${stockItem.name}`);
+      return;
     }
 
     if (manufactureDate && expiryDate && expiryDate <= manufactureDate) {

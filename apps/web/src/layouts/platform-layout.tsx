@@ -41,6 +41,7 @@ function titleFromPath(pathname: string, clinicName: string | null) {
   if (pathname.startsWith('/platform-admin/relationships')) return 'Relationships';
   if (pathname.startsWith('/platform-admin/pause-reasons')) return 'Pause Reasons';
   if (pathname.startsWith('/platform-admin/conditions')) return 'Clinical Catalogs';
+  if (pathname.startsWith('/platform-admin/lab-templates')) return 'Lab Service Templates';
   if (pathname.startsWith('/platform-admin/sms-gateway')) return 'SMS gateway';
   if (/^\/platform-admin\/clinics\/[^/]+$/.test(pathname)) return clinicName ?? 'Clinic';
   return 'Clinics';

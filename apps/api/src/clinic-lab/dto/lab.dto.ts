@@ -40,8 +40,22 @@ export class ListLabServicesQueryDto {
 }
 
 export class LabServiceItemInputDto {
+  @IsOptional()
+  @Transform(emptyToUndefined)
   @IsUUID('4', { message: 'Select a valid lab consumable item' })
-  stockItemId!: string;
+  stockItemId?: string | null;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  @MaxLength(160)
+  templateItemName?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  @MaxLength(30)
+  measurementType?: string;
 
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })

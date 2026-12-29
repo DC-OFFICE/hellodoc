@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -17,8 +18,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { AddBrandDialog } from '@/features/inventory/components/add-brand-dialog';
+import { AddStockItemDialog } from '@/features/inventory/components/add-stock-item-dialog';
 import { SearchableSelect } from '@/features/inventory/components/searchable-select';
-import type { StockItem } from '@/features/inventory/types';
+import type { StockBrand, StockItem } from '@/features/inventory/types';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
 import { cn } from '@/lib/utils';
@@ -31,6 +34,8 @@ import {
 type DraftItemRow = {
   key: string;
   stockItemId: string;
+  templateItemName: string;
+  measurementType: string;
   quantity: string;
 };
 
@@ -80,12 +85,27 @@ export function LabServiceDialog({
   service,
   onSuccess,
 }: LabServiceDialogProps) {
+  const queryClient = useQueryClient();
   const isEdit = Boolean(service);
   const [name, setName] = useState('');
   const [sellingPrice, setSellingPrice] = useState('0');
   const [items, setItems] = useState<DraftItemRow[]>([]);
   const [additionalCosts, setAdditionalCosts] = useState<DraftAdditionalCostRow[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [addStockTargetRowKey, setAddStockTargetRowKey] = useState<string | null>(null);
+  const [addStockDefaults, setAddStockDefaults] = useState<{
+    name: string;
+    category: 'LAB_CONSUMABLE';
+    measurementType: string;
+  } | null>(null);
+  const [addBrandOpen, setAddBrandOpen] = useState(false);
+
+  const { data: brandsData } = useQuery({
+    queryKey: ['inventory-brands', 'activeOnly'],
+    queryFn: () => api<{ items: StockBrand[] }>('/clinic/inventory/brands?activeOnly=true'),
+    enabled: open,
+  });
+  const brands = brandsData?.items ?? [];
 
   useEffect(() => {
     if (!open) return;
@@ -95,7 +115,9 @@ export function LabServiceDialog({
       setItems(
         service.items.map((i) => ({
           key: makeKey(),
-          stockItemId: i.stockItemId,
+          stockItemId: i.stockItemId ?? '',
+          templateItemName: i.templateItemName ?? (!i.stockItemId ? i.itemName : ''),
+          measurementType: i.measurementType || 'PCS',
           quantity: String(i.quantity),
         })),
       );
@@ -147,7 +169,10 @@ export function LabServiceDialog({
   }, [items, additionalCosts, sellingPrice, consumableMap]);
 
   const addItemRow = () => {
-    setItems((prev) => [...prev, { key: makeKey(), stockItemId: '', quantity: '1' }]);
+    setItems((prev) => [
+      ...prev,
+      { key: makeKey(), stockItemId: '', templateItemName: '', measurementType: 'PCS', quantity: '1' },
+    ]);
   };
 
   const removeItemRow = (key: string) => {
@@ -179,24 +204,41 @@ export function LabServiceDialog({
       return;
     }
 
-    const normalizedItems: { stockItemId: string; quantity: number }[] = [];
+    const normalizedItems: {
+      stockItemId?: string;
+      templateItemName?: string;
+      measurementType?: string;
+      quantity: number;
+    }[] = [];
     const seenStockIds = new Set<string>();
     for (const row of items) {
-      if (!row.stockItemId) {
+      const hasTemplateName = Boolean(row.templateItemName.trim());
+      if (!row.stockItemId && !hasTemplateName) {
         notify.error('Select a lab consumable for every attached item row');
         return;
       }
-      if (seenStockIds.has(row.stockItemId)) {
-        notify.error('Duplicate consumable item selected');
-        return;
+      if (row.stockItemId) {
+        if (seenStockIds.has(row.stockItemId)) {
+          notify.error('Duplicate consumable item selected');
+          return;
+        }
+        seenStockIds.add(row.stockItemId);
       }
-      seenStockIds.add(row.stockItemId);
       const qty = Number(row.quantity);
       if (!Number.isFinite(qty) || qty <= 0) {
         notify.error('Item quantity must be greater than 0');
         return;
       }
-      normalizedItems.push({ stockItemId: row.stockItemId, quantity: qty });
+      normalizedItems.push({
+        ...(row.stockItemId ? { stockItemId: row.stockItemId } : {}),
+        ...(hasTemplateName
+          ? {
+              templateItemName: row.templateItemName.trim(),
+              measurementType: row.measurementType || 'PCS',
+            }
+          : {}),
+        quantity: qty,
+      });
     }
 
     const normalizedCosts: {
@@ -321,59 +363,92 @@ export function LabServiceDialog({
                   return (
                     <div
                       key={row.key}
-                      className="grid grid-cols-12 items-center gap-2 rounded-md bg-muted/30 p-2"
+                      className="space-y-2 rounded-md bg-muted/30 p-2.5"
                     >
-                      <div className="col-span-12 sm:col-span-6">
-                        <SearchableSelect
-                          value={row.stockItemId}
-                          onValueChange={(val) =>
-                            setItems((prev) =>
-                              prev.map((r) =>
-                                r.key === row.key ? { ...r, stockItemId: val } : r,
-                              ),
-                            )
-                          }
-                          options={consumables.map((c) => ({
-                            value: c.id,
-                            label: `${c.name} (${c.brandName}) · LKR ${c.buyingPrice}/${c.measurementType}`,
-                          }))}
-                          placeholder={
-                            consumables.length
-                              ? 'Select lab consumable'
-                              : 'No LAB_CONSUMABLE items in Stock Master'
-                          }
-                          searchPlaceholder="Search consumable..."
-                        />
-                      </div>
-                      <div className="col-span-5 sm:col-span-2">
-                        <Input
-                          type="number"
-                          step="0.01"
-                          min="0.01"
-                          placeholder="Qty"
-                          value={row.quantity}
-                          onChange={(e) =>
-                            setItems((prev) =>
-                              prev.map((r) =>
-                                r.key === row.key ? { ...r, quantity: e.target.value } : r,
-                              ),
-                            )
-                          }
-                        />
-                      </div>
-                      <div className="col-span-5 text-right font-mono text-xs text-muted-foreground sm:col-span-3">
-                        LKR {lineCost.toFixed(2)}
-                      </div>
-                      <div className="col-span-2 text-right sm:col-span-1">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-destructive"
-                          onClick={() => removeItemRow(row.key)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
+                      {!row.stockItemId && (
+                        <div className="flex items-center justify-between gap-2">
+                          {row.templateItemName ? (
+                            <span className="truncate text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                              Required: {row.templateItemName} ({row.measurementType}) · Not linked
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">
+                              Not in inventory?
+                            </span>
+                          )}
+                          <Button
+                            type="button"
+                            variant="link"
+                            size="sm"
+                            className="h-auto shrink-0 whitespace-nowrap p-0 text-[11px] font-medium"
+                            onClick={() => {
+                              setAddStockTargetRowKey(row.key);
+                              setAddStockDefaults({
+                                name: row.templateItemName || '',
+                                category: 'LAB_CONSUMABLE',
+                                measurementType: row.measurementType || 'PCS',
+                              });
+                            }}
+                          >
+                            + Add to Inventory
+                          </Button>
+                        </div>
+                      )}
+                      <div className="grid grid-cols-12 items-center gap-2">
+                        <div className="col-span-12 sm:col-span-6">
+                          <SearchableSelect
+                            value={row.stockItemId}
+                            onValueChange={(val) =>
+                              setItems((prev) =>
+                                prev.map((r) =>
+                                  r.key === row.key ? { ...r, stockItemId: val } : r,
+                                ),
+                              )
+                            }
+                            options={consumables.map((c) => ({
+                              value: c.id,
+                              label: `${c.name} (${c.brandName}) · LKR ${c.buyingPrice}/${c.measurementType}`,
+                            }))}
+                            placeholder={
+                              row.templateItemName
+                                ? `Link stock for "${row.templateItemName}"...`
+                                : consumables.length
+                                  ? 'Select lab consumable'
+                                  : 'No LAB_CONSUMABLE items in Stock Master'
+                            }
+                            searchPlaceholder="Search consumable..."
+                          />
+                        </div>
+                        <div className="col-span-5 sm:col-span-2">
+                          <Input
+                            type="number"
+                            step="0.01"
+                            min="0.01"
+                            placeholder="Qty"
+                            value={row.quantity}
+                            onChange={(e) =>
+                              setItems((prev) =>
+                                prev.map((r) =>
+                                  r.key === row.key ? { ...r, quantity: e.target.value } : r,
+                                ),
+                              )
+                            }
+                          />
+                        </div>
+                        <div className="col-span-5 text-right font-mono text-xs text-muted-foreground sm:col-span-3">
+                          LKR {lineCost.toFixed(2)}
+                        </div>
+                        <div className="col-span-2 text-right sm:col-span-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-destructive"
+                            onClick={() => removeItemRow(row.key)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -522,6 +597,38 @@ export function LabServiceDialog({
           </DialogFooter>
         </form>
       </DialogContent>
+
+      <AddStockItemDialog
+        open={Boolean(addStockTargetRowKey)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setAddStockTargetRowKey(null);
+            setAddStockDefaults(null);
+          }
+        }}
+        brands={brands}
+        defaultValues={addStockDefaults}
+        onOpenAddBrand={() => setAddBrandOpen(true)}
+        onSuccess={(createdItem) => {
+          const targetKey = addStockTargetRowKey;
+          setAddStockTargetRowKey(null);
+          setAddStockDefaults(null);
+          void queryClient.invalidateQueries({ queryKey: ['inventory-stock-items'] });
+          if (targetKey) {
+            setItems((prev) =>
+              prev.map((r) => (r.key === targetKey ? { ...r, stockItemId: createdItem.id } : r)),
+            );
+          }
+        }}
+      />
+
+      <AddBrandDialog
+        open={addBrandOpen}
+        onOpenChange={setAddBrandOpen}
+        onSuccess={() => {
+          void queryClient.invalidateQueries({ queryKey: ['inventory-brands'] });
+        }}
+      />
     </Dialog>
   );
 }

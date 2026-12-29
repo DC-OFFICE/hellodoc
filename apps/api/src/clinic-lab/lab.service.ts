@@ -7,6 +7,8 @@ import {
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { ClinicContext } from '../clinic-context/clinic-context.service.js';
+import { PrismaPlatformService } from '../platform/prisma-platform.service.js';
+import { syncPlatformLabTemplatesToSchema } from '../tenant-provisioning/lab-template-sync.js';
 import { TenantSqlClient } from '../tenant-provisioning/tenant-sql.client.js';
 import type {
   CreateLabExpenseDto,
@@ -34,6 +36,8 @@ type LabServiceRow = {
   name: string;
   selling_price: string;
   active: boolean;
+  source_template_id?: string | null;
+  is_customized?: boolean;
   created_at: Date;
   updated_at: Date;
 };
@@ -41,13 +45,14 @@ type LabServiceRow = {
 type LabServiceItemRow = {
   id: string;
   lab_service_id: string;
-  stock_item_id: string;
+  stock_item_id: string | null;
+  template_item_name: string | null;
   item_name: string;
-  brand_name: string;
+  brand_name: string | null;
   measurement_type: string;
   quantity: string;
   unit_cost_snapshot: string;
-  current_buying_price: string;
+  current_buying_price: string | null;
 };
 
 type LabServiceAdditionalCostRow = {
@@ -125,10 +130,15 @@ function buildLabCodeTag(name: string): string {
 
 @Injectable()
 export class LabService {
-  constructor(private readonly sql: TenantSqlClient) { }
+  constructor(
+    private readonly sql: TenantSqlClient,
+    private readonly prisma: PrismaPlatformService,
+  ) { }
 
   async listLabServices(ctx: ClinicContext, query: ListLabServicesQueryDto) {
     return this.sql.withClient(async (client) => {
+      await syncPlatformLabTemplatesToSchema(this.prisma, client, ctx.quotedSchema, ctx.userId);
+
       const conditions: string[] = [];
       const params: unknown[] = [];
 
@@ -145,7 +155,8 @@ export class LabService {
 
       const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
       const servicesRes = await client.query<LabServiceRow>(
-        `SELECT ls.id, ls.service_code, ls.name, ls.selling_price, ls.active, ls.created_at, ls.updated_at
+        `SELECT ls.id, ls.service_code, ls.name, ls.selling_price, ls.active,
+                ls.source_template_id, ls.is_customized, ls.created_at, ls.updated_at
          FROM ${ctx.quotedSchema}.lab_services ls
          ${where}
          ORDER BY ls.created_at DESC`,
@@ -161,17 +172,18 @@ export class LabService {
         `SELECT lsi.id,
                 lsi.lab_service_id,
                 lsi.stock_item_id,
-                si.name AS item_name,
+                lsi.template_item_name,
+                COALESCE(si.name, lsi.template_item_name, 'Unnamed item') AS item_name,
                 sb.name AS brand_name,
-                si.measurement_type,
+                COALESCE(si.measurement_type, lsi.measurement_type, 'PCS') AS measurement_type,
                 lsi.quantity,
                 lsi.unit_cost_snapshot,
                 si.buying_price AS current_buying_price
          FROM ${ctx.quotedSchema}.lab_service_items lsi
-         JOIN ${ctx.quotedSchema}.stock_items si ON si.id = lsi.stock_item_id
-         JOIN ${ctx.quotedSchema}.stock_brands sb ON sb.id = si.brand_id
+         LEFT JOIN ${ctx.quotedSchema}.stock_items si ON si.id = lsi.stock_item_id
+         LEFT JOIN ${ctx.quotedSchema}.stock_brands sb ON sb.id = si.brand_id
          WHERE lsi.lab_service_id = ANY($1::uuid[])
-         ORDER BY si.name ASC`,
+         ORDER BY COALESCE(si.name, lsi.template_item_name) ASC`,
         [serviceIds],
       );
       const costsRes = await client.query<LabServiceAdditionalCostRow>(
@@ -296,6 +308,7 @@ export class LabService {
                name = $3,
                selling_price = $4,
                active = $5,
+               is_customized = TRUE,
                updated_at = NOW()
            WHERE id = $1
            RETURNING *`,
@@ -934,55 +947,90 @@ export class LabService {
 
     if (items.length === 0) return;
 
-    const seen = new Set<string>();
+    const seenStockIds = new Set<string>();
+    const stockIds: string[] = [];
     for (const item of items) {
-      if (seen.has(item.stockItemId)) {
-        throw new BadRequestException('Duplicate consumable item selected for this lab service');
+      const stockId = cleanOptional(item.stockItemId);
+      if (stockId) {
+        if (seenStockIds.has(stockId)) {
+          throw new BadRequestException('Duplicate consumable item selected for this lab service');
+        }
+        seenStockIds.add(stockId);
+        stockIds.push(stockId);
+      } else if (!cleanOptional(item.templateItemName)) {
+        throw new BadRequestException('Select a stock item or provide an item name');
       }
-      seen.add(item.stockItemId);
     }
 
-    const stockIds = items.map((i) => i.stockItemId);
-    const stockRes = await client.query<{
-      id: string;
-      name: string;
-      category: string;
-      buying_price: string;
-      active: boolean;
-    }>(
-      `SELECT id, name, category, buying_price, active
-       FROM ${ctx.quotedSchema}.stock_items
-       WHERE id = ANY($1::uuid[])`,
-      [stockIds],
-    );
+    const stockMap = new Map<
+      string,
+      { id: string; name: string; category: string; buying_price: string; active: boolean; measurement_type: string }
+    >();
+    if (stockIds.length > 0) {
+      const stockRes = await client.query<{
+        id: string;
+        name: string;
+        category: string;
+        buying_price: string;
+        active: boolean;
+        measurement_type: string;
+      }>(
+        `SELECT id, name, category, buying_price, active, measurement_type
+         FROM ${ctx.quotedSchema}.stock_items
+         WHERE id = ANY($1::uuid[])`,
+        [stockIds],
+      );
+      for (const r of stockRes.rows) {
+        stockMap.set(r.id, r);
+      }
+    }
 
-    const stockMap = new Map(stockRes.rows.map((r) => [r.id, r]));
     for (const item of items) {
-      const stock = stockMap.get(item.stockItemId);
-      if (!stock) {
-        throw new BadRequestException('One or more selected stock items do not exist');
-      }
-      if (!stock.active) {
-        throw new BadRequestException(`Stock item "${stock.name}" is inactive`);
-      }
-      if (stock.category !== 'LAB_CONSUMABLE') {
-        throw new BadRequestException(
-          `Stock item "${stock.name}" must be categorized as LAB_CONSUMABLE`,
+      const stockId = cleanOptional(item.stockItemId);
+      const templateName = cleanOptional(item.templateItemName);
+
+      if (stockId) {
+        const stock = stockMap.get(stockId);
+        if (!stock) {
+          throw new BadRequestException('One or more selected stock items do not exist');
+        }
+        if (!stock.active) {
+          throw new BadRequestException(`Stock item "${stock.name}" is inactive`);
+        }
+        if (stock.category !== 'LAB_CONSUMABLE') {
+          throw new BadRequestException(
+            `Stock item "${stock.name}" must be categorized as LAB_CONSUMABLE`,
+          );
+        }
+
+        await client.query(
+          `INSERT INTO ${ctx.quotedSchema}.lab_service_items
+             (id, lab_service_id, stock_item_id, template_item_name, measurement_type, quantity, unit_cost_snapshot)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            randomUUID(),
+            labServiceId,
+            stockId,
+            templateName,
+            stock.measurement_type,
+            item.quantity.toFixed(2),
+            Number(stock.buying_price).toFixed(2),
+          ],
+        );
+      } else {
+        await client.query(
+          `INSERT INTO ${ctx.quotedSchema}.lab_service_items
+             (id, lab_service_id, stock_item_id, template_item_name, measurement_type, quantity, unit_cost_snapshot)
+           VALUES ($1, $2, NULL, $3, $4, $5, '0.00')`,
+          [
+            randomUUID(),
+            labServiceId,
+            templateName!,
+            cleanOptional(item.measurementType)?.toUpperCase() ?? 'PCS',
+            item.quantity.toFixed(2),
+          ],
         );
       }
-
-      await client.query(
-        `INSERT INTO ${ctx.quotedSchema}.lab_service_items
-           (id, lab_service_id, stock_item_id, quantity, unit_cost_snapshot)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [
-          randomUUID(),
-          labServiceId,
-          item.stockItemId,
-          item.quantity.toFixed(2),
-          Number(stock.buying_price).toFixed(2),
-        ],
-      );
     }
   }
 
@@ -1022,17 +1070,18 @@ export class LabService {
       `SELECT lsi.id,
               lsi.lab_service_id,
               lsi.stock_item_id,
-              si.name AS item_name,
+              lsi.template_item_name,
+              COALESCE(si.name, lsi.template_item_name, 'Unnamed item') AS item_name,
               sb.name AS brand_name,
-              si.measurement_type,
+              COALESCE(si.measurement_type, lsi.measurement_type, 'PCS') AS measurement_type,
               lsi.quantity,
               lsi.unit_cost_snapshot,
               si.buying_price AS current_buying_price
        FROM ${ctx.quotedSchema}.lab_service_items lsi
-       JOIN ${ctx.quotedSchema}.stock_items si ON si.id = lsi.stock_item_id
-       JOIN ${ctx.quotedSchema}.stock_brands sb ON sb.id = si.brand_id
+       LEFT JOIN ${ctx.quotedSchema}.stock_items si ON si.id = lsi.stock_item_id
+       LEFT JOIN ${ctx.quotedSchema}.stock_brands sb ON sb.id = si.brand_id
        WHERE lsi.lab_service_id = $1
-       ORDER BY si.name ASC`,
+       ORDER BY COALESCE(si.name, lsi.template_item_name) ASC`,
       [svc.id],
     );
     const costsRes = await client.query<LabServiceAdditionalCostRow>(
@@ -1053,12 +1102,17 @@ export class LabService {
   ) {
     const mappedItems = items.map((i) => {
       const qty = Number(i.quantity);
-      const unitBuyingPrice = Number(i.current_buying_price ?? i.unit_cost_snapshot);
+      const isLinked = Boolean(i.stock_item_id);
+      const unitBuyingPrice = isLinked
+        ? Number(i.current_buying_price ?? i.unit_cost_snapshot)
+        : 0;
       return {
         id: i.id,
         stockItemId: i.stock_item_id,
+        templateItemName: i.template_item_name,
+        isLinked,
         itemName: i.item_name,
-        brandName: i.brand_name,
+        brandName: i.brand_name ?? '',
         measurementType: i.measurement_type,
         quantity: qty,
         unitBuyingPrice: unitBuyingPrice.toFixed(2),
@@ -1085,6 +1139,9 @@ export class LabService {
       name: row.name,
       sellingPrice: sellingPrice.toFixed(2),
       active: row.active,
+      sourceTemplateId: row.source_template_id ?? null,
+      isCustomized: Boolean(row.is_customized),
+      unlinkedItemsCount: mappedItems.filter((i) => !i.isLinked).length,
       items: mappedItems,
       additionalCosts: mappedCosts,
       itemsCost: itemsCost.toFixed(2),

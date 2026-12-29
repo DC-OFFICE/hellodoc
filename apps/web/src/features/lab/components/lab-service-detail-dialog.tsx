@@ -37,7 +37,7 @@ export function LabServiceDetailDialog({
 
   return (
     <Dialog open={Boolean(service)} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] w-[96vw] max-w-3xl overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="max-h-[90vh] w-[96vw] max-w-4xl overflow-y-auto sm:max-w-4xl">
         <DialogHeader>
           <div className="flex flex-wrap items-center gap-2 pr-6">
             <DialogTitle>{service?.name ?? 'Lab Service Details'}</DialogTitle>
@@ -106,8 +106,8 @@ export function LabServiceDetailDialog({
                     <TableHead>Item</TableHead>
                     <TableHead>Brand</TableHead>
                     <TableHead className="text-right">Qty</TableHead>
-                    <TableHead className="text-right">Unit Cost (LKR)</TableHead>
-                    <TableHead className="text-right">Line Cost (LKR)</TableHead>
+                    <TableHead className="text-right">Unit Cost</TableHead>
+                    <TableHead className="text-right">Line Cost</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -120,19 +120,27 @@ export function LabServiceDetailDialog({
                   ) : (
                     service.items.map((item) => (
                       <TableRow key={item.id}>
-                        <TableCell className="font-medium">
+                        <TableCell className="whitespace-normal font-medium">
                           {item.itemName}{' '}
                           <span className="text-xs text-muted-foreground">
                             ({item.measurementType})
                           </span>
                         </TableCell>
-                        <TableCell>{item.brandName}</TableCell>
-                        <TableCell className="text-right font-mono">{item.quantity}</TableCell>
-                        <TableCell className="text-right font-mono">
-                          {item.unitBuyingPrice}
+                        <TableCell className="whitespace-nowrap">
+                          {item.stockItemId ? (
+                            item.brandName
+                          ) : (
+                            <Badge tone="pending">
+                              Not linked
+                            </Badge>
+                          )}
                         </TableCell>
-                        <TableCell className="text-right font-mono font-medium">
-                          {item.lineCost}
+                        <TableCell className="whitespace-nowrap text-right font-mono">{item.quantity}</TableCell>
+                        <TableCell className="whitespace-nowrap text-right font-mono">
+                          {item.stockItemId ? `LKR ${item.unitBuyingPrice}` : '—'}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-right font-mono font-medium">
+                          {item.stockItemId ? `LKR ${item.lineCost}` : '—'}
                         </TableCell>
                       </TableRow>
                     ))

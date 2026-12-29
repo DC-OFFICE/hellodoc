@@ -304,3 +304,34 @@ model PlatformSmsGateway {
   @@map("platform_sms_gateway")
   @@schema("platform")
 }
+
+model LabServiceTemplate {
+  id                  String                   @id @default(uuid()) @db.Uuid
+  serviceCode         String                   @unique @map("service_code")
+  name                String
+  nameNormalized      String                   @unique @map("name_normalized")
+  defaultSellingPrice Decimal                  @default(0) @map("default_selling_price") @db.Decimal(14, 2)
+  active              Boolean                  @default(true)
+  createdAt           DateTime                 @default(now()) @map("created_at")
+  updatedAt           DateTime                 @updatedAt @map("updated_at")
+  items               LabServiceTemplateItem[]
+
+  @@index([active])
+  @@index([name])
+  @@map("lab_service_templates")
+  @@schema("platform")
+}
+
+model LabServiceTemplateItem {
+  id              String             @id @default(uuid()) @db.Uuid
+  templateId      String             @map("template_id") @db.Uuid
+  itemName        String             @map("item_name")
+  measurementType String             @default("PCS") @map("measurement_type")
+  defaultQuantity Decimal            @default(1) @map("default_quantity") @db.Decimal(14, 2)
+  sortOrder       Int                @default(0) @map("sort_order")
+  template        LabServiceTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@index([templateId])
+  @@map("lab_service_template_items")
+  @@schema("platform")
+}

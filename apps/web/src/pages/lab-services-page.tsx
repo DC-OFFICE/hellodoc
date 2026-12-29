@@ -219,10 +219,22 @@ export function LabServicesPage() {
                       <TableCell className="font-mono text-xs">{svc.serviceCode}</TableCell>
                       <TableCell className="font-medium">{svc.name}</TableCell>
                       <TableCell className="text-xs text-muted-foreground">
-                        {svc.items.length} item{svc.items.length === 1 ? '' : 's'}
-                        {svc.additionalCosts.length > 0
-                          ? ` · ${svc.additionalCosts.length} extra`
-                          : ''}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>
+                            {svc.items.length} item{svc.items.length === 1 ? '' : 's'}
+                            {svc.additionalCosts.length > 0
+                              ? ` · ${svc.additionalCosts.length} extra`
+                              : ''}
+                          </span>
+                          {(svc.unlinkedItemsCount ?? 0) > 0 && (
+                            <Badge
+                              tone="pending"
+                              className="px-1.5 py-0 text-[10px]"
+                            >
+                              {svc.unlinkedItemsCount} unlinked
+                            </Badge>
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell className="text-right font-mono">
                         {svc.totalServiceCost}
