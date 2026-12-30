@@ -28,6 +28,7 @@ import {
   createAdjustment,
   createTransfer,
   formatLkr,
+  formatLkrCompact,
   startOfMonthStr,
   todayStr,
   TX_CATEGORY_LABELS,
@@ -38,6 +39,7 @@ import {
   type FinanceTxCategory,
 } from '@/features/finance/finance-api';
 import { LedgerTable } from '@/features/finance/ledger-table';
+import { FinanceSubNav } from '@/features/finance/finance-sub-nav';
 
 type PillId = 'ALL' | 'DEPOSITS' | 'WITHDRAWALS' | 'TRANSFERS' | 'ADJUSTMENTS';
 
@@ -234,6 +236,8 @@ export function FinanceLedgerPage() {
 
   return (
     <div className="space-y-6">
+      <FinanceSubNav />
+
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Money Ledger</h1>
@@ -283,32 +287,32 @@ export function FinanceLedgerPage() {
           <CardHeader className="pb-1">
             <CardTitle className="text-xs font-medium text-muted-foreground">Opening Balance</CardTitle>
           </CardHeader>
-          <CardContent className="text-xl font-bold tabular-nums">
-            {formatLkr(ledger?.openingBalance ?? 0)}
+          <CardContent className="text-xl font-bold tabular-nums" title={formatLkr(ledger?.openingBalance ?? 0)}>
+            {formatLkrCompact(ledger?.openingBalance ?? 0)}
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-1">
             <CardTitle className="text-xs font-medium text-emerald-600">Total Credit (Money in)</CardTitle>
           </CardHeader>
-          <CardContent className="text-xl font-bold text-emerald-600 tabular-nums">
-            {formatLkr(ledger?.totalCredit ?? 0)}
+          <CardContent className="text-xl font-bold text-emerald-600 tabular-nums" title={formatLkr(ledger?.totalCredit ?? 0)}>
+            {formatLkrCompact(ledger?.totalCredit ?? 0)}
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-1">
             <CardTitle className="text-xs font-medium text-rose-600">Total Debit (Money out)</CardTitle>
           </CardHeader>
-          <CardContent className="text-xl font-bold text-rose-600 tabular-nums">
-            {formatLkr(ledger?.totalDebit ?? 0)}
+          <CardContent className="text-xl font-bold text-rose-600 tabular-nums" title={formatLkr(ledger?.totalDebit ?? 0)}>
+            {formatLkrCompact(ledger?.totalDebit ?? 0)}
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-1">
             <CardTitle className="text-xs font-medium text-muted-foreground">Closing Balance</CardTitle>
           </CardHeader>
-          <CardContent className="text-xl font-bold tabular-nums">
-            {formatLkr(ledger?.closingBalance ?? 0)}
+          <CardContent className="text-xl font-bold tabular-nums" title={formatLkr(ledger?.closingBalance ?? 0)}>
+            {formatLkrCompact(ledger?.closingBalance ?? 0)}
           </CardContent>
         </Card>
       </div>
@@ -404,7 +408,7 @@ export function FinanceLedgerPage() {
               >
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.name} ({formatLkr(a.currentBalance)})
+                    {a.name} ({formatLkrCompact(a.currentBalance)})
                   </option>
                 ))}
               </select>
@@ -419,7 +423,7 @@ export function FinanceLedgerPage() {
               >
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.name} ({formatLkr(a.currentBalance)})
+                    {a.name} ({formatLkrCompact(a.currentBalance)})
                   </option>
                 ))}
               </select>

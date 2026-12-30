@@ -166,6 +166,7 @@ export function SuppliersPage({ embedded = false }: { embedded?: boolean }) {
                 <TableHead className="text-right">GRNs</TableHead>
                 <TableHead className="text-right">Total Billed (LKR)</TableHead>
                 <TableHead className="text-right">Total Paid (LKR)</TableHead>
+                <TableHead className="text-right">Outstanding (LKR)</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -173,20 +174,25 @@ export function SuppliersPage({ embedded = false }: { embedded?: boolean }) {
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={9} className="h-24 text-center text-muted-foreground">
+                  <TableCell colSpan={10} className="h-24 text-center text-muted-foreground">
                     Loading suppliers...
                   </TableCell>
                 </TableRow>
               ) : filteredSuppliers.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={9} className="h-24 text-center text-muted-foreground">
+                  <TableCell colSpan={10} className="h-24 text-center text-muted-foreground">
                     {suppliers.length === 0
                       ? 'No suppliers found. Click “Add Supplier” to register one.'
                       : 'No suppliers match your search or status filter.'}
                   </TableCell>
                 </TableRow>
               ) : (
-                suppliersPager.pagedItems.map((s) => (
+                suppliersPager.pagedItems.map((s) => {
+                  const outstanding = Math.max(
+                    0,
+                    Number(s.totalBilled ?? 0) - Number(s.totalPaid ?? 0),
+                  );
+                  return (
                   <TableRow
                     key={s.id}
                     className={`cursor-pointer hover:bg-muted/50 ${
@@ -228,6 +234,13 @@ export function SuppliersPage({ embedded = false }: { embedded?: boolean }) {
                     <TableCell className="text-right font-mono">
                       {s.totalPaid ?? '0.00'}
                     </TableCell>
+                    <TableCell
+                      className={`text-right font-mono font-semibold ${
+                        outstanding > 0 ? 'text-destructive' : 'text-muted-foreground'
+                      }`}
+                    >
+                      {outstanding.toFixed(2)}
+                    </TableCell>
                     <TableCell>
                       <Badge tone={s.active ? 'active' : 'suspended'}>
                         {s.active ? 'Active' : 'Inactive'}
@@ -253,7 +266,8 @@ export function SuppliersPage({ embedded = false }: { embedded?: boolean }) {
                       </Button>
                     </TableCell>
                   </TableRow>
-                ))
+                  );
+                })
               )}
             </TableBody>
           </Table>

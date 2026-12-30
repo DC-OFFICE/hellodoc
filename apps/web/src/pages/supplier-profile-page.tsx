@@ -102,10 +102,9 @@ export function SupplierProfilePage() {
       (sum, b) => sum + Number(b.totalAmount || 0),
       0,
     );
-    const totalPaid = (data?.payments ?? []).reduce(
-      (sum, p) => sum + Number(p.amount || 0),
-      0,
-    );
+    const totalPaid = (data?.payments ?? [])
+      .filter((p) => p.status !== 'BOUNCED')
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0);
     return {
       totalBilled: totalBilled.toFixed(2),
       totalPaid: totalPaid.toFixed(2),
@@ -389,19 +388,31 @@ export function SupplierProfilePage() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    paymentsPager.pagedItems.map((p) => (
-                      <TableRow key={p.id}>
-                        <TableCell>{formatDate(p.paidAt)}</TableCell>
-                        <TableCell>
-                          {p.referenceNo || p.grnNumber || '—'}
-                          {p.grnNumber && p.referenceNo ? ` (${p.grnNumber})` : ''}
-                        </TableCell>
-                        <TableCell>
-                          <Badge tone="info">{p.paymentMethod}</Badge>
-                        </TableCell>
-                        <TableCell className="text-right font-mono">{p.amount}</TableCell>
-                      </TableRow>
-                    ))
+                    paymentsPager.pagedItems.map((p) => {
+                      const isBounced = p.status === 'BOUNCED';
+                      return (
+                        <TableRow key={p.id} className={isBounced ? 'opacity-75' : undefined}>
+                          <TableCell>{formatDate(p.paidAt)}</TableCell>
+                          <TableCell>
+                            {p.referenceNo || p.grnNumber || '—'}
+                            {p.grnNumber && p.referenceNo ? ` (${p.grnNumber})` : ''}
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-1.5">
+                              <Badge tone="info">{p.paymentMethod}</Badge>
+                              {isBounced && <Badge tone="failed">BOUNCED</Badge>}
+                            </div>
+                          </TableCell>
+                          <TableCell
+                            className={`text-right font-mono ${
+                              isBounced ? 'line-through text-muted-foreground' : ''
+                            }`}
+                          >
+                            {p.amount}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
                   )}
                 </TableBody>
               </Table>

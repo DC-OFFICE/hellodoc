@@ -1141,15 +1141,36 @@ export class BillingService {
             ],
           );
           if (resolvedAccountId) {
+            const invMeta = await client.query<{
+              invoice_number: string | null;
+              invoice_type: string | null;
+              patient_id: string | null;
+              patient_name: string | null;
+            }>(
+              `SELECT i.invoice_number, i.invoice_type, i.patient_id,
+                      COALESCE(p.full_name, NULLIF(i.customer_name, ''), 'Walk-in Customer') AS patient_name
+               FROM ${ctx.quotedSchema}.invoices i
+               LEFT JOIN ${ctx.quotedSchema}.patients p ON p.id = i.patient_id
+               WHERE i.id = $1`,
+              [id],
+            );
+            const m = invMeta.rows[0];
+            const effType = m?.invoice_type ?? invoiceType;
+            const label =
+              effType === 'RECEPTION'
+                ? 'Invoice payment received'
+                : effType === 'PRESCRIPTION'
+                  ? 'POS prescription payment received'
+                  : 'POS payment received';
             await this.financeLedger.postTransaction(client, ctx.quotedSchema, {
               accountId: resolvedAccountId,
               txCategory: 'RECEIPT',
               direction: 'CREDIT',
               amount: Number(line.amount),
               partyType: 'PATIENT',
-              partyId: dto.patientId ?? null,
-              partyName: dto.customerName?.trim() || null,
-              description: `POS payment received (${receiptNumber})`,
+              partyId: m?.patient_id ?? dto.patientId ?? null,
+              partyName: m?.patient_name ?? dto.customerName?.trim() ?? null,
+              description: `${label} (${m?.invoice_number ?? receiptNumber})`,
               externalReference: line.externalReference?.trim() || receiptNumber,
               sourceTable: 'payments',
               sourceId: paymentId,
@@ -1458,8 +1479,13 @@ export class BillingService {
           ],
         );
         if (resolvedAccountId) {
-          const invMeta = await client.query<{ invoice_number: string | null; patient_id: string | null; patient_name: string | null }>(
-            `SELECT i.invoice_number, i.patient_id,
+          const invMeta = await client.query<{
+            invoice_number: string | null;
+            invoice_type: string | null;
+            patient_id: string | null;
+            patient_name: string | null;
+          }>(
+            `SELECT i.invoice_number, i.invoice_type, i.patient_id,
                     COALESCE(p.full_name, NULLIF(i.customer_name, ''), 'Walk-in Customer') AS patient_name
              FROM ${ctx.quotedSchema}.invoices i
              LEFT JOIN ${ctx.quotedSchema}.patients p ON p.id = i.patient_id
@@ -1467,6 +1493,12 @@ export class BillingService {
             [invoiceId],
           );
           const m = invMeta.rows[0];
+          const label =
+            m?.invoice_type === 'PRESCRIPTION'
+              ? 'POS prescription payment received'
+              : m?.invoice_type === 'WALK_IN'
+                ? 'POS payment received'
+                : 'Invoice payment received';
           await this.financeLedger.postTransaction(client, ctx.quotedSchema, {
             accountId: resolvedAccountId,
             txCategory: 'RECEIPT',
@@ -1475,7 +1507,7 @@ export class BillingService {
             partyType: 'PATIENT',
             partyId: m?.patient_id ?? null,
             partyName: m?.patient_name ?? null,
-            description: `Invoice payment received (${m?.invoice_number ?? receiptNumber})`,
+            description: `${label} (${m?.invoice_number ?? receiptNumber})`,
             externalReference: dto.externalReference?.trim() || receiptNumber,
             sourceTable: 'payments',
             sourceId: paymentId,
@@ -1834,19 +1866,49 @@ export class BillingService {
         earnedParams,
       );
 
+      const dailyRes = await client.query<{
+        local_date: string;
+        sessions_count: number;
+        consultations_count: number;
+        earned_fee: string;
+      }>(
+        `SELECT to_char(s.local_date, 'YYYY-MM-DD') AS local_date,
+                COUNT(DISTINCT s.id)::int AS sessions_count,
+                COUNT(DISTINCT a.id)::int AS consultations_count,
+                COALESCE(SUM(ii.line_total), 0)::numeric(14,2)::text AS earned_fee
+         FROM ${ctx.quotedSchema}.consultation_sessions s
+         JOIN ${ctx.quotedSchema}.appointments a ON a.session_id = s.id
+         JOIN ${ctx.quotedSchema}.invoices i ON i.appointment_id = a.id AND i.status = 'ISSUED'
+         JOIN ${ctx.quotedSchema}.invoice_items ii ON ii.invoice_id = i.id
+         LEFT JOIN ${ctx.quotedSchema}.billing_services bs ON bs.id = ii.service_id
+         WHERE s.doctor_id = $1
+           ${dateFilter}
+           AND (
+             UPPER(COALESCE(bs.code, '')) = 'DOC_CONSULT'
+             OR (bs.id IS NULL AND ii.description ILIKE '%doctor%' AND ii.description ILIKE '%consult%')
+           )
+         GROUP BY s.local_date
+         ORDER BY s.local_date ASC`,
+        earnedParams,
+      );
+
       const historyRes = await client.query<{
         id: string;
-        period_from: Date | string;
-        period_to: Date | string;
+        period_from: string;
+        period_to: string;
         amount: string;
         payment_method: string;
+        status: string;
         account_id: string | null;
         account_name: string | null;
         reference_no: string | null;
         notes: string | null;
         paid_at: Date;
       }>(
-        `SELECT p.id, p.period_from, p.period_to, p.amount::text, p.payment_method,
+        `SELECT p.id,
+                to_char(p.period_from, 'YYYY-MM-DD') AS period_from,
+                to_char(p.period_to, 'YYYY-MM-DD') AS period_to,
+                p.amount::text, p.payment_method, p.status,
                 p.account_id, a.name AS account_name, p.reference_no, p.notes, p.paid_at
          FROM ${ctx.quotedSchema}.doctor_fee_payouts p
          LEFT JOIN ${ctx.quotedSchema}.finance_accounts a ON a.id = p.account_id
@@ -1855,8 +1917,90 @@ export class BillingService {
         [doctorId],
       );
 
-      const totalEarned = Number(earnedRes.rows[0]?.earned_fee ?? 0);
-      const totalPaid = historyRes.rows.reduce((sum, r) => sum + Number(r.amount), 0);
+      const history = historyRes.rows.map((r) => ({
+        id: r.id,
+        periodFrom: r.period_from,
+        periodTo: r.period_to,
+        amount: Number(r.amount),
+        paymentMethod: r.payment_method,
+        status: r.status ?? 'ACTIVE',
+        accountId: r.account_id,
+        accountName: r.account_name,
+        referenceNo: r.reference_no,
+        notes: r.notes,
+        paidAt: r.paid_at.toISOString(),
+      }));
+
+      // Allocate only non-bounced payouts across earned dates covered by each payout's
+      // [periodFrom, periodTo] in chronological order (exact single-day payouts match 1:1).
+      const dailyBuckets = dailyRes.rows.map((r) => ({
+        date: r.local_date,
+        sessionsCount: Number(r.sessions_count),
+        consultationsCount: Number(r.consultations_count),
+        earnedCents: Math.round(Number(r.earned_fee) * 100),
+        paidCents: 0,
+      }));
+
+      const activeHistory = history.filter((h) => h.status !== 'BOUNCED');
+      const payoutsAsc = [...activeHistory].sort((a, b) => {
+        if (a.periodFrom !== b.periodFrom) return a.periodFrom.localeCompare(b.periodFrom);
+        return a.paidAt.localeCompare(b.paidAt);
+      });
+
+      let unallocatedCents = 0;
+      for (const payout of payoutsAsc) {
+        let remainingCents = Math.round(payout.amount * 100);
+        if (remainingCents <= 0) continue;
+        // Pass 1: allocate within [periodFrom, periodTo]
+        for (const day of dailyBuckets) {
+          if (remainingCents <= 0) break;
+          if (day.date < payout.periodFrom || day.date > payout.periodTo) continue;
+          const owed = day.earnedCents - day.paidCents;
+          if (owed <= 0) continue;
+          const apply = Math.min(owed, remainingCents);
+          day.paidCents += apply;
+          remainingCents -= apply;
+        }
+        if (remainingCents > 0) unallocatedCents += remainingCents;
+      }
+
+      // Pass 2: only for the all-time summary (no date filter), apply any payout amount not tied
+      // to an earned date in its range oldest-first so day balances reconcile with total outstanding.
+      if ((!from || !to) && unallocatedCents > 0) {
+        for (const day of dailyBuckets) {
+          if (unallocatedCents <= 0) break;
+          const owed = day.earnedCents - day.paidCents;
+          if (owed <= 0) continue;
+          const apply = Math.min(owed, unallocatedCents);
+          day.paidCents += apply;
+          unallocatedCents -= apply;
+        }
+      }
+
+      const dailyEarnings = dailyBuckets
+        .map((day) => {
+          const balanceCents = Math.max(0, day.earnedCents - day.paidCents);
+          const status: 'PAID' | 'PARTIAL' | 'UNPAID' =
+            balanceCents === 0 ? 'PAID' : day.paidCents > 0 ? 'PARTIAL' : 'UNPAID';
+          return {
+            date: day.date,
+            sessionsCount: day.sessionsCount,
+            consultationsCount: day.consultationsCount,
+            earned: Number((day.earnedCents / 100).toFixed(2)),
+            paid: Number((day.paidCents / 100).toFixed(2)),
+            balance: Number((balanceCents / 100).toFixed(2)),
+            status,
+          };
+        })
+        .sort((a, b) => b.date.localeCompare(a.date));
+
+      const isScoped = Boolean(from && to);
+      const totalEarned = isScoped
+        ? Number(dailyEarnings.reduce((sum, d) => sum + d.earned, 0).toFixed(2))
+        : Number(earnedRes.rows[0]?.earned_fee ?? 0);
+      const totalPaid = isScoped
+        ? Number(dailyEarnings.reduce((sum, d) => sum + d.paid, 0).toFixed(2))
+        : Number(activeHistory.reduce((sum, r) => sum + r.amount, 0).toFixed(2));
       const outstanding = Math.max(0, Number((totalEarned - totalPaid).toFixed(2)));
 
       return {
@@ -1865,24 +2009,8 @@ export class BillingService {
         totalEarned: Number(totalEarned.toFixed(2)),
         totalPaid: Number(totalPaid.toFixed(2)),
         outstanding,
-        history: historyRes.rows.map((r) => ({
-          id: r.id,
-          periodFrom:
-            r.period_from instanceof Date
-              ? r.period_from.toISOString().slice(0, 10)
-              : String(r.period_from).slice(0, 10),
-          periodTo:
-            r.period_to instanceof Date
-              ? r.period_to.toISOString().slice(0, 10)
-              : String(r.period_to).slice(0, 10),
-          amount: Number(r.amount),
-          paymentMethod: r.payment_method,
-          accountId: r.account_id,
-          accountName: r.account_name,
-          referenceNo: r.reference_no,
-          notes: r.notes,
-          paidAt: r.paid_at.toISOString(),
-        })),
+        dailyEarnings,
+        history,
       };
     });
   }
@@ -1924,10 +2052,41 @@ export class BillingService {
       await client.query('BEGIN');
       try {
         const doc = await client.query<{ id: string; display_name: string }>(
-          `SELECT id, display_name FROM ${ctx.quotedSchema}.doctors WHERE id = $1`,
+          `SELECT id, display_name FROM ${ctx.quotedSchema}.doctors WHERE id = $1 FOR UPDATE`,
           [doctorId],
         );
         if (!doc.rows[0]) fail('DOCTOR_NOT_FOUND', 'Doctor not found', 'missing');
+
+        const [earnedCheckRes, paidCheckRes] = await Promise.all([
+          client.query<{ earned_fee: string }>(
+            `SELECT COALESCE(SUM(ii.line_total), 0)::numeric(14,2)::text AS earned_fee
+             FROM ${ctx.quotedSchema}.consultation_sessions s
+             JOIN ${ctx.quotedSchema}.appointments a ON a.session_id = s.id
+             JOIN ${ctx.quotedSchema}.invoices i ON i.appointment_id = a.id AND i.status = 'ISSUED'
+             JOIN ${ctx.quotedSchema}.invoice_items ii ON ii.invoice_id = i.id
+             LEFT JOIN ${ctx.quotedSchema}.billing_services bs ON bs.id = ii.service_id
+             WHERE s.doctor_id = $1
+               AND (
+                 UPPER(COALESCE(bs.code, '')) = 'DOC_CONSULT'
+                 OR (bs.id IS NULL AND ii.description ILIKE '%doctor%' AND ii.description ILIKE '%consult%')
+               )`,
+            [doctorId],
+          ),
+          client.query<{ paid_amount: string }>(
+            `SELECT COALESCE(SUM(amount), 0)::numeric(14,2)::text AS paid_amount
+             FROM ${ctx.quotedSchema}.doctor_fee_payouts
+             WHERE doctor_id = $1 AND status <> 'BOUNCED'`,
+            [doctorId],
+          ),
+        ]);
+        const totalEarned = Number(earnedCheckRes.rows[0]?.earned_fee ?? 0);
+        const totalPaid = Number(paidCheckRes.rows[0]?.paid_amount ?? 0);
+        const outstanding = Math.max(0, Number((totalEarned - totalPaid).toFixed(2)));
+        if (Number(amount) > outstanding + 0.005) {
+          throw new BadRequestException(
+            `Payout amount (LKR ${Number(amount).toFixed(2)}) exceeds doctor outstanding balance (LKR ${outstanding.toFixed(2)}). Earned: LKR ${totalEarned.toFixed(2)}, Paid: LKR ${totalPaid.toFixed(2)}.`,
+          );
+        }
 
         const id = randomUUID();
         const resolvedAccountId =

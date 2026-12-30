@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatLkr } from './finance-api';
+import { formatLkr, formatLkrCompact } from './finance-api';
 
 type Point = { date: string; credit: number; debit: number };
 
@@ -57,8 +57,11 @@ export function CashFlowChart({ series }: { series: Point[] }) {
           </span>
         </div>
         {hovered ? (
-          <span className="rounded bg-muted px-2 py-0.5 tabular-nums text-foreground">
-            {hovered.date} · In {formatLkr(hovered.credit)} · Out {formatLkr(hovered.debit)}
+          <span
+            className="rounded bg-muted px-2 py-0.5 tabular-nums text-foreground"
+            title={`In ${formatLkr(hovered.credit)} · Out ${formatLkr(hovered.debit)}`}
+          >
+            {hovered.date} · In {formatLkrCompact(hovered.credit)} · Out {formatLkrCompact(hovered.debit)}
           </span>
         ) : (
           <span className="text-muted-foreground">Hover a point for daily totals</span>
@@ -93,7 +96,13 @@ export function CashFlowChart({ series }: { series: Point[] }) {
                 fill="currentColor"
                 opacity={0.55}
               >
-                {val >= 1000 ? `${Math.round(val / 1000)}k` : Math.round(val)}
+                {val >= 1_000_000_000
+                  ? `${(val / 1_000_000_000).toFixed(1).replace(/\.0$/, '')}B`
+                  : val >= 1_000_000
+                    ? `${(val / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
+                    : val >= 1000
+                      ? `${Math.round(val / 1000)}K`
+                      : Math.round(val)}
               </text>
             </g>
           );

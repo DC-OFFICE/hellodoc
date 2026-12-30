@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { FinanceAccountSelect } from '@/features/finance/finance-account-select';
+import { useFinanceAccounts } from '@/features/finance/finance-api';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
 import { SUPPLIER_PAYMENT_METHODS, type SupplierBill } from '../types';
@@ -62,6 +63,7 @@ export function RecordSupplierPaymentDialog({
   onSuccess,
 }: RecordSupplierPaymentDialogProps) {
   const queryClient = useQueryClient();
+  const { data: accountsData } = useFinanceAccounts();
   const [selectedGrnId, setSelectedGrnId] = useState<string>('NONE');
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<PaymentLine[]>([
@@ -111,6 +113,21 @@ export function RecordSupplierPaymentDialog({
     const val = Number(line.amount);
     return sum + (Number.isFinite(val) && val > 0 ? val : 0);
   }, 0);
+
+  const accountRequestedTotals = new Map<string, number>();
+  for (const line of lines) {
+    if (line.paymentMethod === 'CREDIT_POOL' || line.paymentMethod === 'CHEQUE') continue;
+    if (!line.accountId) continue;
+    const val = Number(line.amount);
+    if (!Number.isFinite(val) || val <= 0) continue;
+    accountRequestedTotals.set(line.accountId, (accountRequestedTotals.get(line.accountId) ?? 0) + val);
+  }
+  const hasInsufficientBalance = Array.from(accountRequestedTotals.entries()).some(
+    ([acctId, needed]) => {
+      const acct = accountsData?.items.find((a) => a.id === acctId);
+      return acct !== undefined && needed > acct.availableBalance + 0.005;
+    },
+  );
 
   const addLine = () => {
     setLines((prev) => [
@@ -326,6 +343,11 @@ export function RecordSupplierPaymentDialog({
                       <FinanceAccountSelect
                         method={line.paymentMethod}
                         accountType={line.paymentMethod === 'CASH' ? 'CASH' : 'BANK'}
+                        requiredAmount={
+                          line.paymentMethod !== 'CHEQUE'
+                            ? accountRequestedTotals.get(line.accountId) ?? (Number(line.amount) || 0)
+                            : undefined
+                        }
                         value={line.accountId}
                         onChange={(accountId) => updateLine(index, { accountId })}
                       />
@@ -387,7 +409,10 @@ export function RecordSupplierPaymentDialog({
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={isSubmitting || totalSettling <= 0}>
+              <Button
+                type="submit"
+                disabled={isSubmitting || totalSettling <= 0 || hasInsufficientBalance}
+              >
                 {isSubmitting
                   ? 'Saving...'
                   : `Pay LKR ${totalSettling.toLocaleString('en-LK', { minimumFractionDigits: 2 })}`}

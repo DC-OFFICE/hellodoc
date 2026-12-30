@@ -22,8 +22,17 @@ export type LabServiceItem = {
   brandName: string;
   measurementType: string;
   quantity: number;
+  sellableStock?: number | null;
   unitBuyingPrice: string;
   lineCost: string;
+};
+
+export type LabConsumableShortage = {
+  stockItemId: string;
+  itemName: string;
+  available: number;
+  required: number;
+  measurementType: string;
 };
 
 export type LabServiceAdditionalCost = {
@@ -42,6 +51,8 @@ export type LabService = {
   sourceTemplateId?: string | null;
   isCustomized?: boolean;
   unlinkedItemsCount?: number;
+  consumablesInStock?: boolean;
+  insufficientConsumables?: LabConsumableShortage[];
   items: LabServiceItem[];
   additionalCosts: LabServiceAdditionalCost[];
   itemsCost: string;

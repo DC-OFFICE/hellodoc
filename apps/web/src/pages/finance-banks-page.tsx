@@ -20,6 +20,7 @@ import { CashFlowChart } from '@/features/finance/cash-flow-chart';
 import {
   createFinanceAccount,
   formatLkr,
+  formatLkrCompact,
   startOfMonthStr,
   todayStr,
   updateFinanceAccount,
@@ -29,6 +30,7 @@ import {
   type FinanceAccount,
 } from '@/features/finance/finance-api';
 import { LedgerTable } from '@/features/finance/ledger-table';
+import { FinanceSubNav } from '@/features/finance/finance-sub-nav';
 
 type BankForm = {
   id: string | null;
@@ -142,6 +144,8 @@ export function FinanceBanksPage() {
 
   return (
     <div className="space-y-6">
+      <FinanceSubNav />
+
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Banks</h1>
@@ -206,8 +210,9 @@ export function FinanceBanksPage() {
                     className={`mt-0.5 text-xs tabular-nums ${
                       active ? 'text-primary-foreground/85' : 'text-muted-foreground'
                     }`}
+                    title={formatLkr(acc.currentBalance)}
                   >
-                    {formatLkr(acc.currentBalance)}
+                    {formatLkrCompact(acc.currentBalance)}
                   </div>
                 </button>
               );
@@ -242,20 +247,20 @@ export function FinanceBanksPage() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="text-3xl font-bold tabular-nums">
-                  {formatLkr(ledger?.netMovement ?? 0)}
+                <div className="text-3xl font-bold tabular-nums" title={formatLkr(ledger?.netMovement ?? 0)}>
+                  {formatLkrCompact(ledger?.netMovement ?? 0)}
                 </div>
                 <div className="grid grid-cols-2 gap-3 border-t border-slate-700 pt-3 text-xs">
                   <div>
                     <p className="text-slate-400">Credits in</p>
-                    <p className="mt-0.5 font-semibold text-emerald-400 tabular-nums">
-                      {formatLkr(ledger?.totalCredit ?? 0)}
+                    <p className="mt-0.5 font-semibold text-emerald-400 tabular-nums" title={formatLkr(ledger?.totalCredit ?? 0)}>
+                      {formatLkrCompact(ledger?.totalCredit ?? 0)}
                     </p>
                   </div>
                   <div>
                     <p className="text-slate-400">Debits out</p>
-                    <p className="mt-0.5 font-semibold text-rose-400 tabular-nums">
-                      {formatLkr(ledger?.totalDebit ?? 0)}
+                    <p className="mt-0.5 font-semibold text-rose-400 tabular-nums" title={formatLkr(ledger?.totalDebit ?? 0)}>
+                      {formatLkrCompact(ledger?.totalDebit ?? 0)}
                     </p>
                   </div>
                 </div>
@@ -280,8 +285,8 @@ export function FinanceBanksPage() {
                   Opening Balance
                 </CardTitle>
               </CardHeader>
-              <CardContent className="text-base font-bold tabular-nums">
-                {formatLkr(ledger?.openingBalance ?? 0)}
+              <CardContent className="text-base font-bold tabular-nums" title={formatLkr(ledger?.openingBalance ?? 0)}>
+                {formatLkrCompact(ledger?.openingBalance ?? 0)}
               </CardContent>
             </Card>
             <Card>
@@ -290,8 +295,8 @@ export function FinanceBanksPage() {
                   Closing Balance
                 </CardTitle>
               </CardHeader>
-              <CardContent className="text-base font-bold tabular-nums">
-                {formatLkr(ledger?.closingBalance ?? 0)}
+              <CardContent className="text-base font-bold tabular-nums" title={formatLkr(ledger?.closingBalance ?? 0)}>
+                {formatLkrCompact(ledger?.closingBalance ?? 0)}
               </CardContent>
             </Card>
             <Card>
@@ -300,8 +305,8 @@ export function FinanceBanksPage() {
                   Available (Bank + OD)
                 </CardTitle>
               </CardHeader>
-              <CardContent className="text-base font-bold text-primary tabular-nums">
-                {formatLkr(activeBank?.availableBalance ?? 0)}
+              <CardContent className="text-base font-bold text-primary tabular-nums" title={formatLkr(activeBank?.availableBalance ?? 0)}>
+                {formatLkrCompact(activeBank?.availableBalance ?? 0)}
               </CardContent>
             </Card>
             <Card>
@@ -310,8 +315,8 @@ export function FinanceBanksPage() {
                   OD Limit (Available)
                 </CardTitle>
               </CardHeader>
-              <CardContent className="text-base font-bold tabular-nums">
-                {formatLkr(activeBank?.odLimit ?? 0)}
+              <CardContent className="text-base font-bold tabular-nums" title={formatLkr(activeBank?.odLimit ?? 0)}>
+                {formatLkrCompact(activeBank?.odLimit ?? 0)}
               </CardContent>
             </Card>
             <Card>
@@ -320,8 +325,8 @@ export function FinanceBanksPage() {
                   Pending Incoming Cheques
                 </CardTitle>
               </CardHeader>
-              <CardContent className="text-base font-bold text-amber-600 tabular-nums">
-                {formatLkr(activeBank?.pendingIncomingCheques ?? 0)}
+              <CardContent className="text-base font-bold text-amber-600 tabular-nums" title={formatLkr(activeBank?.pendingIncomingCheques ?? 0)}>
+                {formatLkrCompact(activeBank?.pendingIncomingCheques ?? 0)}
               </CardContent>
             </Card>
           </div>

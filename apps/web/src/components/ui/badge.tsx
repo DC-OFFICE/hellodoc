@@ -20,18 +20,27 @@ const tones = {
     'border-transparent bg-primary/10 text-primary',
 } as const;
 
+const variants = {
+  default: 'border-transparent bg-primary/10 text-primary',
+  secondary: 'border-transparent bg-muted text-muted-foreground',
+  outline: 'border border-border bg-transparent text-foreground',
+  destructive: 'border-transparent bg-destructive/10 text-destructive',
+} as const;
+
 export type BadgeTone = keyof typeof tones;
+export type BadgeVariant = keyof typeof variants;
 
 export function Badge({
   tone = 'default',
+  variant,
   className,
   ...props
-}: ComponentProps<'span'> & { tone?: BadgeTone }) {
+}: ComponentProps<'span'> & { tone?: BadgeTone; variant?: BadgeVariant }) {
   return (
     <span
       className={cn(
         'inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold tracking-wide uppercase',
-        tones[tone] ?? tones.default,
+        variant ? (variants[variant] ?? variants.default) : (tones[tone] ?? tones.default),
         className,
       )}
       {...props}

@@ -19,14 +19,12 @@ import {
   LogOut,
   Receipt,
   Scale,
-  ScrollText,
   Settings,
   Settings2,
   Stethoscope,
   Store,
   Tag,
   Users,
-  Wallet,
 } from 'lucide-react';
 import { HelloDocPatternOverlay } from '@/components/hellodoc-pattern-overlay';
 import { DOCTOR_THEME_LIST, useDoctorTheme } from '@/features/doctor/doctor-theme';
@@ -106,12 +104,23 @@ const clinicLabNav = [
 ] as const;
 
 const clinicFinanceNav = [
-  { title: 'Cash Drawer', to: '/finance/cash-drawer', icon: Wallet },
-  { title: 'Banks', to: '/finance/banks', icon: Landmark },
-  { title: 'Money Ledger', to: '/finance/ledger', icon: ScrollText },
+  { title: 'Cash & Banks', to: '/finance/cash-drawer', icon: Landmark },
   { title: 'Cheques', to: '/finance/cheques', icon: Receipt },
   { title: 'Outstanding', to: '/finance/outstanding', icon: Scale },
 ] as const;
+
+const CASH_AND_BANKS_PATHS = [
+  '/finance/cash-drawer',
+  '/finance/banks',
+  '/finance/ledger',
+];
+
+function isFinanceNavItemActive(pathname: string, to: string): boolean {
+  if (to === '/finance/cash-drawer') {
+    return CASH_AND_BANKS_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  }
+  return pathname === to || pathname.startsWith(`${to}/`);
+}
 
 const managerSettingsNav = [
   { title: 'SMS Settings', to: '/settings/notifications', icon: Settings2 },
@@ -170,8 +179,8 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
       ? ([] as const)
       : clinicFinanceNav;
 
-  const isFinanceActive = financeNavItems.some(
-    (item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`)
+  const isFinanceActive = financeNavItems.some((item) =>
+    isFinanceNavItemActive(location.pathname, item.to),
   );
 
   const [financeOpen, setFinanceOpen] = useState(isFinanceActive);
@@ -423,9 +432,7 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
                     <CollapsibleContent>
                       <SidebarMenuSub>
                         {financeNavItems.map((item) => {
-                          const active =
-                            location.pathname === item.to ||
-                            location.pathname.startsWith(`${item.to}/`);
+                          const active = isFinanceNavItemActive(location.pathname, item.to);
                           return (
                             <SidebarMenuSubItem key={item.title}>
                               <SidebarMenuSubButton

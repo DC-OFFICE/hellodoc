@@ -191,6 +191,49 @@ export class FinanceLedgerService {
       throw new BadRequestException('Invalid transaction date');
     }
 
+    // Real-world balance guard: lock the account row and block outflows that exceed
+    // available funds (CASH cannot go negative; BANK cannot exceed balance + OD limit).
+    // Adjustments and reversals are exempt so physical counts / corrections can still be posted.
+    if (
+      input.direction === 'DEBIT' &&
+      input.txCategory !== 'ADJUSTMENT' &&
+      input.txCategory !== 'REVERSAL'
+    ) {
+      const acctRes = await client.query<{
+        id: string;
+        name: string;
+        account_type: 'CASH' | 'BANK';
+        od_limit: string;
+      }>(
+        `SELECT id, name, account_type, od_limit::text
+         FROM ${quotedSchema}.finance_accounts
+         WHERE id = $1
+         FOR UPDATE`,
+        [input.accountId],
+      );
+      const acct = acctRes.rows[0];
+      if (!acct) {
+        throw new NotFoundException('Selected finance account not found');
+      }
+
+      const currentBalance = await this.getAccountBalance(client, quotedSchema, input.accountId);
+      const odLimit = acct.account_type === 'BANK' ? Math.max(0, toNum(acct.od_limit)) : 0;
+      const available = round2(currentBalance + odLimit);
+
+      if (amount > available + 0.005) {
+        const label = acct.account_type === 'BANK' && odLimit > 0 ? 'Available (incl. OD)' : 'Available';
+        throw new BadRequestException(
+          `Insufficient balance in ${acct.name}. ${label}: LKR ${available.toLocaleString('en-LK', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })}, Required: LKR ${amount.toLocaleString('en-LK', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })}.`,
+        );
+      }
+    }
+
     const id = randomUUID();
     const referenceNo = await this.nextReferenceNo(client, quotedSchema, input.txCategory, txDate);
 
@@ -271,12 +314,19 @@ export class FinanceLedgerService {
 
     const upper = method.trim().toUpperCase();
     const preferredType: 'CASH' | 'BANK' = upper === 'CASH' ? 'CASH' : 'BANK';
-    const fallbackType: 'CASH' | 'BANK' = preferredType === 'CASH' ? 'BANK' : 'CASH';
 
-    return (
-      (await this.resolveDefaultAccountId(client, quotedSchema, preferredType)) ??
-      (await this.resolveDefaultAccountId(client, quotedSchema, fallbackType))
-    );
+    // Never cross-fallback between CASH and BANK: dumping CARD/BANK_TRANSFER
+    // receipts into the physical Cash Drawer corrupts cash reconciliation.
+    // Fail explicitly rather than silently skipping the ledger entry.
+    const defaultId = await this.resolveDefaultAccountId(client, quotedSchema, preferredType);
+    if (!defaultId) {
+      throw new BadRequestException(
+        preferredType === 'BANK'
+          ? 'No active bank account is configured. Please add a bank account in Finance → Banks or Billing Settings before recording a bank/card payment.'
+          : 'No active cash drawer account is configured. Please add a cash account in Finance → Cash Drawer or Billing Settings before recording a cash payment.',
+      );
+    }
+    return defaultId;
   }
 
   async getAccountBalance(

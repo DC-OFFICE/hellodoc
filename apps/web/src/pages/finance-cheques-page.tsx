@@ -32,6 +32,7 @@ import {
   createCheque,
   depositCheque,
   formatLkr,
+  formatLkrCompact,
   todayStr,
   useCheques,
   useFinanceAccounts,
@@ -42,6 +43,19 @@ import {
 } from '@/features/finance/finance-api';
 
 type TabId = 'ALL' | 'INCOMING' | 'IN_HAND' | 'OUTGOING';
+
+const BOUNCE_REASONS = [
+  'Insufficient Funds (Refer to Drawer)',
+  'Signature Mismatch',
+  'Stale / Expired Cheque',
+  'Post-Dated Cheque (Presented Early)',
+  'Amount in Words & Figures Differ',
+  'Payment Stopped by Drawer',
+  'Account Closed',
+  'Alteration / Overwriting Not Authenticated',
+  'Incomplete / Missing Details',
+  'Other',
+] as const;
 
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: 'ALL', label: 'All Cheques' },
@@ -267,6 +281,7 @@ export function FinanceChequesPage() {
   } | null>(null);
   const [actionBankId, setActionBankId] = useState('');
   const [actionNote, setActionNote] = useState('');
+  const [bounceReasonChoice, setBounceReasonChoice] = useState('');
   const [acting, setActing] = useState(false);
 
   async function handleCreate() {
@@ -330,14 +345,19 @@ export function FinanceChequesPage() {
         });
         notify.success(`Cheque #${action.cheque.chequeNumber} cleared — bank balance updated`);
       } else {
+        const finalReason =
+          bounceReasonChoice === 'Other'
+            ? actionNote.trim()
+            : bounceReasonChoice.trim();
         await bounceCheque(action.cheque.id, {
-          reason: actionNote.trim() || undefined,
+          reason: finalReason || undefined,
         });
         notify.success(`Cheque #${action.cheque.chequeNumber} marked Bounced`);
       }
       await invalidateAll();
       setAction(null);
       setActionNote('');
+      setBounceReasonChoice('');
     } catch (err) {
       notify.error(err instanceof ApiError ? err.message : 'Action failed');
     } finally {
@@ -379,8 +399,8 @@ export function FinanceChequesPage() {
               Incoming Cheque Value
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xl font-bold tabular-nums">
-            {formatLkr(summary?.totalIncomingValue ?? 0)}
+          <CardContent className="text-xl font-bold tabular-nums" title={formatLkr(summary?.totalIncomingValue ?? 0)}>
+            {formatLkrCompact(summary?.totalIncomingValue ?? 0)}
           </CardContent>
         </Card>
         <Card>
@@ -389,8 +409,8 @@ export function FinanceChequesPage() {
               In Hand ({summary?.inHandCount ?? 0})
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-lg font-bold tabular-nums">
-            {formatLkr(summary?.inHandAmount ?? 0)}
+          <CardContent className="text-lg font-bold tabular-nums" title={formatLkr(summary?.inHandAmount ?? 0)}>
+            {formatLkrCompact(summary?.inHandAmount ?? 0)}
           </CardContent>
         </Card>
         <Card>
@@ -399,8 +419,8 @@ export function FinanceChequesPage() {
               Deposited ({summary?.depositedCount ?? 0})
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-lg font-bold text-sky-600 tabular-nums">
-            {formatLkr(summary?.depositedAmount ?? 0)}
+          <CardContent className="text-lg font-bold text-sky-600 tabular-nums" title={formatLkr(summary?.depositedAmount ?? 0)}>
+            {formatLkrCompact(summary?.depositedAmount ?? 0)}
           </CardContent>
         </Card>
         <Card>
@@ -495,13 +515,24 @@ export function FinanceChequesPage() {
                   <TableCell className="whitespace-nowrap text-xs tabular-nums">
                     {chq.payableDate}
                   </TableCell>
-                  <TableCell className="whitespace-nowrap text-right text-xs font-semibold tabular-nums">
-                    {formatLkr(chq.amount)}
+                  <TableCell
+                    className="whitespace-nowrap text-right text-xs font-semibold tabular-nums"
+                    title={formatLkr(chq.amount)}
+                  >
+                    {formatLkrCompact(chq.amount)}
                   </TableCell>
                   <TableCell>
                     <Badge variant={statusBadgeVariant(chq.status)} className="text-[10px]">
                       {chq.status.replace('_', ' ')}
                     </Badge>
+                    {chq.status === 'BOUNCED' && chq.notes ? (
+                      <div
+                        className="mt-1 max-w-[180px] truncate text-[10px] text-muted-foreground"
+                        title={chq.notes}
+                      >
+                        {chq.notes}
+                      </div>
+                    ) : null}
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
                     {chq.accountName || '—'}
@@ -542,6 +573,7 @@ export function FinanceChequesPage() {
                           size="sm"
                           className="h-7 px-2 text-xs text-destructive hover:text-destructive"
                           onClick={() => {
+                            setBounceReasonChoice('');
                             setActionNote('');
                             setAction({ type: 'bounce', cheque: chq });
                           }}
@@ -742,16 +774,49 @@ export function FinanceChequesPage() {
                 </select>
               </div>
             ) : null}
-            <div className="grid gap-1.5">
-              <Label htmlFor="act-note">
-                {action?.type === 'bounce' ? 'Reason (Optional)' : 'Notes (Optional)'}
-              </Label>
-              <Input
-                id="act-note"
-                value={actionNote}
-                onChange={(e) => setActionNote(e.target.value)}
-              />
-            </div>
+            {action?.type === 'bounce' ? (
+              <>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="act-bounce-reason">Reason (Optional)</Label>
+                  <select
+                    id="act-bounce-reason"
+                    value={bounceReasonChoice}
+                    onChange={(e) => {
+                      setBounceReasonChoice(e.target.value);
+                      if (e.target.value !== 'Other') setActionNote('');
+                    }}
+                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  >
+                    <option value="">Select a reason…</option>
+                    {BOUNCE_REASONS.map((reason) => (
+                      <option key={reason} value={reason}>
+                        {reason}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {bounceReasonChoice === 'Other' ? (
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="act-note">Specify Reason</Label>
+                    <Input
+                      id="act-note"
+                      placeholder="Enter custom bounce reason…"
+                      value={actionNote}
+                      onChange={(e) => setActionNote(e.target.value)}
+                    />
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              <div className="grid gap-1.5">
+                <Label htmlFor="act-note">Notes (Optional)</Label>
+                <Input
+                  id="act-note"
+                  value={actionNote}
+                  onChange={(e) => setActionNote(e.target.value)}
+                />
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setAction(null)}>

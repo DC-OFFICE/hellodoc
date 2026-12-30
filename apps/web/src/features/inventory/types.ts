@@ -20,6 +20,7 @@ export type SupplierPayment = {
   grnNumber: string | null;
   amount: string;
   paymentMethod: string;
+  status?: 'ACTIVE' | 'BOUNCED';
   referenceNo: string | null;
   paidAt: string;
   createdBy: string;
@@ -228,7 +229,6 @@ export const PACK_UNIT_TYPES = [
 export const SUPPLIER_PAYMENT_METHODS = [
   { value: 'CASH', label: 'Cash' },
   { value: 'BANK_TRANSFER', label: 'Bank Transfer' },
-  { value: 'CARD_EXTERNAL', label: 'Card' },
   { value: 'CHEQUE', label: 'Cheque' },
 ] as const;
 
@@ -286,6 +286,21 @@ export type StockLedgerEntry = {
   referenceNumber: string;
 };
 
+export type StockLedgerCounts = {
+  ALL: number;
+  GRN: number;
+  SELL: number;
+  EXPIRED_WRITEOFF: number;
+  ADJUSTMENT: number;
+};
+
+export type StockLedgerResponse = {
+  openingBalance?: number;
+  closingBalance?: number;
+  counts?: StockLedgerCounts;
+  items: StockLedgerEntry[];
+};
+
 export type SupplierOutstandingRow = {
   supplierId: string;
   supplierName: string;
@@ -329,6 +344,7 @@ export type SupplierCashbookPaymentItem = {
   grnNumber: string | null;
   amount: string;
   paymentMethod: string;
+  status?: 'ACTIVE' | 'BOUNCED';
   referenceNo: string | null;
   notes: string | null;
   paymentBatchId: string | null;

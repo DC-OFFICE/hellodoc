@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -8,8 +9,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { TablePagination } from '@/components/ui/table-pagination';
+import { useClientPagination } from '@/features/inventory/hooks/use-pagination';
 import {
   formatLkr,
+  formatLkrCompact,
   TX_CATEGORY_LABELS,
   type FinanceLedgerItem,
 } from './finance-api';
@@ -40,26 +44,28 @@ function formatDateTime(iso: string) {
 export function LedgerTable({
   items,
   loading,
-  openingBalance,
+  openingBalance: _openingBalance,
   closingBalance,
-  from,
+  from: _from,
   to,
   showAccount,
 }: Props) {
   const colSpan = showAccount ? 9 : 8;
-  const displayItems = [...items].reverse();
-  const totalCredit = items.reduce(
-    (sum, r) => sum + (r.direction === 'CREDIT' ? r.amount : 0),
-    0,
+  const displayItems = useMemo(() => [...items].reverse(), [items]);
+  const pager = useClientPagination(displayItems, 10);
+  const totalCredit = useMemo(
+    () => items.reduce((sum, r) => sum + (r.direction === 'CREDIT' ? r.amount : 0), 0),
+    [items],
   );
-  const totalDebit = items.reduce(
-    (sum, r) => sum + (r.direction === 'DEBIT' ? r.amount : 0),
-    0,
+  const totalDebit = useMemo(
+    () => items.reduce((sum, r) => sum + (r.direction === 'DEBIT' ? r.amount : 0), 0),
+    [items],
   );
 
   return (
-    <div className="overflow-x-auto rounded-lg border">
-      <Table>
+    <div className="space-y-3">
+      <div className="overflow-x-auto rounded-lg border">
+        <Table>
         <TableHeader>
           <TableRow className="bg-muted/40">
             <TableHead className="whitespace-nowrap text-[11px]">DATE &amp; TIME</TableHead>
@@ -94,14 +100,23 @@ export function LedgerTable({
                 Closing Balance
               </TableCell>
               <TableCell />
-              <TableCell className="whitespace-nowrap text-right text-xs font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
-                {totalCredit > 0 ? formatLkr(totalCredit) : '—'}
+              <TableCell
+                className="whitespace-nowrap text-right text-xs font-semibold tabular-nums text-emerald-600 dark:text-emerald-400"
+                title={totalCredit > 0 ? formatLkr(totalCredit) : undefined}
+              >
+                {totalCredit > 0 ? formatLkrCompact(totalCredit) : '—'}
               </TableCell>
-              <TableCell className="whitespace-nowrap text-right text-xs font-semibold tabular-nums text-rose-600 dark:text-rose-400">
-                {totalDebit > 0 ? formatLkr(totalDebit) : '—'}
+              <TableCell
+                className="whitespace-nowrap text-right text-xs font-semibold tabular-nums text-rose-600 dark:text-rose-400"
+                title={totalDebit > 0 ? formatLkr(totalDebit) : undefined}
+              >
+                {totalDebit > 0 ? formatLkrCompact(totalDebit) : '—'}
               </TableCell>
-              <TableCell className="whitespace-nowrap text-right text-xs font-bold tabular-nums">
-                {formatLkr(closingBalance)}
+              <TableCell
+                className="whitespace-nowrap text-right text-xs font-bold tabular-nums"
+                title={formatLkr(closingBalance)}
+              >
+                {formatLkrCompact(closingBalance)}
               </TableCell>
             </TableRow>
           ) : null}
@@ -122,7 +137,7 @@ export function LedgerTable({
               </TableCell>
             </TableRow>
           ) : (
-            displayItems.map((row) => (
+            pager.pagedItems.map((row) => (
               <TableRow key={row.id}>
                 <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                   {formatDateTime(row.txDate)}
@@ -144,20 +159,41 @@ export function LedgerTable({
                 <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                   {row.partyName || '—'}
                 </TableCell>
-                <TableCell className="whitespace-nowrap text-right text-xs font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
-                  {row.direction === 'CREDIT' ? formatLkr(row.amount) : '—'}
+                <TableCell
+                  className="whitespace-nowrap text-right text-xs font-medium tabular-nums text-emerald-600 dark:text-emerald-400"
+                  title={row.direction === 'CREDIT' ? formatLkr(row.amount) : undefined}
+                >
+                  {row.direction === 'CREDIT' ? formatLkrCompact(row.amount) : '—'}
                 </TableCell>
-                <TableCell className="whitespace-nowrap text-right text-xs font-medium tabular-nums text-rose-600 dark:text-rose-400">
-                  {row.direction === 'DEBIT' ? formatLkr(row.amount) : '—'}
+                <TableCell
+                  className="whitespace-nowrap text-right text-xs font-medium tabular-nums text-rose-600 dark:text-rose-400"
+                  title={row.direction === 'DEBIT' ? formatLkr(row.amount) : undefined}
+                >
+                  {row.direction === 'DEBIT' ? formatLkrCompact(row.amount) : '—'}
                 </TableCell>
-                <TableCell className="whitespace-nowrap text-right text-xs font-semibold tabular-nums">
-                  {formatLkr(row.balanceAfter)}
+                <TableCell
+                  className="whitespace-nowrap text-right text-xs font-semibold tabular-nums"
+                  title={formatLkr(row.balanceAfter)}
+                >
+                  {formatLkrCompact(row.balanceAfter)}
                 </TableCell>
               </TableRow>
             ))
           )}
         </TableBody>
       </Table>
+      </div>
+      {!loading && pager.total > 0 ? (
+        <TablePagination
+          total={pager.total}
+          limit={pager.limit}
+          offset={pager.offset}
+          pageSizeOptions={[10, 20, 30, 50]}
+          onPageChange={pager.setOffset}
+          onLimitChange={pager.onLimitChange}
+          variant="pill"
+        />
+      ) : null}
     </div>
   );
 }

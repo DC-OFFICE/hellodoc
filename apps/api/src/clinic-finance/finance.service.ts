@@ -643,6 +643,26 @@ export class FinanceService {
           });
         }
 
+        // Preserve bounced outgoing cheque records so clinic staff clearly see them in history,
+        // while marking status='BOUNCED' so paid/outstanding balances are restored automatically.
+        if (cheque.direction === 'OUTGOING' && cheque.source_id) {
+          if (cheque.source_table === 'supplier_payments') {
+            await client.query(
+              `UPDATE ${ctx.quotedSchema}.supplier_payments
+               SET status = 'BOUNCED'
+               WHERE id = $1`,
+              [cheque.source_id],
+            );
+          } else if (cheque.source_table === 'doctor_fee_payouts') {
+            await client.query(
+              `UPDATE ${ctx.quotedSchema}.doctor_fee_payouts
+               SET status = 'BOUNCED'
+               WHERE id = $1`,
+              [cheque.source_id],
+            );
+          }
+        }
+
         await client.query('COMMIT');
         return this.getChequeById(ctx, id);
       } catch (err) {
@@ -751,14 +771,14 @@ export class FinanceService {
                     COALESCE((
                       SELECT SUM(sp.amount)
                       FROM ${ctx.quotedSchema}.supplier_payments sp
-                      WHERE sp.grn_id = g.id
+                      WHERE sp.grn_id = g.id AND sp.status <> 'BOUNCED'
                     ), 0)::numeric(14,2)::text AS paid_amount,
                     (
                       g.total_amount
                       - COALESCE((
                         SELECT SUM(sp.amount)
                         FROM ${ctx.quotedSchema}.supplier_payments sp
-                        WHERE sp.grn_id = g.id
+                        WHERE sp.grn_id = g.id AND sp.status <> 'BOUNCED'
                       ), 0)
                     )::numeric(14,2) AS balance,
                     g.created_at
@@ -793,6 +813,7 @@ export class FinanceService {
              SELECT doctor_id,
                     COALESCE(SUM(amount), 0)::numeric(14,2) AS paid_amount
              FROM ${ctx.quotedSchema}.doctor_fee_payouts
+             WHERE status <> 'BOUNCED'
              GROUP BY doctor_id
            )
            SELECT d.id AS doctor_id,

@@ -44,6 +44,8 @@ import {
   RecordSupplierPaymentDialog,
   type PayGrnTarget,
 } from '@/features/inventory/components/record-supplier-payment-dialog';
+import { FinanceAccountSelect } from '@/features/finance/finance-account-select';
+import { useFinanceAccounts, useInvalidateFinanceAccounts } from '@/features/finance/finance-api';
 import { useClientPagination } from '@/features/inventory/hooks/use-pagination';
 import {
   SUPPLIER_PAYMENT_METHODS,
@@ -74,7 +76,9 @@ function formatDate(iso: string) {
 
 function formatMethodLabel(method: string) {
   const found = SUPPLIER_PAYMENT_METHODS.find((m) => m.value === method);
-  return found ? found.label : method;
+  if (found) return found.label;
+  if (method === 'CARD_EXTERNAL') return 'Card';
+  return method;
 }
 
 type SupplierManagementTab = 'suppliers' | 'outstanding' | 'make-payment' | 'history';
@@ -86,6 +90,8 @@ export function SupplierCashbookPage({
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { data: accountsData } = useFinanceAccounts();
+  const invalidateAccounts = useInvalidateFinanceAccounts();
   const today = useMemo(() => clinicTodayIso(), []);
 
   const [activeTab, setActiveTab] = useState<SupplierManagementTab>(defaultTab);
@@ -107,7 +113,7 @@ export function SupplierCashbookPage({
   const [mpSupplierId, setMpSupplierId] = useState<string>('');
   const [mpSelectedGrnIds, setMpSelectedGrnIds] = useState<string[]>([]);
   const [mpLines, setMpLines] = useState([
-    { paymentMethod: 'CASH', amount: '', referenceNo: '' },
+    { paymentMethod: 'CASH', amount: '', referenceNo: '', accountId: '' },
   ]);
   const [mpNotes, setMpNotes] = useState('');
   const [mpSubmitting, setMpSubmitting] = useState(false);
@@ -217,6 +223,24 @@ export function SupplierCashbookPage({
     [mpSupplierUnpaidGrns, mpSelectedGrnIds],
   );
 
+  const mpAccountRequestedTotals = new Map<string, number>();
+  for (const line of mpLines) {
+    if (line.paymentMethod === 'CREDIT_POOL' || line.paymentMethod === 'CHEQUE') continue;
+    if (!line.accountId) continue;
+    const val = Number(line.amount);
+    if (!Number.isFinite(val) || val <= 0) continue;
+    mpAccountRequestedTotals.set(
+      line.accountId,
+      (mpAccountRequestedTotals.get(line.accountId) ?? 0) + val,
+    );
+  }
+  const hasMpInsufficientBalance = Array.from(mpAccountRequestedTotals.entries()).some(
+    ([acctId, needed]) => {
+      const acct = accountsData?.items.find((a) => a.id === acctId);
+      return acct !== undefined && needed > acct.availableBalance + 0.005;
+    },
+  );
+
   const syncSingleLineAmount = (nextSelectedIds: string[]) => {
     const nextTotal = mpSupplierUnpaidGrns
       .filter((g) => nextSelectedIds.includes(g.id))
@@ -251,6 +275,10 @@ export function SupplierCashbookPage({
       paymentMethod: l.paymentMethod,
       amount: Number(l.amount),
       referenceNo: l.referenceNo.trim() || undefined,
+      accountId:
+        l.paymentMethod !== 'CREDIT_POOL' && l.paymentMethod !== 'CHEQUE'
+          ? l.accountId || undefined
+          : undefined,
     }));
     if (parsedLines.some((l) => !Number.isFinite(l.amount) || l.amount <= 0)) {
       notify.error('Every payment method amount must be greater than 0');
@@ -270,8 +298,9 @@ export function SupplierCashbookPage({
       });
       notify.success('Supplier payment recorded');
       setMpSelectedGrnIds([]);
-      setMpLines([{ paymentMethod: 'CASH', amount: '', referenceNo: '' }]);
+      setMpLines([{ paymentMethod: 'CASH', amount: '', referenceNo: '', accountId: '' }]);
       setMpNotes('');
+      void invalidateAccounts();
       void queryClient.invalidateQueries({ queryKey: ['supplier-cashbook-outstanding'] });
       void queryClient.invalidateQueries({ queryKey: ['supplier-cashbook-payments'] });
       void queryClient.invalidateQueries({ queryKey: ['inventory-supplier-profile', mpSupplierId] });
@@ -722,6 +751,7 @@ export function SupplierCashbookPage({
                               setMpLines([
                                 {
                                   paymentMethod: mpLines[0]?.paymentMethod || 'CASH',
+                                  accountId: mpLines[0]?.accountId || '',
                                   amount: mpSelectedTotal.toFixed(2),
                                   referenceNo: mpLines[0]?.referenceNo || '',
                                 },
@@ -755,7 +785,7 @@ export function SupplierCashbookPage({
                       onClick={() =>
                         setMpLines((prev) => [
                           ...prev,
-                          { paymentMethod: 'BANK_TRANSFER', amount: '', referenceNo: '' },
+                          { paymentMethod: 'BANK_TRANSFER', amount: '', referenceNo: '', accountId: '' },
                         ])
                       }
                     >
@@ -772,7 +802,9 @@ export function SupplierCashbookPage({
                           value={line.paymentMethod}
                           onValueChange={(val) =>
                             setMpLines((prev) =>
-                              prev.map((l, i) => (i === idx ? { ...l, paymentMethod: val } : l)),
+                              prev.map((l, i) =>
+                                i === idx ? { ...l, paymentMethod: val, accountId: '' } : l,
+                              ),
                             )
                           }
                         >
@@ -837,6 +869,28 @@ export function SupplierCashbookPage({
                           </Button>
                         )}
                       </div>
+                      {line.paymentMethod !== 'CREDIT_POOL' && (
+                        <div className="col-span-12 space-y-1">
+                          <Label className="text-xs">
+                            {line.paymentMethod === 'CASH' ? 'Cash Drawer' : 'Bank Account'}
+                          </Label>
+                          <FinanceAccountSelect
+                            method={line.paymentMethod}
+                            accountType={line.paymentMethod === 'CASH' ? 'CASH' : 'BANK'}
+                            requiredAmount={
+                              line.paymentMethod !== 'CHEQUE'
+                                ? mpAccountRequestedTotals.get(line.accountId) ?? (Number(line.amount) || 0)
+                                : undefined
+                            }
+                            value={line.accountId}
+                            onChange={(accountId) =>
+                              setMpLines((prev) =>
+                                prev.map((l, i) => (i === idx ? { ...l, accountId } : l)),
+                              )
+                            }
+                          />
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -848,7 +902,10 @@ export function SupplierCashbookPage({
                       LKR {formatMoney(mpTotalSettling)}
                     </span>
                   </div>
-                  <Button type="submit" disabled={mpSubmitting || !mpSupplierId || mpTotalSettling <= 0}>
+                  <Button
+                    type="submit"
+                    disabled={mpSubmitting || !mpSupplierId || mpTotalSettling <= 0 || hasMpInsufficientBalance}
+                  >
                     {mpSubmitting ? 'Recording...' : `Pay LKR ${formatMoney(mpTotalSettling)}`}
                   </Button>
                 </div>
@@ -973,37 +1030,49 @@ export function SupplierCashbookPage({
                         </TableCell>
                       </TableRow>
                     ) : (
-                      historyPager.pagedItems.map((item) => (
-                        <TableRow key={item.id}>
-                          <TableCell>{formatDate(item.paidAt)}</TableCell>
-                          <TableCell className="font-medium">
-                            <button
-                              type="button"
-                              className="hover:underline text-left"
-                              onClick={() => navigate(`/suppliers/${item.supplierId}`)}
+                      historyPager.pagedItems.map((item) => {
+                        const isBounced = item.status === 'BOUNCED';
+                        return (
+                          <TableRow key={item.id} className={isBounced ? 'opacity-75' : undefined}>
+                            <TableCell>{formatDate(item.paidAt)}</TableCell>
+                            <TableCell className="font-medium">
+                              <button
+                                type="button"
+                                className="hover:underline text-left"
+                                onClick={() => navigate(`/suppliers/${item.supplierId}`)}
+                              >
+                                {item.supplierName}
+                              </button>
+                            </TableCell>
+                            <TableCell>
+                              {item.grnNumber ? (
+                                <Badge tone="info">{item.grnNumber}</Badge>
+                              ) : (
+                                <Badge tone="violet">Advance / Credit</Badge>
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-1.5">
+                                <span>{formatMethodLabel(item.paymentMethod)}</span>
+                                {isBounced && <Badge tone="failed">BOUNCED</Badge>}
+                              </div>
+                            </TableCell>
+                            <TableCell className="text-muted-foreground">
+                              {item.referenceNo || '—'}
+                            </TableCell>
+                            <TableCell className="text-muted-foreground max-w-48 truncate">
+                              {item.notes || '—'}
+                            </TableCell>
+                            <TableCell
+                              className={`text-right tabular-nums font-semibold ${
+                                isBounced ? 'line-through text-muted-foreground' : ''
+                              }`}
                             >
-                              {item.supplierName}
-                            </button>
-                          </TableCell>
-                          <TableCell>
-                            {item.grnNumber ? (
-                              <Badge tone="info">{item.grnNumber}</Badge>
-                            ) : (
-                              <Badge tone="violet">Advance / Credit</Badge>
-                            )}
-                          </TableCell>
-                          <TableCell>{formatMethodLabel(item.paymentMethod)}</TableCell>
-                          <TableCell className="text-muted-foreground">
-                            {item.referenceNo || '—'}
-                          </TableCell>
-                          <TableCell className="text-muted-foreground max-w-48 truncate">
-                            {item.notes || '—'}
-                          </TableCell>
-                          <TableCell className="text-right tabular-nums font-semibold">
-                            {formatMoney(item.amount)}
-                          </TableCell>
-                        </TableRow>
-                      ))
+                              {formatMoney(item.amount)}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })
                     )}
                   </TableBody>
                 </Table>

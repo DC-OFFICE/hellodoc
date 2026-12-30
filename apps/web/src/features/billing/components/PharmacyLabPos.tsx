@@ -2,10 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
-  Banknote,
-  Building2,
   CheckCircle2,
-  CreditCard,
   FileText,
   FlaskConical,
   Package,
@@ -162,6 +159,9 @@ type PosCartItem = {
   discount: number;
   availableStock?: number;
   fromPrescription?: boolean;
+  /** True when item is loaded from a prescription for visibility but cannot be billed due to insufficient stock. */
+  unavailable?: boolean;
+  unavailableReason?: string;
 };
 
 function buildCartUnitOptions(stock: StockItem): CartUnitOption[] {
@@ -366,6 +366,42 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
     return map;
   }, [stockItems]);
 
+  const labById = useMemo(() => {
+    const map = new Map<string, LabService>();
+    for (const l of labServices) map.set(l.id, l);
+    return map;
+  }, [labServices]);
+
+  const getLabShortages = useCallback((lab: LabService | undefined, requestedTests = 1) => {
+    if (!lab) return [];
+    const shortages: Array<{
+      itemName: string;
+      available: number;
+      required: number;
+    }> = [];
+    for (const item of lab.items ?? []) {
+      if (!item.isLinked || !item.stockItemId || item.quantity <= 0) continue;
+      if (item.sellableStock === undefined || item.sellableStock === null) continue;
+      const required = Math.round(item.quantity * requestedTests * 100) / 100;
+      const available = item.sellableStock;
+      if (available < required) {
+        shortages.push({ itemName: item.itemName, available, required });
+      }
+    }
+    return shortages;
+  }, []);
+
+  const getMaxLabTests = useCallback((lab: LabService | undefined) => {
+    if (!lab) return Infinity;
+    let maxTests = Infinity;
+    for (const item of lab.items ?? []) {
+      if (!item.isLinked || !item.stockItemId || item.quantity <= 0) continue;
+      if (item.sellableStock === undefined || item.sellableStock === null) continue;
+      maxTests = Math.min(maxTests, Math.floor(item.sellableStock / item.quantity));
+    }
+    return maxTests;
+  }, []);
+
   const applyPendingToCart = useCallback(
     (pending: PendingPrescription) => {
       setSelectedPending(pending);
@@ -383,6 +419,23 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
         const prescribedQty = parsePositiveInt(med.quantity, 1);
         if (sellable <= 0) {
           stockWarnings.push(`${stock.name} (out of stock)`);
+          nextCart.push({
+            clientId: crypto.randomUUID(),
+            itemType: 'STOCK',
+            stockItemId: stock.id,
+            name: stock.name,
+            subtitle: `${stock.brandName} · Rx: ${med.dose} ${med.frequency}`,
+            quantity: prescribedQty,
+            baseUnitPrice: Number(stock.sellingPrice) || 0,
+            baseUnitLabel: stock.measurementType || 'Unit',
+            unitOptions: buildCartUnitOptions(stock),
+            selectedUnitIndex: 0,
+            discount: 0,
+            availableStock: 0,
+            fromPrescription: true,
+            unavailable: true,
+            unavailableReason: '0 available',
+          });
           continue;
         }
         const qty = prescribedQty > sellable ? Math.max(1, Math.floor(sellable)) : prescribedQty;
@@ -406,11 +459,32 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
         });
       }
 
-      if (stockWarnings.length > 0) {
-        notify.validation(`Adjusted for available stock: ${stockWarnings.join(', ')}`);
-      }
-
       for (const lab of pending.labRequests) {
+        const labSvc = labById.get(lab.labServiceId);
+        const shortages = getLabShortages(labSvc, 1);
+        if (shortages.length > 0) {
+          const detail = shortages
+            .map((s) => `${s.itemName}: ${s.available}/${s.required}`)
+            .join(', ');
+          stockWarnings.push(lab.serviceName);
+          nextCart.push({
+            clientId: crypto.randomUUID(),
+            itemType: 'LAB',
+            labServiceId: lab.labServiceId,
+            name: lab.serviceName,
+            subtitle: `${lab.serviceCode} · Doctor ordered`,
+            quantity: 1,
+            baseUnitPrice: Number(lab.sellingPrice) || 0,
+            baseUnitLabel: 'Test',
+            unitOptions: [{ unitName: 'Test', conversionFactor: 1, packSellingPrice: null }],
+            selectedUnitIndex: 0,
+            discount: 0,
+            fromPrescription: true,
+            unavailable: true,
+            unavailableReason: detail,
+          });
+          continue;
+        }
         nextCart.push({
           clientId: crypto.randomUUID(),
           itemType: 'LAB',
@@ -427,9 +501,17 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
         });
       }
 
+      if (stockWarnings.length > 0) {
+        notify.validation(
+          stockWarnings.length === 1
+            ? `Out of stock: ${stockWarnings[0]}`
+            : `Stock alert: ${stockWarnings.length} items need review`,
+        );
+      }
+
       setCart(nextCart);
     },
-    [stockById],
+    [stockById, labById, getLabShortages],
   );
 
   const handleSelectPendingChip = (pending: PendingPrescription) => {
@@ -577,6 +659,13 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
   };
 
   const addLabToCart = (lab: LabService) => {
+    const existingQty =
+      cart.find((c) => c.itemType === 'LAB' && c.labServiceId === lab.id)?.quantity ?? 0;
+    const shortages = getLabShortages(lab, existingQty + 1);
+    if (shortages.length > 0) {
+      notify.validation(`Out of stock: ${lab.name}`);
+      return;
+    }
     setCart((prev) => {
       const existing = prev.find((c) => c.itemType === 'LAB' && c.labServiceId === lab.id);
       if (existing) {
@@ -607,7 +696,7 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
     const safeQty = Math.max(1, Math.min(10000, Math.floor(nextQty) || 1));
     setCart((prev) =>
       prev.map((c) => {
-        if (c.clientId !== clientId) return c;
+        if (c.clientId !== clientId || c.unavailable) return c;
         if (c.itemType === 'STOCK' && c.stockItemId) {
           const stock = stockById.get(c.stockItemId);
           if (stock) {
@@ -622,6 +711,15 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
             }
           }
         }
+        if (c.itemType === 'LAB' && c.labServiceId) {
+          const labSvc = labById.get(c.labServiceId);
+          const shortages = getLabShortages(labSvc, safeQty);
+          if (shortages.length > 0) {
+            notify.validation(`Out of stock: ${c.name}`);
+            const maxTests = getMaxLabTests(labSvc);
+            return { ...c, quantity: Math.max(1, Number.isFinite(maxTests) ? maxTests : 1) };
+          }
+        }
         return { ...c, quantity: safeQty };
       }),
     );
@@ -630,7 +728,7 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
   const selectUnitIndex = (clientId: string, nextIndex: number) => {
     setCart((prev) =>
       prev.map((c) => {
-        if (c.clientId !== clientId || nextIndex < 0 || nextIndex >= c.unitOptions.length) {
+        if (c.clientId !== clientId || c.unavailable || nextIndex < 0 || nextIndex >= c.unitOptions.length) {
           return c;
         }
         if (c.itemType === 'STOCK' && c.stockItemId) {
@@ -660,7 +758,9 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
 
   const updateDiscount = (clientId: string, val: number) => {
     setCart((prev) =>
-      prev.map((c) => (c.clientId === clientId ? { ...c, discount: Math.max(0, val) } : c)),
+      prev.map((c) =>
+        c.clientId === clientId && !c.unavailable ? { ...c, discount: Math.max(0, val) } : c,
+      ),
     );
   };
 
@@ -673,27 +773,27 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
     return selectedPending.medicines.filter((m) => !m.stockItemId);
   }, [selectedPending]);
 
+  const billableCart = useMemo(() => cart.filter((c) => !c.unavailable), [cart]);
+
   const subtotal = useMemo(() => {
-    return cart.reduce((sum, c) => {
+    return billableCart.reduce((sum, c) => {
       const multiplier = getActiveUnit(c).conversionFactor;
       return sum + c.quantity * multiplier * getEffectiveBasePrice(c);
     }, 0);
-  }, [cart]);
+  }, [billableCart]);
 
   const totalDiscount = useMemo(() => {
-    return cart.reduce((sum, c) => sum + c.discount, 0);
-  }, [cart]);
+    return billableCart.reduce((sum, c) => sum + c.discount, 0);
+  }, [billableCart]);
 
   const grandTotal = Math.max(0, subtotal - totalDiscount);
   const tenderedNumber = Number.parseFloat(tenderedCash) || 0;
-  const changeDue =
-    paymentMethod === 'CASH' && tenderedNumber > grandTotal ? tenderedNumber - grandTotal : 0;
   const isShortCash =
     paymentMethod === 'CASH' && tenderedCash.trim() !== '' && tenderedNumber < grandTotal;
 
   const validateCartStock = (): string | null => {
     const requestedByStockId = new Map<string, { name: string; unit: string; avail: number; req: number }>();
-    for (const item of cart) {
+    for (const item of billableCart) {
       if (item.itemType !== 'STOCK' || !item.stockItemId) continue;
       const multiplier = getActiveUnit(item).conversionFactor;
       const baseQty = item.quantity * multiplier;
@@ -716,7 +816,7 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
   };
 
   const buildInvoiceItemsPayload = () => {
-    return cart.map((c) => {
+    return billableCart.map((c) => {
       if (c.itemType === 'STOCK') {
         const activeUnit = getActiveUnit(c);
         const multiplier = activeUnit.conversionFactor;
@@ -750,7 +850,10 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
   };
 
   const invoiceType: 'PRESCRIPTION' | 'WALK_IN' = selectedPending ? 'PRESCRIPTION' : 'WALK_IN';
-  const hasLabItems = useMemo(() => cart.some((item) => item.itemType === 'LAB'), [cart]);
+  const hasLabItems = useMemo(
+    () => billableCart.some((item) => item.itemType === 'LAB'),
+    [billableCart],
+  );
   const hasCustomerTarget = Boolean(selectedPatient) || (isOtcWalkIn && !hasLabItems);
   const effectiveCustomerName = selectedPatient
     ? selectedPatient.fullName
@@ -785,8 +888,8 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
       notify.validation(customerErr);
       return;
     }
-    if (cart.length === 0) {
-      const msg = 'Cart is empty. Add at least one medicine or lab test.';
+    if (billableCart.length === 0) {
+      const msg = 'No billable items in cart. Add at least one in-stock medicine or lab test.';
       setError(msg);
       notify.validation(msg);
       return;
@@ -910,8 +1013,8 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
       notify.validation(customerErr);
       return;
     }
-    if (cart.length === 0) {
-      notify.validation('Cart is empty.');
+    if (billableCart.length === 0) {
+      notify.validation('No billable items in cart.');
       return;
     }
     setProcessing(true);
@@ -1299,6 +1402,11 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
                           );
                         }
                         const l = entry.lab;
+                        const shortages = getLabShortages(l, 1);
+                        const labOutOfStock = shortages.length > 0;
+                        const shortageText = shortages
+                          .map((s) => `${s.itemName}: ${s.available}/${s.required}`)
+                          .join(', ');
                         return (
                           <TableRow key={entry.id}>
                             <TableCell className="py-2">
@@ -1308,10 +1416,21 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
                               </div>
                             </TableCell>
                             <TableCell className="py-2">
-                              <Badge tone="violet" className="text-[10px] gap-1">
-                                <FlaskConical className="size-2.5" />
-                                Lab Test
-                              </Badge>
+                              {labOutOfStock ? (
+                                <div className="space-y-0.5" title={`Missing consumables: ${shortageText}`}>
+                                  <Badge tone="failed" className="text-[10px]">
+                                    Out of stock
+                                  </Badge>
+                                  <div className="text-[10px] text-destructive leading-tight truncate max-w-[170px]">
+                                    {shortageText}
+                                  </div>
+                                </div>
+                              ) : (
+                                <Badge tone="violet" className="text-[10px] gap-1">
+                                  <FlaskConical className="size-2.5" />
+                                  Lab Test
+                                </Badge>
+                              )}
                             </TableCell>
                             <TableCell className="py-2 text-right font-mono text-xs">
                               {Number(l.sellingPrice).toFixed(2)}
@@ -1322,6 +1441,8 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
                                 size="sm"
                                 variant="outline"
                                 className="h-7 px-2 text-xs gap-1"
+                                disabled={labOutOfStock}
+                                title={labOutOfStock ? `Out of stock: ${shortageText}` : undefined}
                                 onClick={() => addLabToCart(l)}
                               >
                                 <Plus className="size-3" />
@@ -1392,28 +1513,59 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
                     const hasMultipleUnits = item.itemType === 'STOCK' && item.unitOptions.length > 1;
                     const activeUnitLabel = activeUnit.unitName;
 
+                    const isUnavailable = Boolean(item.unavailable);
+
                     return (
                       <div
                         key={item.clientId}
-                        className="rounded-lg border bg-card p-2.5 space-y-2 text-xs"
+                        className={`rounded-lg border p-2.5 space-y-2 text-xs ${
+                          isUnavailable
+                            ? 'border-destructive/30 bg-muted/40 opacity-80'
+                            : 'bg-card'
+                        }`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 font-semibold truncate">
                               {item.itemType === 'LAB' ? (
-                                <FlaskConical className="size-3.5 text-indigo-500 shrink-0" />
+                                <FlaskConical
+                                  className={`size-3.5 shrink-0 ${
+                                    isUnavailable ? 'text-muted-foreground' : 'text-indigo-500'
+                                  }`}
+                                />
                               ) : (
-                                <Package className="size-3.5 text-emerald-600 shrink-0" />
+                                <Package
+                                  className={`size-3.5 shrink-0 ${
+                                    isUnavailable ? 'text-muted-foreground' : 'text-emerald-600'
+                                  }`}
+                                />
                               )}
-                              <span className="truncate">{item.name}</span>
+                              <span
+                                className={`truncate ${
+                                  isUnavailable ? 'line-through text-muted-foreground' : ''
+                                }`}
+                              >
+                                {item.name}
+                              </span>
+                              {isUnavailable ? (
+                                <Badge tone="failed" className="text-[10px] shrink-0">
+                                  Out of stock
+                                </Badge>
+                              ) : null}
                             </div>
                             {item.subtitle ? (
                               <div className="text-[11px] text-muted-foreground truncate">
                                 {item.subtitle}
                               </div>
                             ) : null}
+                            {isUnavailable && item.unavailableReason ? (
+                              <div className="mt-1 flex items-start gap-1 text-[11px] font-medium text-destructive">
+                                <AlertCircle className="size-3 shrink-0 mt-0.5" />
+                                <span>{item.unavailableReason}</span>
+                              </div>
+                            ) : null}
                             {(() => {
-                              if (item.itemType !== 'STOCK' || !item.stockItemId) return null;
+                              if (isUnavailable || item.itemType !== 'STOCK' || !item.stockItemId) return null;
                               const stockInfo = stockById.get(item.stockItemId);
                               if (!stockInfo?.nearestBatchNumber) return null;
                               const neededBase = item.quantity * multiplier;
@@ -1451,6 +1603,7 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
                               variant="outline"
                               size="sm"
                               className="h-6 w-6 p-0"
+                              disabled={isUnavailable}
                               onClick={() => updateQty(item.clientId, item.quantity - 1)}
                             >
                               -
@@ -1460,6 +1613,7 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
                               min={1}
                               max={10000}
                               value={item.quantity}
+                              disabled={isUnavailable}
                               onChange={(e) =>
                                 updateQty(item.clientId, Number.parseInt(e.target.value, 10) || 1)
                               }
@@ -1470,6 +1624,7 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
                               variant="outline"
                               size="sm"
                               className="h-6 w-6 p-0"
+                              disabled={isUnavailable}
                               onClick={() => updateQty(item.clientId, item.quantity + 1)}
                             >
                               +
@@ -1479,10 +1634,11 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
                               <select
                                 aria-label={`Select unit for ${item.name}`}
                                 value={item.selectedUnitIndex}
+                                disabled={isUnavailable}
                                 onChange={(e) =>
                                   selectUnitIndex(item.clientId, Number.parseInt(e.target.value, 10) || 0)
                                 }
-                                className="h-6 rounded-md border border-input bg-background px-1.5 text-[11px] font-medium focus:ring-1 focus:ring-primary cursor-pointer"
+                                className="h-6 rounded-md border border-input bg-background px-1.5 text-[11px] font-medium focus:ring-1 focus:ring-primary cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                               >
                                 {item.unitOptions.map((opt, idx) => (
                                   <option key={opt.unitName} value={idx}>
@@ -1498,12 +1654,16 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
                             )}
                           </div>
 
-                          <div className="text-right font-mono font-semibold">
-                            LKR {lineTotal.toFixed(2)}
+                          <div
+                            className={`text-right font-mono font-semibold ${
+                              isUnavailable ? 'text-[11px] font-normal text-muted-foreground' : ''
+                            }`}
+                          >
+                            {isUnavailable ? 'Not billed' : `LKR ${lineTotal.toFixed(2)}`}
                           </div>
                         </div>
 
-                        {settings?.cashierMayDiscount ? (
+                        {settings?.cashierMayDiscount && !isUnavailable ? (
                           <div className="flex items-center justify-end gap-2 pt-1 border-t border-dashed">
                             <span className="text-[11px] text-muted-foreground">Discount:</span>
                             <Input
@@ -1603,7 +1763,9 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
                   type="button"
                   variant="outline"
                   className="flex-1 text-xs"
-                  disabled={processing || cart.length === 0 || !hasCustomerTarget || receptionBlocked}
+                  disabled={
+                    processing || billableCart.length === 0 || !hasCustomerTarget || receptionBlocked
+                  }
                   onClick={handleSaveDraft}
                 >
                   Save Draft
@@ -1613,7 +1775,7 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
                   className="flex-[2] text-xs font-semibold"
                   disabled={
                     processing ||
-                    cart.length === 0 ||
+                    billableCart.length === 0 ||
                     !hasCustomerTarget ||
                     (!splitEnabled && isShortCash) ||
                     receptionBlocked

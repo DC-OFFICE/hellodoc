@@ -301,7 +301,10 @@ export async function buildCategoryReport(
            )
        ) cf ON TRUE
        LEFT JOIN ${schema}.doctor_fee_payouts dfp
-         ON dfp.doctor_id = d.id AND dfp.period_from = $1::date AND dfp.period_to = $2::date
+         ON dfp.doctor_id = d.id
+        AND dfp.period_from = $1::date
+        AND dfp.period_to = $2::date
+        AND dfp.status <> 'BOUNCED'
        GROUP BY d.id
        HAVING d.status = 'ACTIVE' OR COUNT(s.id) > 0
        ORDER BY d.display_name ASC

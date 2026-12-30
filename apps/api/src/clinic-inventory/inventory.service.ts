@@ -220,6 +220,7 @@ export class InventoryService {
          LEFT JOIN (
            SELECT supplier_id, COALESCE(SUM(amount), 0) AS total_paid
            FROM ${ctx.quotedSchema}.supplier_payments
+           WHERE status <> 'BOUNCED'
            GROUP BY supplier_id
          ) p ON p.supplier_id = s.id
          ${where}
@@ -325,6 +326,7 @@ export class InventoryService {
         grn_number: string | null;
         amount: string;
         payment_method: string;
+        status: string;
         reference_no: string | null;
         paid_at: Date;
         created_by: string;
@@ -403,6 +405,7 @@ export class InventoryService {
           grnNumber: row.grn_number,
           amount: Number(row.amount).toFixed(2),
           paymentMethod: row.payment_method,
+          status: row.status ?? 'ACTIVE',
           referenceNo: row.reference_no,
           paidAt: row.paid_at.toISOString(),
           createdBy: row.created_by,
@@ -516,7 +519,7 @@ export class InventoryService {
           }>(
             `SELECT id, amount, payment_method, reference_no, notes, payment_batch_id, paid_at, created_by
              FROM ${ctx.quotedSchema}.supplier_payments
-             WHERE supplier_id = $1 AND grn_id IS NULL
+             WHERE supplier_id = $1 AND grn_id IS NULL AND status <> 'BOUNCED'
              ORDER BY paid_at ASC
              FOR UPDATE`,
             [supplierId],
@@ -554,7 +557,7 @@ export class InventoryService {
           const paidRes = await client.query<{ paid_amount: string }>(
             `SELECT COALESCE(SUM(amount), 0)::text AS paid_amount
              FROM ${ctx.quotedSchema}.supplier_payments
-             WHERE grn_id = $1`,
+             WHERE grn_id = $1 AND status <> 'BOUNCED'`,
             [singleGrnId],
           );
           const remaining = Math.max(
@@ -582,7 +585,7 @@ export class InventoryService {
           const paidMapRes = await client.query<{ grn_id: string; paid_amount: string }>(
             `SELECT grn_id, COALESCE(SUM(amount), 0)::text AS paid_amount
              FROM ${ctx.quotedSchema}.supplier_payments
-             WHERE grn_id = ANY($1::uuid[])
+             WHERE grn_id = ANY($1::uuid[]) AND status <> 'BOUNCED'
              GROUP BY grn_id`,
             [targetGrnIds],
           );
@@ -906,7 +909,8 @@ export class InventoryService {
                 g.created_at
          FROM ${ctx.quotedSchema}.grns g
          JOIN ${ctx.quotedSchema}.suppliers s ON s.id = g.supplier_id
-         LEFT JOIN ${ctx.quotedSchema}.supplier_payments sp ON sp.grn_id = g.id
+         LEFT JOIN ${ctx.quotedSchema}.supplier_payments sp
+           ON sp.grn_id = g.id AND sp.status <> 'BOUNCED'
          ${where}
          GROUP BY g.id, s.name
          ORDER BY g.created_at DESC`,
@@ -925,7 +929,7 @@ export class InventoryService {
                 COALESCE(SUM(sp.amount), 0)::text AS credit_amount
          FROM ${ctx.quotedSchema}.suppliers s
          LEFT JOIN ${ctx.quotedSchema}.supplier_payments sp
-           ON sp.supplier_id = s.id AND sp.grn_id IS NULL
+           ON sp.supplier_id = s.id AND sp.grn_id IS NULL AND sp.status <> 'BOUNCED'
          GROUP BY s.id`,
       );
 
@@ -1086,6 +1090,7 @@ export class InventoryService {
         grn_number: string | null;
         amount: string;
         payment_method: string;
+        status: string;
         reference_no: string | null;
         notes: string | null;
         payment_batch_id: string | null;
@@ -1099,6 +1104,7 @@ export class InventoryService {
                 g.grn_number,
                 sp.amount,
                 sp.payment_method,
+                sp.status,
                 sp.reference_no,
                 sp.notes,
                 sp.payment_batch_id,
@@ -1115,7 +1121,10 @@ export class InventoryService {
       let totalPaid = 0;
       const items = res.rows.map((row) => {
         const amt = Number(row.amount || 0);
-        totalPaid += amt;
+        const status = row.status ?? 'ACTIVE';
+        if (status !== 'BOUNCED') {
+          totalPaid += amt;
+        }
         return {
           id: row.id,
           supplierId: row.supplier_id,
@@ -1124,6 +1133,7 @@ export class InventoryService {
           grnNumber: row.grn_number,
           amount: amt.toFixed(2),
           paymentMethod: row.payment_method,
+          status,
           referenceNo: row.reference_no,
           notes: row.notes,
           paymentBatchId: row.payment_batch_id,
@@ -1825,6 +1835,11 @@ export class InventoryService {
         }
 
         if (dto.payment && dto.payment.amount > 0) {
+          if (dto.payment.paymentMethod.trim().toUpperCase() === 'CHEQUE') {
+            throw new BadRequestException(
+              'Cheque payments must be recorded via Supplier Cash Book so cheque clearance is tracked properly',
+            );
+          }
           const spId = randomUUID();
           const resolvedAccountId = await this.financeLedger.resolveAccountIdForMethod(
             client,
@@ -1889,27 +1904,84 @@ export class InventoryService {
 
   async listStockLedger(ctx: ClinicContext, query: ListStockLedgerQueryDto) {
     return this.sql.withClient(async (client) => {
-      const conditions: string[] = [];
-      const params: unknown[] = [];
+      const baseConditions: string[] = [];
+      const baseParams: unknown[] = [];
 
       if (query.stockItemId) {
-        params.push(query.stockItemId);
-        conditions.push(`sl.stock_item_id = $${params.length}`);
+        baseParams.push(query.stockItemId);
+        baseConditions.push(`sl.stock_item_id = $${baseParams.length}`);
       }
+      if (query.from) {
+        baseParams.push(query.from);
+        baseConditions.push(`sl.transaction_date >= $${baseParams.length}::timestamptz`);
+      }
+      if (query.to) {
+        baseParams.push(query.to);
+        baseConditions.push(`sl.transaction_date < ($${baseParams.length}::date + INTERVAL '1 day')`);
+      }
+
+      const conditions = [...baseConditions];
+      const params = [...baseParams];
+
       if (query.inOutType) {
         params.push(query.inOutType);
         conditions.push(`sl.in_out_type = $${params.length}`);
       }
-      if (query.from) {
-        params.push(query.from);
-        conditions.push(`sl.transaction_date >= $${params.length}::timestamptz`);
-      }
-      if (query.to) {
-        params.push(query.to);
-        conditions.push(`sl.transaction_date <= ($${params.length}::date + INTERVAL '1 day')`);
+
+      const isRangeMode = Boolean(query.stockItemId && query.from && query.to);
+      const baseWhere = baseConditions.length > 0 ? `WHERE ${baseConditions.join(' AND ')}` : '';
+      const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+      const orderBy = isRangeMode
+        ? 'ORDER BY sl.transaction_date ASC, sl.created_at ASC, sl.id ASC'
+        : 'ORDER BY sl.created_at DESC, sl.reference_number DESC, sl.id DESC';
+
+      const countsRes = await client.query<{
+        in_out_type: 'GRN' | 'SELL' | 'EXPIRED_WRITEOFF' | 'ADJUSTMENT';
+        cnt: string;
+        net_qty: string;
+      }>(
+        `SELECT sl.in_out_type,
+                COUNT(*)::text AS cnt,
+                COALESCE(SUM(sl.credit_qty - sl.debit_qty), 0)::text AS net_qty
+         FROM ${ctx.quotedSchema}.stock_ledger sl
+         ${baseWhere}
+         GROUP BY sl.in_out_type`,
+        baseParams,
+      );
+
+      const counts = {
+        ALL: 0,
+        GRN: 0,
+        SELL: 0,
+        EXPIRED_WRITEOFF: 0,
+        ADJUSTMENT: 0,
+      };
+      let netQtyInRange = 0;
+      for (const row of countsRes.rows) {
+        const cnt = Number(row.cnt);
+        counts.ALL += cnt;
+        if (row.in_out_type in counts) {
+          counts[row.in_out_type] = cnt;
+        }
+        netQtyInRange += Number(row.net_qty);
       }
 
-      const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+      let openingBalance: number | undefined;
+      let closingBalance: number | undefined;
+      if (isRangeMode) {
+        const openRes = await client.query<{ balance_after: string }>(
+          `SELECT sl.balance_after
+           FROM ${ctx.quotedSchema}.stock_ledger sl
+           WHERE sl.stock_item_id = $1
+             AND sl.transaction_date < $2::timestamptz
+           ORDER BY sl.transaction_date DESC, sl.created_at DESC, sl.id DESC
+           LIMIT 1`,
+          [query.stockItemId, query.from],
+        );
+        openingBalance = openRes.rows[0] ? Number(openRes.rows[0].balance_after) : 0;
+        closingBalance = openingBalance + netQtyInRange;
+      }
+
       const result = await client.query<{
         id: string;
         stock_item_id: string;
@@ -1938,12 +2010,14 @@ export class InventoryService {
          JOIN ${ctx.quotedSchema}.stock_brands sb ON sb.id = si.brand_id
          LEFT JOIN ${ctx.quotedSchema}.stock_batches sbatch ON sbatch.id = sl.batch_id
          ${where}
-         ORDER BY sl.created_at DESC, sl.reference_number DESC, sl.id DESC
+         ${orderBy}
          LIMIT 500`,
         params,
       );
 
       return {
+        ...(isRangeMode ? { openingBalance, closingBalance } : {}),
+        counts,
         items: result.rows.map((row) => ({
           id: row.id,
           stockItemId: row.stock_item_id,

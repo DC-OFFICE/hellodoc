@@ -470,6 +470,26 @@ export function formatLkr(value: number | string | null | undefined): string {
   })}`;
 }
 
+export function formatLkrCompact(value: number | string | null | undefined): string {
+  const n = Number(value ?? 0);
+  if (!Number.isFinite(n)) return 'LKR 0.00';
+  const sign = n < 0 ? '-' : '';
+  const abs = Math.abs(n);
+
+  const fmt = (num: number, suffix: string) => {
+    const rounded = num >= 100 ? num.toFixed(0) : num >= 10 ? num.toFixed(1) : num.toFixed(2);
+    return `${sign}LKR ${rounded.replace(/\.0+$|(\.\d*[1-9])0+$/, '$1')}${suffix}`;
+  };
+
+  if (abs >= 1_000_000_000) return fmt(abs / 1_000_000_000, 'B');
+  if (abs >= 1_000_000) return fmt(abs / 1_000_000, 'M');
+  if (abs >= 1_000) return fmt(abs / 1_000, 'K');
+  return `${sign}LKR ${abs.toLocaleString('en-LK', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
 export function startOfMonthStr(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;

@@ -28,6 +28,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { FinanceAccountSelect } from '@/features/finance/finance-account-select';
+import { useFinanceAccounts } from '@/features/finance/finance-api';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
 import type { GrnSummary, StockItem, Supplier } from '../types';
@@ -60,7 +62,6 @@ type CreateGrnDialogProps = {
 
 const GRN_PAYMENT_METHODS = [
   { value: 'CASH', label: 'Cash' },
-  { value: 'CARD_EXTERNAL', label: 'Card' },
   { value: 'BANK_TRANSFER', label: 'Bank Transfer' },
 ] as const;
 
@@ -118,9 +119,9 @@ export function CreateGrnDialog({
   const [addedItems, setAddedItems] = useState<AddedGrnItem[]>([]);
 
   // 4. Payment fields
-  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'CARD_EXTERNAL' | 'BANK_TRANSFER'>(
-    'CASH',
-  );
+  const { data: accountsData } = useFinanceAccounts();
+  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
+  const [accountId, setAccountId] = useState('');
   const [paidAmountInput, setPaidAmountInput] = useState('0.00');
   const [referenceNo, setReferenceNo] = useState('');
 
@@ -153,6 +154,7 @@ export function CreateGrnDialog({
       setAddedItems([]);
       resetItemDraft();
       setPaymentMethod('CASH');
+      setAccountId('');
       setPaidAmountInput('0.00');
       setReferenceNo('');
     }
@@ -360,6 +362,7 @@ export function CreateGrnDialog({
               payment: {
                 amount: paidAmount,
                 paymentMethod,
+                accountId: accountId || undefined,
                 referenceNo: referenceNo.trim() || undefined,
               },
             }
@@ -741,20 +744,39 @@ export function CreateGrnDialog({
               <div className="space-y-3">
                 <div className="space-y-1.5">
                   <Label className="text-xs">Payment Method</Label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 gap-2">
                     {GRN_PAYMENT_METHODS.map((m) => (
                       <Button
                         key={m.value}
                         type="button"
                         size="sm"
                         variant={paymentMethod === m.value ? 'default' : 'outline'}
-                        onClick={() => setPaymentMethod(m.value)}
+                        onClick={() => {
+                          setPaymentMethod(m.value);
+                          setAccountId('');
+                        }}
                       >
                         {m.label}
                       </Button>
                     ))}
                   </div>
                 </div>
+
+                {payingNow > 0 && (
+                  <div className="space-y-1">
+                    <Label htmlFor="grn-finance-account" className="text-xs">
+                      {paymentMethod === 'CASH' ? 'Cash Drawer' : 'Bank Account'}
+                    </Label>
+                    <FinanceAccountSelect
+                      id="grn-finance-account"
+                      method={paymentMethod}
+                      accountType={paymentMethod === 'CASH' ? 'CASH' : 'BANK'}
+                      requiredAmount={payingNow}
+                      value={accountId}
+                      onChange={setAccountId}
+                    />
+                  </div>
+                )}
 
                 <div className="space-y-1">
                   <Label htmlFor="grn-paid-amount" className="text-xs">
@@ -776,7 +798,7 @@ export function CreateGrnDialog({
                   </Label>
                   <Input
                     id="grn-payment-ref"
-                    placeholder="Card / Bank transfer ref..."
+                    placeholder="Bank transfer ref..."
                     value={referenceNo}
                     onChange={(e) => setReferenceNo(e.target.value)}
                   />
@@ -914,7 +936,16 @@ export function CreateGrnDialog({
             </Button>
             <Button
               type="submit"
-              disabled={submitting || addedItems.length === 0 || !supplierId}
+              disabled={
+                submitting ||
+                addedItems.length === 0 ||
+                !supplierId ||
+                (() => {
+                  if (payingNow <= 0 || !accountId) return false;
+                  const acct = accountsData?.items.find((a) => a.id === accountId);
+                  return acct !== undefined && payingNow > acct.availableBalance + 0.005;
+                })()
+              }
             >
               {submitting ? 'Saving GRN...' : 'Save GRN'}
             </Button>

@@ -27,6 +27,7 @@ import { notify } from '@/lib/notify';
 import {
   createReconciliation,
   formatLkr,
+  formatLkrCompact,
   startOfMonthStr,
   todayStr,
   useFinanceAccounts,
@@ -37,11 +38,11 @@ import {
   type FinanceTxCategory,
 } from '@/features/finance/finance-api';
 import { LedgerTable } from '@/features/finance/ledger-table';
+import { FinanceSubNav } from '@/features/finance/finance-sub-nav';
 
 const CATEGORY_PILLS: Array<{ label: string; value?: FinanceTxCategory }> = [
   { label: 'All' },
   { label: 'Receipts', value: 'RECEIPT' },
-  { label: 'Refunds', value: 'REFUND' },
   { label: 'Supplier Payments', value: 'SUPPLIER_PAYMENT' },
   { label: 'Doctor Payouts', value: 'DOCTOR_PAYOUT' },
   { label: 'Lab Expenses', value: 'LAB_EXPENSE' },
@@ -150,6 +151,8 @@ export function FinanceCashDrawerPage() {
 
   return (
     <div className="space-y-6">
+      <FinanceSubNav />
+
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Cash Drawer</h1>
@@ -215,12 +218,18 @@ export function FinanceCashDrawerPage() {
                   </div>
                   <p className="text-xs text-muted-foreground">
                     Last Counted:{' '}
-                    <span className="font-medium text-foreground tabular-nums">
-                      {reconData?.latest ? formatLkr(reconData.latest.countedAmount) : 'Not counted yet'}
+                    <span
+                      className="font-medium text-foreground tabular-nums"
+                      title={reconData?.latest ? formatLkr(reconData.latest.countedAmount) : undefined}
+                    >
+                      {reconData?.latest ? formatLkrCompact(reconData.latest.countedAmount) : 'Not counted yet'}
                     </span>
                     {' · '}ERP Book:{' '}
-                    <span className="font-medium text-foreground tabular-nums">
-                      {formatLkr(reconData?.currentBookBalance ?? activeAccount.currentBalance)}
+                    <span
+                      className="font-medium text-foreground tabular-nums"
+                      title={formatLkr(reconData?.currentBookBalance ?? activeAccount.currentBalance)}
+                    >
+                      {formatLkrCompact(reconData?.currentBookBalance ?? activeAccount.currentBalance)}
                     </span>
                     {reconData?.latest ? (
                       <>
@@ -229,8 +238,9 @@ export function FinanceCashDrawerPage() {
                           className={`font-medium tabular-nums ${
                             reconData.latest.variance !== 0 ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-600'
                           }`}
+                          title={formatLkr(reconData.latest.variance)}
                         >
-                          {formatLkr(reconData.latest.variance)}
+                          {formatLkrCompact(reconData.latest.variance)}
                         </span>
                         {' · '}
                         <span>{formatCountTime(reconData.latest.countedAt)}</span>
@@ -275,32 +285,32 @@ export function FinanceCashDrawerPage() {
               <CardHeader className="pb-1">
                 <CardTitle className="text-xs font-medium text-muted-foreground">Opening Balance</CardTitle>
               </CardHeader>
-              <CardContent className="text-xl font-bold tabular-nums">
-                {formatLkr(ledger?.openingBalance ?? 0)}
+              <CardContent className="text-xl font-bold tabular-nums" title={formatLkr(ledger?.openingBalance ?? 0)}>
+                {formatLkrCompact(ledger?.openingBalance ?? 0)}
               </CardContent>
             </Card>
             <Card>
               <CardHeader className="pb-1">
                 <CardTitle className="text-xs font-medium text-emerald-600">Total Credit (IN)</CardTitle>
               </CardHeader>
-              <CardContent className="text-xl font-bold text-emerald-600 tabular-nums">
-                {formatLkr(ledger?.totalCredit ?? 0)}
+              <CardContent className="text-xl font-bold text-emerald-600 tabular-nums" title={formatLkr(ledger?.totalCredit ?? 0)}>
+                {formatLkrCompact(ledger?.totalCredit ?? 0)}
               </CardContent>
             </Card>
             <Card>
               <CardHeader className="pb-1">
                 <CardTitle className="text-xs font-medium text-rose-600">Total Debit (OUT)</CardTitle>
               </CardHeader>
-              <CardContent className="text-xl font-bold text-rose-600 tabular-nums">
-                {formatLkr(ledger?.totalDebit ?? 0)}
+              <CardContent className="text-xl font-bold text-rose-600 tabular-nums" title={formatLkr(ledger?.totalDebit ?? 0)}>
+                {formatLkrCompact(ledger?.totalDebit ?? 0)}
               </CardContent>
             </Card>
             <Card>
               <CardHeader className="pb-1">
                 <CardTitle className="text-xs font-medium text-muted-foreground">Closing Balance</CardTitle>
               </CardHeader>
-              <CardContent className="text-xl font-bold tabular-nums">
-                {formatLkr(ledger?.closingBalance ?? 0)}
+              <CardContent className="text-xl font-bold tabular-nums" title={formatLkr(ledger?.closingBalance ?? 0)}>
+                {formatLkrCompact(ledger?.closingBalance ?? 0)}
               </CardContent>
             </Card>
           </div>
@@ -445,11 +455,11 @@ export function FinanceCashDrawerPage() {
                           <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                             {formatCountTime(item.countedAt)}
                           </TableCell>
-                          <TableCell className="whitespace-nowrap text-right text-xs tabular-nums">
-                            {formatLkr(item.bookBalance)}
+                          <TableCell className="whitespace-nowrap text-right text-xs tabular-nums" title={formatLkr(item.bookBalance)}>
+                            {formatLkrCompact(item.bookBalance)}
                           </TableCell>
-                          <TableCell className="whitespace-nowrap text-right text-xs font-medium tabular-nums">
-                            {formatLkr(item.countedAmount)}
+                          <TableCell className="whitespace-nowrap text-right text-xs font-medium tabular-nums" title={formatLkr(item.countedAmount)}>
+                            {formatLkrCompact(item.countedAmount)}
                           </TableCell>
                           <TableCell
                             className={`whitespace-nowrap text-right text-xs font-semibold tabular-nums ${
@@ -457,8 +467,9 @@ export function FinanceCashDrawerPage() {
                                 ? 'text-amber-700 dark:text-amber-400'
                                 : 'text-emerald-600 dark:text-emerald-400'
                             }`}
+                            title={formatLkr(item.variance)}
                           >
-                            {formatLkr(item.variance)}
+                            {formatLkrCompact(item.variance)}
                           </TableCell>
                           <TableCell className="whitespace-nowrap">
                             {item.variance === 0 ? (

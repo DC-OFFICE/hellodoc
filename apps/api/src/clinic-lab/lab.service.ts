@@ -55,6 +55,8 @@ type LabServiceItemRow = {
   quantity: string;
   unit_cost_snapshot: string;
   current_buying_price: string | null;
+  stock_active?: boolean | null;
+  sellable_stock?: string | null;
 };
 
 type LabServiceAdditionalCostRow = {
@@ -182,7 +184,16 @@ export class LabService {
                 COALESCE(si.measurement_type, lsi.measurement_type, 'PCS') AS measurement_type,
                 lsi.quantity,
                 lsi.unit_cost_snapshot,
-                si.buying_price AS current_buying_price
+                si.buying_price AS current_buying_price,
+                si.active AS stock_active,
+                COALESCE((
+                  SELECT SUM(sb.remaining_qty)
+                  FROM ${ctx.quotedSchema}.stock_batches sb
+                  WHERE sb.stock_item_id = lsi.stock_item_id
+                    AND sb.active = TRUE
+                    AND sb.remaining_qty > 0
+                    AND (sb.expiry_date IS NULL OR sb.expiry_date >= CURRENT_DATE)
+                ), 0)::text AS sellable_stock
          FROM ${ctx.quotedSchema}.lab_service_items lsi
          LEFT JOIN ${ctx.quotedSchema}.stock_items si ON si.id = lsi.stock_item_id
          LEFT JOIN ${ctx.quotedSchema}.stock_brands sb ON sb.id = si.brand_id
@@ -760,6 +771,24 @@ export class LabService {
         const nextVendor = dto.vendorName !== undefined ? cleanOptional(dto.vendorName) : current.vendor_name;
         const nextRef = dto.invoiceRefNo !== undefined ? cleanOptional(dto.invoiceRefNo) : current.invoice_ref_no;
 
+        if (current.payment_status === 'PAID') {
+          if (nextStatus !== 'PAID') {
+            throw new ConflictException(
+              'Cannot revert a paid lab expense to pending. Record a compensating adjustment in Finance Ledger instead.',
+            );
+          }
+          if (Math.abs(nextAmount - Number(current.amount)) > 0.005) {
+            throw new ConflictException(
+              'Cannot change the amount of an already-paid lab expense. Record a compensating adjustment in Finance Ledger instead.',
+            );
+          }
+          if (dto.accountId !== undefined && dto.accountId !== current.account_id) {
+            throw new ConflictException(
+              'Cannot change the finance account of an already-paid lab expense.',
+            );
+          }
+        }
+
         const resolvedAccountId =
           nextStatus === 'PAID' && nextAmount > 0
             ? await this.financeLedger.resolveAccountIdForMethod(
@@ -837,6 +866,10 @@ export class LabService {
         const current = existingRes.rows[0];
         if (!current) {
           throw new NotFoundException('Lab expense not found');
+        }
+        if (current.payment_status === 'PAID') {
+          await client.query('COMMIT');
+          return this.serializeLabExpense(current);
         }
         const method = dto?.paymentMethod ?? current.payment_method;
         const amount = Number(current.amount);
@@ -1206,7 +1239,16 @@ export class LabService {
               COALESCE(si.measurement_type, lsi.measurement_type, 'PCS') AS measurement_type,
               lsi.quantity,
               lsi.unit_cost_snapshot,
-              si.buying_price AS current_buying_price
+              si.buying_price AS current_buying_price,
+              si.active AS stock_active,
+              COALESCE((
+                SELECT SUM(sb.remaining_qty)
+                FROM ${ctx.quotedSchema}.stock_batches sb
+                WHERE sb.stock_item_id = lsi.stock_item_id
+                  AND sb.active = TRUE
+                  AND sb.remaining_qty > 0
+                  AND (sb.expiry_date IS NULL OR sb.expiry_date >= CURRENT_DATE)
+              ), 0)::text AS sellable_stock
        FROM ${ctx.quotedSchema}.lab_service_items lsi
        LEFT JOIN ${ctx.quotedSchema}.stock_items si ON si.id = lsi.stock_item_id
        LEFT JOIN ${ctx.quotedSchema}.stock_brands sb ON sb.id = si.brand_id
@@ -1236,6 +1278,11 @@ export class LabService {
       const unitBuyingPrice = isLinked
         ? Number(i.current_buying_price ?? i.unit_cost_snapshot)
         : 0;
+      const sellableStock = isLinked
+        ? i.stock_active === false
+          ? 0
+          : Math.round(Number(i.sellable_stock ?? 0) * 100) / 100
+        : null;
       return {
         id: i.id,
         stockItemId: i.stock_item_id,
@@ -1245,10 +1292,27 @@ export class LabService {
         brandName: i.brand_name ?? '',
         measurementType: i.measurement_type,
         quantity: qty,
+        sellableStock,
         unitBuyingPrice: unitBuyingPrice.toFixed(2),
         lineCost: (qty * unitBuyingPrice).toFixed(2),
       };
     });
+
+    const insufficientConsumables = mappedItems
+      .filter(
+        (i) =>
+          i.isLinked &&
+          i.stockItemId &&
+          i.quantity > 0 &&
+          (i.sellableStock ?? 0) < i.quantity,
+      )
+      .map((i) => ({
+        stockItemId: i.stockItemId as string,
+        itemName: i.itemName,
+        available: i.sellableStock ?? 0,
+        required: i.quantity,
+        measurementType: i.measurementType,
+      }));
 
     const mappedCosts = additionalCosts.map((c) => ({
       id: c.id,
@@ -1272,6 +1336,8 @@ export class LabService {
       sourceTemplateId: row.source_template_id ?? null,
       isCustomized: Boolean(row.is_customized),
       unlinkedItemsCount: mappedItems.filter((i) => !i.isLinked).length,
+      consumablesInStock: insufficientConsumables.length === 0,
+      insufficientConsumables,
       items: mappedItems,
       additionalCosts: mappedCosts,
       itemsCost: itemsCost.toFixed(2),

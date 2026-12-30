@@ -27,14 +27,6 @@ import {
 } from '@/components/ui/card';
 import { DateRangePicker } from '@/components/ui/date-range-picker';
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -305,7 +297,7 @@ export function BillingReportsPage() {
   const [collections, setCollections] = useState<CollectionsReport | null>(null);
   const [categoryReport, setCategoryReport] = useState<CategoryReport | null>(null);
   const [loading, setLoading] = useState(false);
-  const [markingDoctorId, setMarkingDoctorId] = useState<string | null>(null);
+  const [markingDoctorId] = useState<string | null>(null);
   const [confirmPayRow, setConfirmPayRow] = useState<Record<string, string | number | null> | null>(null);
   const [exporting, setExporting] = useState<ExportFormat | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -367,37 +359,6 @@ export function BillingReportsPage() {
       : categoryReport && categoryReport.category === category
         ? { ...categoryReport, clinicName: user?.clinicName }
         : null;
-
-  const handleMarkDoctorPaid = async (row: Record<string, string | number | null>) => {
-    if (!shownReport || !row.doctor_id) return;
-    const doctorId = String(row.doctor_id);
-    setMarkingDoctorId(doctorId);
-    try {
-      await api(`/clinic/billing/reports/doctors/${doctorId}/mark-paid`, {
-        method: 'POST',
-        json: {
-          from: shownReport.from,
-          to: shownReport.to,
-          amount: String(row.consultation_fee ?? '0.00'),
-        },
-      });
-      setCategoryReport((prev) => {
-        if (!prev || prev.category !== 'doctors') return prev;
-        return {
-          ...prev,
-          rows: prev.rows.map((r) =>
-            String(r.doctor_id) === doctorId ? { ...r, payment_status: 'PAID' } : r,
-          ),
-        };
-      });
-      notify.success('Doctor consultation fee marked as paid');
-      setConfirmPayRow(null);
-    } catch (err) {
-      notify.error(err instanceof ApiError ? err.message : 'Unable to mark as paid');
-    } finally {
-      setMarkingDoctorId(null);
-    }
-  };
 
   const runExport = async (format: ExportFormat) => {
     if (!exportable) return;

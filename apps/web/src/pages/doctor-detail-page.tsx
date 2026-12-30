@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   CalendarDays,
   CalendarPlus,
@@ -8,6 +8,7 @@ import {
   GraduationCap,
   Hash,
   Layers,
+  Loader2,
   Mail,
   PauseCircle,
   Pencil,
@@ -18,6 +19,7 @@ import {
   SlidersHorizontal,
   Stethoscope,
   UserRound,
+  Wallet,
   XCircle,
 } from 'lucide-react';
 import { TableActionButton } from '@/components/action-buttons';
@@ -49,11 +51,50 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { TablePagination } from '@/components/ui/table-pagination';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { GLASS_ICON_CIRCLE, LIQUID_GLASS_CARD } from '@/features/dashboard/glass';
+import { DoctorPayoutDialog } from '@/features/finance/doctor-payout-dialog';
+import { formatLkr, useInvalidateAllFinance } from '@/features/finance/finance-api';
 import { api, ApiError } from '@/lib/api';
+import { useClinicAuth } from '@/lib/auth';
 import type { Doctor, ScheduleTemplate } from '@/lib/clinic-types';
 import { WEEKDAYS } from '@/lib/clinic-types';
 import { notify } from '@/lib/notify';
+
+type DoctorPayoutHistoryItem = {
+  id: string;
+  periodFrom: string;
+  periodTo: string;
+  amount: number;
+  paymentMethod: string;
+  status?: 'ACTIVE' | 'BOUNCED';
+  accountId: string | null;
+  accountName: string | null;
+  referenceNo: string | null;
+  notes: string | null;
+  paidAt: string;
+};
+
+type DoctorDailyEarning = {
+  date: string;
+  sessionsCount: number;
+  consultationsCount: number;
+  earned: number;
+  paid: number;
+  balance: number;
+  status: 'PAID' | 'PARTIAL' | 'UNPAID';
+};
+
+type DoctorPayoutSummary = {
+  doctorId: string;
+  doctorName: string;
+  totalEarned: number;
+  totalPaid: number;
+  outstanding: number;
+  dailyEarnings: DoctorDailyEarning[];
+  history: DoctorPayoutHistoryItem[];
+};
 
 function timeToMinutes(hhmm: string): number {
   const [h, m] = hhmm.split(':').map(Number);
@@ -93,8 +134,27 @@ function validateSchedule(
 
 export function DoctorDetailPage() {
   const { id } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { user } = useClinicAuth();
+  const isManager = user?.role === 'clinic_manager';
+  const invalidateAllFinance = useInvalidateAllFinance();
+  const requestedTab = searchParams.get('tab');
+  const activeTab = isManager && requestedTab === 'payouts' ? 'payouts' : 'schedule';
+
   const [doctor, setDoctor] = useState<Doctor | null>(null);
   const [templates, setTemplates] = useState<ScheduleTemplate[]>([]);
+  const [payoutSummary, setPayoutSummary] = useState<DoctorPayoutSummary | null>(null);
+  const [payoutLoading, setPayoutLoading] = useState(false);
+  const [payoutError, setPayoutError] = useState<string | null>(null);
+  const [payoutDialogOpen, setPayoutDialogOpen] = useState(false);
+  const [payoutTargetDate, setPayoutTargetDate] = useState<{ date: string; amount: string } | null>(null);
+  const [payoutView, setPayoutView] = useState<'earnings' | 'history'>('earnings');
+  const [earningsStatusFilter, setEarningsStatusFilter] = useState<'ALL' | 'OUTSTANDING' | 'PAID'>('ALL');
+  const [historyMethodFilter, setHistoryMethodFilter] = useState<'ALL' | 'CASH' | 'BANK_TRANSFER' | 'CHEQUE'>('ALL');
+  const [earningsOffset, setEarningsOffset] = useState(0);
+  const [earningsLimit, setEarningsLimit] = useState(10);
+  const [historyOffset, setHistoryOffset] = useState(0);
+  const [historyLimit, setHistoryLimit] = useState(10);
   const [sessionsRefreshKey, setSessionsRefreshKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
@@ -133,9 +193,34 @@ export function DoctorDetailPage() {
     }
   };
 
+  const loadPayouts = async () => {
+    if (!id || !isManager) return;
+    setPayoutLoading(true);
+    setPayoutError(null);
+    try {
+      const res = await api<DoctorPayoutSummary>(
+        `/clinic/billing/reports/doctors/${id}/payouts`,
+        { toast: false },
+      );
+      setPayoutSummary(res);
+    } catch (err) {
+      setPayoutError(err instanceof ApiError ? err.message : 'Failed to load payout summary');
+    } finally {
+      setPayoutLoading(false);
+    }
+  };
+
   useEffect(() => {
     void load();
   }, [id]);
+
+  useEffect(() => {
+    if (isManager && id) {
+      void loadPayouts();
+    } else {
+      setPayoutSummary(null);
+    }
+  }, [id, isManager]);
 
   const reviewCredentials = async (status: 'VERIFIED' | 'SUSPENDED') => {
     if (!doctor) return;
@@ -260,6 +345,38 @@ export function DoctorDetailPage() {
         </div>
       </div>
 
+      <Tabs
+        value={activeTab}
+        onValueChange={(next) => {
+          const sp = new URLSearchParams(searchParams);
+          if (next === 'payouts') {
+            sp.set('tab', 'payouts');
+          } else {
+            sp.delete('tab');
+          }
+          setSearchParams(sp, { replace: true });
+        }}
+        className="space-y-4"
+      >
+        {isManager ? (
+          <TabsList className="h-auto rounded-full border border-white/70 bg-white/55 p-1 backdrop-blur-md dark:border-white/12 dark:bg-white/[0.05]">
+            <TabsTrigger value="schedule" className="gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold">
+              <CalendarDays className="size-3.5" />
+              Schedule
+            </TabsTrigger>
+            <TabsTrigger value="payouts" className="gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold">
+              <Wallet className="size-3.5" />
+              Payouts
+              {payoutSummary && payoutSummary.outstanding > 0 ? (
+                <span className="ml-1 inline-flex items-center rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-700 tabular-nums dark:text-amber-300">
+                  {formatLkr(payoutSummary.outstanding)}
+                </span>
+              ) : null}
+            </TabsTrigger>
+          </TabsList>
+        ) : null}
+
+        <TabsContent value="schedule" className="mt-0 space-y-4">
       {/* Profile Summary + Upcoming Sessions */}
       <div className="grid items-stretch gap-4 lg:grid-cols-12">
         <Card className={cn(LIQUID_GLASS_CARD, 'relative h-full overflow-hidden lg:col-span-5')}>
@@ -601,6 +718,459 @@ export function DoctorDetailPage() {
           ) : null}
         </CardContent>
       </Card>
+        </TabsContent>
+
+        {isManager ? (
+          <TabsContent value="payouts" className="mt-0 space-y-4">
+            <Card className={LIQUID_GLASS_CARD}>
+              <CardHeader className="flex flex-col gap-3 pb-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-3">
+                  <div className={GLASS_ICON_CIRCLE}>
+                    <Wallet className="size-4 text-[#2563EB] dark:text-sky-400" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-base font-semibold text-foreground">Payouts &amp; Outstanding</h2>
+                      {payoutSummary ? (
+                        <Badge
+                          tone={payoutSummary.outstanding > 0 ? 'pending' : 'active'}
+                          className="rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
+                        >
+                          {payoutSummary.outstanding > 0 ? 'Outstanding' : 'Settled'}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      All-time earned consultation fees, recorded payouts, and any remaining balance.
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-9 cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1D4ED8]"
+                  onClick={() => {
+                    setPayoutTargetDate(null);
+                    setPayoutDialogOpen(true);
+                  }}
+                >
+                  <Wallet className="size-3.5" />
+                  Record Payout
+                </Button>
+              </CardHeader>
+              <CardContent className="space-y-5">
+                {payoutError ? (
+                  <p className="text-sm text-destructive">{payoutError}</p>
+                ) : null}
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="rounded-2xl border border-white/70 bg-white/55 p-4 backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.04]">
+                    <p className="text-xs font-medium text-muted-foreground">Total Earned</p>
+                    <p className="mt-1 text-xl font-bold tracking-tight text-foreground tabular-nums">
+                      {payoutLoading && !payoutSummary ? '…' : formatLkr(payoutSummary?.totalEarned ?? 0)}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/8 p-4 backdrop-blur-sm dark:border-emerald-400/20 dark:bg-emerald-500/10">
+                    <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">Total Paid</p>
+                    <p className="mt-1 text-xl font-bold tracking-tight text-emerald-700 tabular-nums dark:text-emerald-300">
+                      {payoutLoading && !payoutSummary ? '…' : formatLkr(payoutSummary?.totalPaid ?? 0)}
+                    </p>
+                  </div>
+                  <div
+                    className={cn(
+                      'rounded-2xl border p-4 backdrop-blur-sm',
+                      (payoutSummary?.outstanding ?? 0) > 0
+                        ? 'border-amber-500/30 bg-amber-500/10 dark:border-amber-400/25 dark:bg-amber-500/12'
+                        : 'border-white/70 bg-white/55 dark:border-white/10 dark:bg-white/[0.04]',
+                    )}
+                  >
+                    <p
+                      className={cn(
+                        'text-xs font-medium',
+                        (payoutSummary?.outstanding ?? 0) > 0
+                          ? 'text-amber-700 dark:text-amber-300'
+                          : 'text-muted-foreground',
+                      )}
+                    >
+                      Outstanding
+                    </p>
+                    <p
+                      className={cn(
+                        'mt-1 text-xl font-bold tracking-tight tabular-nums',
+                        (payoutSummary?.outstanding ?? 0) > 0
+                          ? 'text-amber-700 dark:text-amber-300'
+                          : 'text-foreground',
+                      )}
+                    >
+                      {payoutLoading && !payoutSummary ? '…' : formatLkr(payoutSummary?.outstanding ?? 0)}
+                    </p>
+                  </div>
+                </div>
+
+                {(() => {
+                  const allDays = payoutSummary?.dailyEarnings ?? [];
+                  const outstandingDaysCount = allDays.filter((d) => d.status !== 'PAID').length;
+                  const paidDaysCount = allDays.filter((d) => d.status === 'PAID').length;
+                  const filteredDays = allDays.filter((d) => {
+                    if (earningsStatusFilter === 'OUTSTANDING') return d.status !== 'PAID';
+                    if (earningsStatusFilter === 'PAID') return d.status === 'PAID';
+                    return true;
+                  });
+                  const pagedDays = filteredDays.slice(earningsOffset, earningsOffset + earningsLimit);
+
+                  const allHistory = payoutSummary?.history ?? [];
+                  const filteredHistory = allHistory.filter((h) => {
+                    if (historyMethodFilter === 'ALL') return true;
+                    return h.paymentMethod === historyMethodFilter;
+                  });
+                  const pagedHistory = filteredHistory.slice(historyOffset, historyOffset + historyLimit);
+
+                  return (
+                    <div className="space-y-4 border-t border-white/50 pt-4 dark:border-white/10">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="inline-flex w-fit rounded-full border border-white/70 bg-white/55 p-1 backdrop-blur-md dark:border-white/12 dark:bg-white/[0.05]">
+                          <button
+                            type="button"
+                            onClick={() => setPayoutView('earnings')}
+                            className={cn(
+                              'cursor-pointer rounded-full px-3.5 py-1 text-xs font-semibold transition-colors',
+                              payoutView === 'earnings'
+                                ? 'bg-[#2563EB] text-white shadow-xs'
+                                : 'text-muted-foreground hover:text-foreground',
+                            )}
+                          >
+                            Daily Earnings ({allDays.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPayoutView('history')}
+                            className={cn(
+                              'cursor-pointer rounded-full px-3.5 py-1 text-xs font-semibold transition-colors',
+                              payoutView === 'history'
+                                ? 'bg-[#2563EB] text-white shadow-xs'
+                                : 'text-muted-foreground hover:text-foreground',
+                            )}
+                          >
+                            Payout History ({allHistory.length})
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {payoutView === 'earnings' ? (
+                            <>
+                              {(
+                                [
+                                  { id: 'ALL', label: `All (${allDays.length})` },
+                                  { id: 'OUTSTANDING', label: `Outstanding (${outstandingDaysCount})` },
+                                  { id: 'PAID', label: `Paid (${paidDaysCount})` },
+                                ] as const
+                              ).map((f) => (
+                                <button
+                                  key={f.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setEarningsStatusFilter(f.id);
+                                    setEarningsOffset(0);
+                                  }}
+                                  className={cn(
+                                    'cursor-pointer rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors',
+                                    earningsStatusFilter === f.id
+                                      ? f.id === 'OUTSTANDING'
+                                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                        : 'border-[#2563EB]/40 bg-[#2563EB]/12 text-[#2563EB] dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
+                                      : 'border-white/70 bg-white/50 text-muted-foreground hover:bg-white hover:text-foreground dark:border-white/12 dark:bg-white/[0.04]',
+                                  )}
+                                >
+                                  {f.label}
+                                </button>
+                              ))}
+                            </>
+                          ) : (
+                            <>
+                              {(
+                                [
+                                  { id: 'ALL', label: 'All' },
+                                  { id: 'CASH', label: 'Cash' },
+                                  { id: 'BANK_TRANSFER', label: 'Bank Transfer' },
+                                  { id: 'CHEQUE', label: 'Cheque' },
+                                ] as const
+                              ).map((f) => (
+                                <button
+                                  key={f.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setHistoryMethodFilter(f.id);
+                                    setHistoryOffset(0);
+                                  }}
+                                  className={cn(
+                                    'cursor-pointer rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors',
+                                    historyMethodFilter === f.id
+                                      ? 'border-[#2563EB]/40 bg-[#2563EB]/12 text-[#2563EB] dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
+                                      : 'border-white/70 bg-white/50 text-muted-foreground hover:bg-white hover:text-foreground dark:border-white/12 dark:bg-white/[0.04]',
+                                  )}
+                                >
+                                  {f.label}
+                                </button>
+                              ))}
+                            </>
+                          )}
+                          {payoutLoading ? (
+                            <Loader2 className="ml-1 size-3.5 animate-spin text-muted-foreground" />
+                          ) : null}
+                        </div>
+                      </div>
+
+                      {payoutView === 'earnings' ? (
+                        <div className="overflow-hidden rounded-2xl border border-white/65 bg-white/40 backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.03]">
+                          <div className="overflow-x-auto">
+                            <Table>
+                              <TableHeader>
+                                <TableRow className="border-white/50 bg-white/40 hover:bg-white/40 dark:border-white/10 dark:bg-white/[0.03] dark:hover:bg-white/[0.03]">
+                                  <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                    Date
+                                  </TableHead>
+                                  <TableHead className="text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                    Sessions
+                                  </TableHead>
+                                  <TableHead className="text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                    Consults
+                                  </TableHead>
+                                  <TableHead className="text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                    Earned
+                                  </TableHead>
+                                  <TableHead className="text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                    Paid
+                                  </TableHead>
+                                  <TableHead className="text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                    Balance
+                                  </TableHead>
+                                  <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                    Status
+                                  </TableHead>
+                                  <TableHead className="text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                    Action
+                                  </TableHead>
+                                </TableRow>
+                              </TableHeader>
+                              <TableBody>
+                                {pagedDays.length === 0 ? (
+                                  <TableRow className="border-white/50 dark:border-white/10">
+                                    <TableCell colSpan={8} className="py-10 text-center text-sm text-muted-foreground">
+                                      {payoutLoading
+                                        ? 'Loading earnings…'
+                                        : earningsStatusFilter === 'OUTSTANDING'
+                                          ? 'No outstanding days — all settled.'
+                                          : 'No consultation earnings found.'}
+                                    </TableCell>
+                                  </TableRow>
+                                ) : (
+                                  pagedDays.map((day) => (
+                                    <TableRow
+                                      key={day.date}
+                                      className="border-white/50 transition-colors hover:bg-white/55 dark:border-white/10 dark:hover:bg-white/[0.05]"
+                                    >
+                                      <TableCell className="whitespace-nowrap text-xs font-medium tabular-nums">
+                                        {day.date}
+                                      </TableCell>
+                                      <TableCell className="text-right text-xs tabular-nums">
+                                        {day.sessionsCount}
+                                      </TableCell>
+                                      <TableCell className="text-right text-xs tabular-nums">
+                                        {day.consultationsCount}
+                                      </TableCell>
+                                      <TableCell className="whitespace-nowrap text-right text-xs tabular-nums">
+                                        {formatLkr(day.earned)}
+                                      </TableCell>
+                                      <TableCell className="whitespace-nowrap text-right text-xs text-emerald-700 tabular-nums dark:text-emerald-300">
+                                        {formatLkr(day.paid)}
+                                      </TableCell>
+                                      <TableCell
+                                        className={cn(
+                                          'whitespace-nowrap text-right text-xs font-semibold tabular-nums',
+                                          day.balance > 0
+                                            ? 'text-amber-700 dark:text-amber-300'
+                                            : 'text-muted-foreground',
+                                        )}
+                                      >
+                                        {formatLkr(day.balance)}
+                                      </TableCell>
+                                      <TableCell>
+                                        <Badge
+                                          tone={
+                                            day.status === 'PAID'
+                                              ? 'active'
+                                              : day.status === 'PARTIAL'
+                                                ? 'info'
+                                                : 'pending'
+                                          }
+                                          className="rounded-full text-[10px]"
+                                        >
+                                          {day.status === 'PAID'
+                                            ? 'Paid'
+                                            : day.status === 'PARTIAL'
+                                              ? 'Partial'
+                                              : 'Unpaid'}
+                                        </Badge>
+                                      </TableCell>
+                                      <TableCell className="text-right">
+                                        {day.balance > 0 ? (
+                                          <Button
+                                            type="button"
+                                            size="xs"
+                                            variant="outline"
+                                            className="cursor-pointer gap-1 rounded-full"
+                                            onClick={() => {
+                                              setPayoutTargetDate({
+                                                date: day.date,
+                                                amount: day.balance.toFixed(2),
+                                              });
+                                              setPayoutDialogOpen(true);
+                                            }}
+                                          >
+                                            <Wallet className="size-3" />
+                                            Pay
+                                          </Button>
+                                        ) : (
+                                          <span className="text-xs text-muted-foreground">—</span>
+                                        )}
+                                      </TableCell>
+                                    </TableRow>
+                                  ))
+                                )}
+                              </TableBody>
+                            </Table>
+                          </div>
+                          {filteredDays.length > 0 ? (
+                            <div className="border-t border-white/50 bg-white/25 px-4 py-2.5 dark:border-white/10 dark:bg-white/[0.02]">
+                              <TablePagination
+                                total={filteredDays.length}
+                                limit={earningsLimit}
+                                offset={earningsOffset}
+                                pageSizeOptions={[10, 20, 30, 50]}
+                                onPageChange={setEarningsOffset}
+                                onLimitChange={(newLimit) => {
+                                  setEarningsLimit(newLimit);
+                                  setEarningsOffset(0);
+                                }}
+                                disabled={payoutLoading}
+                              />
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <div className="overflow-hidden rounded-2xl border border-white/65 bg-white/40 backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.03]">
+                          <div className="overflow-x-auto">
+                            <Table>
+                              <TableHeader>
+                                <TableRow className="border-white/50 bg-white/40 hover:bg-white/40 dark:border-white/10 dark:bg-white/[0.03] dark:hover:bg-white/[0.03]">
+                                  <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                    Paid Date
+                                  </TableHead>
+                                  <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                    Period
+                                  </TableHead>
+                                  <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                    Method
+                                  </TableHead>
+                                  <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                    Account / Ref
+                                  </TableHead>
+                                  <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                    Notes
+                                  </TableHead>
+                                  <TableHead className="text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                    Amount
+                                  </TableHead>
+                                </TableRow>
+                              </TableHeader>
+                              <TableBody>
+                                {pagedHistory.length === 0 ? (
+                                  <TableRow className="border-white/50 dark:border-white/10">
+                                    <TableCell colSpan={6} className="py-10 text-center text-sm text-muted-foreground">
+                                      {payoutLoading ? 'Loading payout history…' : 'No payouts recorded yet.'}
+                                    </TableCell>
+                                  </TableRow>
+                                ) : (
+                                  pagedHistory.map((item) => (
+                                    <TableRow
+                                      key={item.id}
+                                      className="border-white/50 transition-colors hover:bg-white/55 dark:border-white/10 dark:hover:bg-white/[0.05]"
+                                    >
+                                      <TableCell className="whitespace-nowrap text-xs tabular-nums">
+                                        {item.paidAt.slice(0, 10)}
+                                      </TableCell>
+                                      <TableCell className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
+                                        {item.periodFrom === item.periodTo
+                                          ? item.periodFrom
+                                          : `${item.periodFrom} → ${item.periodTo}`}
+                                      </TableCell>
+                                      <TableCell>
+                                        <div className="flex items-center gap-1.5">
+                                          <Badge variant="outline" className="rounded-full text-[10px]">
+                                            {item.paymentMethod}
+                                          </Badge>
+                                          {item.status === 'BOUNCED' ? (
+                                            <Badge variant="destructive" className="rounded-full text-[10px]">
+                                              BOUNCED
+                                            </Badge>
+                                          ) : null}
+                                        </div>
+                                      </TableCell>
+                                      <TableCell className="text-xs">
+                                        <div className="font-medium text-foreground">
+                                          {item.accountName || '—'}
+                                        </div>
+                                        {item.referenceNo ? (
+                                          <div className="font-mono text-[11px] text-muted-foreground">
+                                            {item.referenceNo}
+                                          </div>
+                                        ) : null}
+                                      </TableCell>
+                                      <TableCell className="max-w-[220px] truncate text-xs text-muted-foreground">
+                                        {item.notes || '—'}
+                                      </TableCell>
+                                      <TableCell
+                                        className={cn(
+                                          'whitespace-nowrap text-right text-xs font-semibold tabular-nums',
+                                          item.status === 'BOUNCED'
+                                            ? 'text-muted-foreground line-through'
+                                            : 'text-foreground',
+                                        )}
+                                      >
+                                        {formatLkr(item.amount)}
+                                      </TableCell>
+                                    </TableRow>
+                                  ))
+                                )}
+                              </TableBody>
+                            </Table>
+                          </div>
+                          {filteredHistory.length > 0 ? (
+                            <div className="border-t border-white/50 bg-white/25 px-4 py-2.5 dark:border-white/10 dark:bg-white/[0.02]">
+                              <TablePagination
+                                total={filteredHistory.length}
+                                limit={historyLimit}
+                                offset={historyOffset}
+                                pageSizeOptions={[10, 20, 30, 50]}
+                                onPageChange={setHistoryOffset}
+                                onLimitChange={(newLimit) => {
+                                  setHistoryLimit(newLimit);
+                                  setHistoryOffset(0);
+                                }}
+                                disabled={payoutLoading}
+                              />
+                            </div>
+                          ) : null}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </CardContent>
+            </Card>
+          </TabsContent>
+        ) : null}
+      </Tabs>
 
       <ScheduleTemplateBulkUpdateDialog
         template={bulkUpdatingTemplate}
@@ -776,6 +1346,31 @@ export function DoctorDetailPage() {
         doctorId={doctor.id}
         onSaved={() => void load()}
       />
+      {isManager ? (
+        <DoctorPayoutDialog
+          open={payoutDialogOpen}
+          onOpenChange={(open) => {
+            setPayoutDialogOpen(open);
+            if (!open) setPayoutTargetDate(null);
+          }}
+          doctorId={doctor.id}
+          doctorName={doctor.displayName}
+          periodFrom={payoutTargetDate?.date ?? ''}
+          periodTo={payoutTargetDate?.date ?? ''}
+          defaultAmount={
+            payoutTargetDate?.amount ??
+            (payoutSummary && payoutSummary.outstanding > 0
+              ? payoutSummary.outstanding.toFixed(2)
+              : '0.00')
+          }
+          onPaid={() => {
+            void loadPayouts();
+            void invalidateAllFinance();
+            setPayoutDialogOpen(false);
+            setPayoutTargetDate(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

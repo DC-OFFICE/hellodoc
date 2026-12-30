@@ -1,10 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  Banknote,
   CheckCircle2,
-  CreditCard,
-  Building2,
   FileText,
   Pill,
   Plus,
@@ -614,7 +611,6 @@ export function PosRegister({
 
   // Cash tendered calculation
   const tenderedNumber = Number(tenderedInput) || grandTotal;
-  const changeDue = Math.max(0, tenderedNumber - grandTotal);
   const isShortCash = paymentMethod === 'CASH' && tenderedInput.trim() !== '' && Number(tenderedInput) < grandTotal;
 
   const validateCartStock = (): string | null => {
@@ -984,7 +980,7 @@ export function PosRegister({
                 </Label>
                 <button
                   type="button"
-                  onClick={loadBillable}
+                  onClick={() => loadBillable()}
                   className="text-[10px] text-muted-foreground hover:underline"
                 >
                   Refresh list

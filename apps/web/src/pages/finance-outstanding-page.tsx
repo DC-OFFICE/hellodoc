@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Loader2 } from 'lucide-react';
+import { ArrowUpRight, Loader2, Wallet } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -12,13 +12,25 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { formatLkr, useOutstanding } from '@/features/finance/finance-api';
+import { DoctorPayoutDialog } from '@/features/finance/doctor-payout-dialog';
+import {
+  formatLkr,
+  formatLkrCompact,
+  useInvalidateAllFinance,
+  useOutstanding,
+} from '@/features/finance/finance-api';
 
 type SectionTab = 'INVOICES' | 'SUPPLIERS' | 'DOCTORS' | 'LAB';
 
 export function FinanceOutstandingPage() {
   const { data, isLoading } = useOutstanding();
+  const invalidateAllFinance = useInvalidateAllFinance();
   const [tab, setTab] = useState<SectionTab>('INVOICES');
+  const [payoutTarget, setPayoutTarget] = useState<{
+    doctorId: string;
+    doctorName: string;
+    balance: number;
+  } | null>(null);
 
   const summary = data?.summary;
 
@@ -39,8 +51,8 @@ export function FinanceOutstandingPage() {
               Total Receivables (Invoices)
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xl font-bold text-emerald-600 tabular-nums">
-            {isLoading ? '…' : formatLkr(summary?.totalReceivables ?? 0)}
+          <CardContent className="text-xl font-bold text-emerald-600 tabular-nums" title={formatLkr(summary?.totalReceivables ?? 0)}>
+            {isLoading ? '…' : formatLkrCompact(summary?.totalReceivables ?? 0)}
           </CardContent>
         </Card>
         <Card>
@@ -49,8 +61,8 @@ export function FinanceOutstandingPage() {
               Total Payables
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xl font-bold text-rose-600 tabular-nums">
-            {isLoading ? '…' : formatLkr(summary?.totalPayables ?? 0)}
+          <CardContent className="text-xl font-bold text-rose-600 tabular-nums" title={formatLkr(summary?.totalPayables ?? 0)}>
+            {isLoading ? '…' : formatLkrCompact(summary?.totalPayables ?? 0)}
           </CardContent>
         </Card>
         <Card>
@@ -62,15 +74,15 @@ export function FinanceOutstandingPage() {
           <CardContent className="space-y-0.5 text-xs">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Suppliers</span>
-              <span className="font-medium tabular-nums">{formatLkr(summary?.supplierPayables ?? 0)}</span>
+              <span className="font-medium tabular-nums" title={formatLkr(summary?.supplierPayables ?? 0)}>{formatLkrCompact(summary?.supplierPayables ?? 0)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Doctors</span>
-              <span className="font-medium tabular-nums">{formatLkr(summary?.doctorPayables ?? 0)}</span>
+              <span className="font-medium tabular-nums" title={formatLkr(summary?.doctorPayables ?? 0)}>{formatLkrCompact(summary?.doctorPayables ?? 0)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Lab Expenses</span>
-              <span className="font-medium tabular-nums">{formatLkr(summary?.labPayables ?? 0)}</span>
+              <span className="font-medium tabular-nums" title={formatLkr(summary?.labPayables ?? 0)}>{formatLkrCompact(summary?.labPayables ?? 0)}</span>
             </div>
           </CardContent>
         </Card>
@@ -80,8 +92,8 @@ export function FinanceOutstandingPage() {
               Net Position (Recv − Pay)
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xl font-bold tabular-nums">
-            {isLoading ? '…' : formatLkr(summary?.netPosition ?? 0)}
+          <CardContent className="text-xl font-bold tabular-nums" title={formatLkr(summary?.netPosition ?? 0)}>
+            {isLoading ? '…' : formatLkrCompact(summary?.netPosition ?? 0)}
           </CardContent>
         </Card>
       </div>
@@ -165,14 +177,14 @@ export function FinanceOutstandingPage() {
                     <TableCell>
                       <Badge variant="outline" className="text-[10px]">{inv.status}</Badge>
                     </TableCell>
-                    <TableCell className="text-right text-xs tabular-nums">
-                      {formatLkr(inv.invoiceTotal)}
+                    <TableCell className="text-right text-xs tabular-nums" title={formatLkr(inv.invoiceTotal)}>
+                      {formatLkrCompact(inv.invoiceTotal)}
                     </TableCell>
-                    <TableCell className="text-right text-xs tabular-nums">
-                      {formatLkr(inv.paidNet)}
+                    <TableCell className="text-right text-xs tabular-nums" title={formatLkr(inv.paidNet)}>
+                      {formatLkrCompact(inv.paidNet)}
                     </TableCell>
-                    <TableCell className="text-right text-xs font-semibold text-emerald-600 tabular-nums">
-                      {formatLkr(inv.balance)}
+                    <TableCell className="text-right text-xs font-semibold text-emerald-600 tabular-nums" title={formatLkr(inv.balance)}>
+                      {formatLkrCompact(inv.balance)}
                     </TableCell>
                     <TableCell className="text-right">
                       <Link
@@ -216,14 +228,14 @@ export function FinanceOutstandingPage() {
                     <TableCell className="text-xs text-muted-foreground tabular-nums">
                       {g.createdAt.slice(0, 10)}
                     </TableCell>
-                    <TableCell className="text-right text-xs tabular-nums">
-                      {formatLkr(g.totalAmount)}
+                    <TableCell className="text-right text-xs tabular-nums" title={formatLkr(g.totalAmount)}>
+                      {formatLkrCompact(g.totalAmount)}
                     </TableCell>
-                    <TableCell className="text-right text-xs tabular-nums">
-                      {formatLkr(g.paidAmount)}
+                    <TableCell className="text-right text-xs tabular-nums" title={formatLkr(g.paidAmount)}>
+                      {formatLkrCompact(g.paidAmount)}
                     </TableCell>
-                    <TableCell className="text-right text-xs font-semibold text-rose-600 tabular-nums">
-                      {formatLkr(g.balance)}
+                    <TableCell className="text-right text-xs font-semibold text-rose-600 tabular-nums" title={formatLkr(g.balance)}>
+                      {formatLkrCompact(g.balance)}
                     </TableCell>
                     <TableCell className="text-right">
                       <Link
@@ -261,27 +273,43 @@ export function FinanceOutstandingPage() {
               ) : (
                 data!.payables.doctors.items.map((d) => (
                   <TableRow key={d.doctorId}>
-                    <TableCell className="text-xs font-medium">{d.doctorName}</TableCell>
+                    <TableCell className="text-xs font-medium">
+                      <Link
+                        to={`/doctors/${d.doctorId}?tab=payouts`}
+                        className="text-foreground hover:text-primary hover:underline"
+                      >
+                        {d.doctorName}
+                      </Link>
+                    </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {d.specialization || '—'}
                     </TableCell>
-                    <TableCell className="text-right text-xs tabular-nums">
-                      {formatLkr(d.earnedFee)}
+                    <TableCell className="text-right text-xs tabular-nums" title={formatLkr(d.earnedFee)}>
+                      {formatLkrCompact(d.earnedFee)}
                     </TableCell>
-                    <TableCell className="text-right text-xs tabular-nums">
-                      {formatLkr(d.paidAmount)}
+                    <TableCell className="text-right text-xs tabular-nums" title={formatLkr(d.paidAmount)}>
+                      {formatLkrCompact(d.paidAmount)}
                     </TableCell>
-                    <TableCell className="text-right text-xs font-semibold text-rose-600 tabular-nums">
-                      {formatLkr(d.balance)}
+                    <TableCell className="text-right text-xs font-semibold text-rose-600 tabular-nums" title={formatLkr(d.balance)}>
+                      {formatLkrCompact(d.balance)}
                     </TableCell>
                     <TableCell className="text-right">
-                      <Link
-                        to="/billing/reports"
-                        className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        className="cursor-pointer gap-1"
+                        onClick={() =>
+                          setPayoutTarget({
+                            doctorId: d.doctorId,
+                            doctorName: d.doctorName,
+                            balance: d.balance,
+                          })
+                        }
                       >
+                        <Wallet className="size-3" />
                         Payout
-                        <ArrowUpRight className="size-3" />
-                      </Link>
+                      </Button>
                     </TableCell>
                   </TableRow>
                 ))
@@ -319,8 +347,8 @@ export function FinanceOutstandingPage() {
                       {l.vendorName || '—'}
                     </TableCell>
                     <TableCell className="font-mono text-xs">{l.invoiceRefNo || '—'}</TableCell>
-                    <TableCell className="text-right text-xs font-semibold text-rose-600 tabular-nums">
-                      {formatLkr(l.amount)}
+                    <TableCell className="text-right text-xs font-semibold text-rose-600 tabular-nums" title={formatLkr(l.amount)}>
+                      {formatLkrCompact(l.amount)}
                     </TableCell>
                   </TableRow>
                 ))
@@ -329,6 +357,22 @@ export function FinanceOutstandingPage() {
           </Table>
         )}
       </div>
+
+      <DoctorPayoutDialog
+        open={Boolean(payoutTarget)}
+        onOpenChange={(open) => {
+          if (!open) setPayoutTarget(null);
+        }}
+        doctorId={payoutTarget?.doctorId ?? null}
+        doctorName={payoutTarget?.doctorName ?? '—'}
+        periodFrom=""
+        periodTo=""
+        defaultAmount={payoutTarget ? payoutTarget.balance.toFixed(2) : '0.00'}
+        onPaid={() => {
+          void invalidateAllFinance();
+          setPayoutTarget(null);
+        }}
+      />
     </div>
   );
 }
