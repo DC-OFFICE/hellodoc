@@ -40,6 +40,7 @@ export interface DateRangePickerProps {
   triggerClassName?: string;
   align?: 'start' | 'center' | 'end';
   allowClear?: boolean;
+  single?: boolean;
   id?: string;
 }
 
@@ -117,6 +118,7 @@ export function DateRangePicker({
   triggerClassName,
   align = 'end',
   allowClear = false,
+  single = false,
   id,
 }: DateRangePickerProps) {
   const [open, setOpen] = React.useState(false);
@@ -245,6 +247,14 @@ export function DateRangePicker({
   const handleDayClick = (iso: string) => {
     if (suppressClickRef.current) return;
 
+    if (single) {
+      setPendingFrom(null);
+      setHoverIso(null);
+      onChange({ from: iso, to: iso });
+      setOpen(false);
+      return;
+    }
+
     if (pendingFrom !== null) {
       setPendingFrom(null);
       setHoverIso(null);
@@ -369,12 +379,12 @@ export function DateRangePicker({
         className="max-h-[calc(100vh-24px)] w-[312px] overflow-y-auto rounded-2xl border-white/80 bg-white/95 p-0 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/95"
       >
         {/* Manual date inputs */}
-        <div className="grid grid-cols-2 gap-2 border-b border-border p-2.5">
+        <div className={cn('grid gap-2 border-b border-border p-2.5', single ? 'grid-cols-1' : 'grid-cols-2')}>
           <Input
             type="text"
             value={fromDraft}
             placeholder="MMM d, yyyy"
-            aria-label="Start date"
+            aria-label={single ? 'Date' : 'Start date'}
             onFocus={() => setActiveField('from')}
             onChange={(e) => setFromDraft(e.target.value)}
             onBlur={() => commitManualField('from')}
@@ -389,25 +399,27 @@ export function DateRangePicker({
               activeField === 'from' && 'border-primary ring-1 ring-primary',
             )}
           />
-          <Input
-            type="text"
-            value={toDraft}
-            placeholder="MMM d, yyyy"
-            aria-label="End date"
-            onFocus={() => setActiveField('to')}
-            onChange={(e) => setToDraft(e.target.value)}
-            onBlur={() => commitManualField('to')}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                commitManualField('to');
-              }
-            }}
-            className={cn(
-              'h-8 rounded-full text-center text-xs tabular-nums',
-              activeField === 'to' && 'border-primary ring-1 ring-primary',
-            )}
-          />
+          {!single ? (
+            <Input
+              type="text"
+              value={toDraft}
+              placeholder="MMM d, yyyy"
+              aria-label="End date"
+              onFocus={() => setActiveField('to')}
+              onChange={(e) => setToDraft(e.target.value)}
+              onBlur={() => commitManualField('to')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  commitManualField('to');
+                }
+              }}
+              className={cn(
+                'h-8 rounded-full text-center text-xs tabular-nums',
+                activeField === 'to' && 'border-primary ring-1 ring-primary',
+              )}
+            />
+          ) : null}
         </div>
 
         {/* Month / Year navigation */}
@@ -549,36 +561,40 @@ export function DateRangePicker({
             >
               Today
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="h-6 px-2 text-[11px]"
-              onClick={() => applyPreset(subDays(today, 6), today)}
-            >
-              Last 7d
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="h-6 px-2 text-[11px]"
-              onClick={() => applyPreset(startOfMonth(today), endOfMonth(today))}
-            >
-              This month
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="h-6 px-2 text-[11px]"
-              onClick={() => {
-                const prev = subMonths(today, 1);
-                applyPreset(startOfMonth(prev), endOfMonth(prev));
-              }}
-            >
-              Last month
-            </Button>
+            {!single ? (
+              <>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => applyPreset(subDays(today, 6), today)}
+                >
+                  Last 7d
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => applyPreset(startOfMonth(today), endOfMonth(today))}
+                >
+                  This month
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => {
+                    const prev = subMonths(today, 1);
+                    applyPreset(startOfMonth(prev), endOfMonth(prev));
+                  }}
+                >
+                  Last month
+                </Button>
+              </>
+            ) : null}
           </div>
           {allowClear && hasValue ? (
             <Button

@@ -338,7 +338,11 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
                           const active = matchesItem && !hasMoreSpecificMatch;
                           return (
                             <SidebarMenuSubItem key={item.title}>
-                              <SidebarMenuSubButton asChild isActive={active}>
+                              <SidebarMenuSubButton
+                                asChild
+                                isActive={active}
+                                className="rounded-xl transition-all data-[active=true]:bg-gradient-to-r data-[active=true]:from-[#2563EB] data-[active=true]:to-[#0EA5E9] data-[active=true]:text-white data-[active=true]:shadow-[0_4px_14px_rgba(37,99,235,0.28)]"
+                              >
                                 <Link to={item.to}>
                                   <item.icon className="size-4" />
                                   <span>{item.title}</span>
@@ -379,7 +383,11 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
                             location.pathname.startsWith(`${item.to}/`);
                           return (
                             <SidebarMenuSubItem key={item.title}>
-                              <SidebarMenuSubButton asChild isActive={active}>
+                              <SidebarMenuSubButton
+                                asChild
+                                isActive={active}
+                                className="rounded-xl transition-all data-[active=true]:bg-gradient-to-r data-[active=true]:from-[#2563EB] data-[active=true]:to-[#0EA5E9] data-[active=true]:text-white data-[active=true]:shadow-[0_4px_14px_rgba(37,99,235,0.28)]"
+                              >
                                 <Link to={item.to}>
                                   <item.icon className="size-4" />
                                   <span>{item.title}</span>
@@ -420,7 +428,11 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
                             location.pathname.startsWith(`${item.to}/`);
                           return (
                             <SidebarMenuSubItem key={item.title}>
-                              <SidebarMenuSubButton asChild isActive={active}>
+                              <SidebarMenuSubButton
+                                asChild
+                                isActive={active}
+                                className="rounded-xl transition-all data-[active=true]:bg-gradient-to-r data-[active=true]:from-[#2563EB] data-[active=true]:to-[#0EA5E9] data-[active=true]:text-white data-[active=true]:shadow-[0_4px_14px_rgba(37,99,235,0.28)]"
+                              >
                                 <Link to={item.to}>
                                   <item.icon className="size-4" />
                                   <span>{item.title}</span>
@@ -461,7 +473,11 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
                             location.pathname.startsWith(`${item.to}/`);
                           return (
                             <SidebarMenuSubItem key={item.title}>
-                              <SidebarMenuSubButton asChild isActive={active}>
+                              <SidebarMenuSubButton
+                                asChild
+                                isActive={active}
+                                className="rounded-xl transition-all data-[active=true]:bg-gradient-to-r data-[active=true]:from-[#2563EB] data-[active=true]:to-[#0EA5E9] data-[active=true]:text-white data-[active=true]:shadow-[0_4px_14px_rgba(37,99,235,0.28)]"
+                              >
                                 <Link to={item.to}>
                                   <item.icon className="size-4" />
                                   <span>{item.title}</span>

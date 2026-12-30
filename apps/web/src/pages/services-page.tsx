@@ -6,9 +6,14 @@ import {
   DollarSign,
   Layers,
   Pencil,
+  Pill,
   Plus,
+  Receipt,
   RotateCcw,
   Search,
+  Sparkles,
+  Stethoscope,
+  Syringe,
   Tag,
   Trash2,
 } from 'lucide-react';
@@ -46,6 +51,62 @@ import { api, ApiError } from '@/lib/api';
 import { useClinicAuth } from '@/lib/auth';
 import { notify } from '@/lib/notify';
 import { cn } from '@/lib/utils';
+
+const SERVICE_ROW_ACCENTS = [
+  'bg-sky-50/90 hover:bg-sky-100/75 dark:bg-sky-500/[0.09] dark:hover:bg-sky-500/[0.15]',
+  'bg-emerald-50/90 hover:bg-emerald-100/75 dark:bg-emerald-500/[0.09] dark:hover:bg-emerald-500/[0.15]',
+  'bg-amber-50/90 hover:bg-amber-100/75 dark:bg-amber-500/[0.09] dark:hover:bg-amber-500/[0.15]',
+  'bg-violet-50/90 hover:bg-violet-100/75 dark:bg-violet-500/[0.09] dark:hover:bg-violet-500/[0.15]',
+  'bg-rose-50/90 hover:bg-rose-100/75 dark:bg-rose-500/[0.09] dark:hover:bg-rose-500/[0.15]',
+  'bg-indigo-50/90 hover:bg-indigo-100/75 dark:bg-indigo-500/[0.09] dark:hover:bg-indigo-500/[0.15]',
+  'bg-orange-50/90 hover:bg-orange-100/75 dark:bg-orange-500/[0.09] dark:hover:bg-orange-500/[0.15]',
+  'bg-teal-50/90 hover:bg-teal-100/75 dark:bg-teal-500/[0.09] dark:hover:bg-teal-500/[0.15]',
+  'bg-fuchsia-50/90 hover:bg-fuchsia-100/75 dark:bg-fuchsia-500/[0.09] dark:hover:bg-fuchsia-500/[0.15]',
+  'bg-lime-50/90 hover:bg-lime-100/75 dark:bg-lime-500/[0.09] dark:hover:bg-lime-500/[0.15]',
+] as const;
+
+type ServiceCategoryKey = 'CONSULT' | 'MEDS' | 'PROCEDURES' | 'LAB' | 'OTHER';
+
+function getCategory(svc: ServiceRecord): ServiceCategoryKey {
+  const code = svc.code.toUpperCase();
+  const name = svc.name.toLowerCase();
+  if (code.includes('DOC') || code.includes('CONSULT') || code.includes('CLINIC') || name.includes('consult')) {
+    return 'CONSULT';
+  }
+  if (code.includes('MED') || name.includes('medicine') || name.includes('pharmacy') || name.includes('drug')) {
+    return 'MEDS';
+  }
+  if (code.includes('NURSING') || code.includes('PROCEDURE') || name.includes('dressing') || name.includes('procedure')) {
+    return 'PROCEDURES';
+  }
+  if (code.includes('LAB') || code.includes('TEST') || name.includes('lab') || name.includes('investigation') || name.includes('blood')) {
+    return 'LAB';
+  }
+  return 'OTHER';
+}
+
+function getServiceIcon(category: ServiceCategoryKey) {
+  switch (category) {
+    case 'CONSULT':
+      return <Stethoscope className="size-4 text-emerald-600 dark:text-emerald-400" />;
+    case 'MEDS':
+      return <Pill className="size-4 text-sky-600 dark:text-sky-400" />;
+    case 'PROCEDURES':
+      return <Syringe className="size-4 text-amber-600 dark:text-amber-400" />;
+    case 'LAB':
+      return <Sparkles className="size-4 text-purple-600 dark:text-purple-400" />;
+    default:
+      return <Receipt className="size-4 text-muted-foreground" />;
+  }
+}
+
+function serviceRowAccent(key: string): string {
+  let hash = 0;
+  for (let i = 0; i < key.length; i += 1) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  }
+  return SERVICE_ROW_ACCENTS[hash % SERVICE_ROW_ACCENTS.length]!;
+}
 
 export function ServicesPage() {
   const { user } = useClinicAuth();
@@ -131,6 +192,15 @@ export function ServicesPage() {
     () => filtered.slice(offset, offset + limit),
     [filtered, offset, limit],
   );
+
+  // Match PosRegister's deterministic per-service color assignment
+  const serviceAccentMap = useMemo(() => {
+    const map = new Map<string, string>();
+    services.forEach((svc, i) => {
+      map.set(svc.id, SERVICE_ROW_ACCENTS[i % SERVICE_ROW_ACCENTS.length]!);
+    });
+    return map;
+  }, [services]);
 
   function handleToggleActive(service: ServiceRecord, e: React.MouseEvent) {
     e.stopPropagation();
@@ -496,24 +566,34 @@ export function ServicesPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {paginated.map((service) => (
-                    <TableRow
-                      key={service.id}
-                      className="border-white/50 transition-colors hover:bg-white/55 dark:border-white/10 dark:hover:bg-white/[0.05]"
-                    >
-                      <TableCell className="py-2.5 pl-6">
-                        <Badge tone="suspended" className="rounded-full px-2.5 py-0.5 font-mono text-xs">
-                          {service.code}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="py-2.5">
-                        <div className="font-medium text-foreground">{service.name}</div>
-                        {service.description ? (
-                          <div className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
-                            {service.description}
+                  {paginated.map((service) => {
+                    const rowAccent = serviceAccentMap.get(service.id) ?? serviceRowAccent(service.id);
+                    return (
+                      <TableRow
+                        key={service.id}
+                        className={cn(
+                          'border-white/50 transition-colors dark:border-white/10',
+                          rowAccent,
+                        )}
+                      >
+                        <TableCell className="py-2.5 pl-6">
+                          <Badge tone="suspended" className="rounded-full bg-white/75 px-2.5 py-0.5 font-mono text-xs dark:bg-white/10">
+                            {service.code}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="py-2.5">
+                          <div className="flex items-center gap-2.5">
+                            <span className="shrink-0">{getServiceIcon(getCategory(service))}</span>
+                            <div className="min-w-0">
+                              <div className="font-medium text-foreground">{service.name}</div>
+                              {service.description ? (
+                                <div className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
+                                  {service.description}
+                                </div>
+                              ) : null}
+                            </div>
                           </div>
-                        ) : null}
-                      </TableCell>
+                        </TableCell>
                       <TableCell className="py-2.5 text-right font-semibold text-foreground tabular-nums">
                         {Number(service.price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </TableCell>
@@ -564,7 +644,8 @@ export function ServicesPage() {
                         </TableCell>
                       ) : null}
                     </TableRow>
-                  ))}
+                    );
+                  })}
                 </TableBody>
               </Table>
               <div className="border-t border-white/50 bg-white/30 px-4 py-3 dark:border-white/10 dark:bg-white/[0.02]">
