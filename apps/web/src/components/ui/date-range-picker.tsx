@@ -363,12 +363,13 @@ export function DateRangePicker({
       <PopoverContent
         side="bottom"
         align={align}
-        avoidCollisions={false}
+        sticky="always"
+        collisionPadding={12}
         onOpenAutoFocus={(e) => e.preventDefault()}
-        className="w-[312px] rounded-2xl border-white/80 bg-white/95 p-0 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/95"
+        className="max-h-[calc(100vh-24px)] w-[312px] overflow-y-auto rounded-2xl border-white/80 bg-white/95 p-0 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/95"
       >
         {/* Manual date inputs */}
-        <div className="grid grid-cols-2 gap-2 border-b border-border p-3">
+        <div className="grid grid-cols-2 gap-2 border-b border-border p-2.5">
           <Input
             type="text"
             value={fromDraft}
@@ -410,8 +411,8 @@ export function DateRangePicker({
         </div>
 
         {/* Month / Year navigation */}
-        <div className="px-3 pt-3 pb-2">
-          <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="px-3 pt-2.5 pb-1.5">
+          <div className="mb-2 flex items-center justify-between gap-2">
             <Button
               type="button"
               variant="outline"
@@ -493,7 +494,7 @@ export function DateRangePicker({
 
           {/* 7-column day grid with continuous pill range & smooth pointer swipe */}
           <div
-            className="mt-1 grid grid-cols-7 gap-y-1 select-none"
+            className="mt-0.5 grid grid-cols-7 gap-y-0.5 select-none"
             onPointerMove={handleGridPointerMove}
             onPointerLeave={() => setHoverIso(null)}
           >
@@ -516,7 +517,7 @@ export function DateRangePicker({
                   onPointerEnter={() => handleDayPointerEnter(iso)}
                   onClick={() => handleDayClick(iso)}
                   className={cn(
-                    'relative flex h-8 w-full cursor-pointer items-center justify-center text-xs tabular-nums transition-colors select-none touch-none focus:outline-hidden focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring',
+                    'relative flex h-7 w-full cursor-pointer items-center justify-center text-xs tabular-nums transition-colors select-none touch-none focus:outline-hidden focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring',
                     !inCurrentMonth && !isInRange && 'text-muted-foreground/45',
                     inCurrentMonth && !isInRange && 'text-foreground hover:rounded-full hover:bg-accent',
                     isToday && !isInRange && 'font-semibold underline decoration-primary underline-offset-4',

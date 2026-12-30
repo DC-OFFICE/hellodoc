@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { TableActionButton } from '@/components/action-buttons';
+import { HelloDocPatternOverlay } from '@/components/hellodoc-pattern-overlay';
 import { PatientFormDialog } from '@/components/patient-form-dialog';
 import { PatientAvatar } from '@/components/patient-avatar';
 import { useClinicAuth } from '@/lib/auth';
@@ -249,6 +250,7 @@ function PatientsDirectory() {
     {
       icon: Users,
       hero: true,
+      filterStatus: 'ALL' as const,
       iconClass: 'border border-white/25 bg-white/15 text-white backdrop-blur-md',
       label: 'Total Patients',
       value: counts?.all,
@@ -257,6 +259,7 @@ function PatientsDirectory() {
     {
       icon: CheckCircle2,
       hero: false,
+      filterStatus: 'ACTIVE' as const,
       iconClass: 'text-emerald-600 dark:text-emerald-400',
       label: 'Active Patients',
       value: counts?.active,
@@ -265,6 +268,7 @@ function PatientsDirectory() {
     {
       icon: UserX,
       hero: false,
+      filterStatus: 'INACTIVE' as const,
       iconClass: 'text-amber-600 dark:text-amber-400',
       label: 'Inactive Patients',
       value: counts?.inactive,
@@ -273,6 +277,7 @@ function PatientsDirectory() {
     {
       icon: CalendarDays,
       hero: false,
+      filterStatus: null,
       iconClass: 'text-sky-600 dark:text-sky-400',
       label: 'Registered This Month',
       value: counts?.thisMonth,
@@ -305,13 +310,41 @@ function PatientsDirectory() {
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {kpiCards.map((card) => {
           const Icon = card.icon;
+          const isClickable = card.filterStatus !== null;
+          const isActive = isClickable && status === card.filterStatus;
           return (
             <Card
               key={card.label}
+              role={isClickable ? 'button' : undefined}
+              tabIndex={isClickable ? 0 : undefined}
+              aria-pressed={isClickable ? isActive : undefined}
+              title={isClickable ? 'Click to filter' : undefined}
+              onClick={
+                isClickable
+                  ? () => {
+                      setStatus(card.filterStatus);
+                      setOffset(0);
+                    }
+                  : undefined
+              }
+              onKeyDown={
+                isClickable
+                  ? (e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setStatus(card.filterStatus);
+                        setOffset(0);
+                      }
+                    }
+                  : undefined
+              }
               className={cn(
                 card.hero
                   ? 'rounded-3xl border border-white/30 bg-gradient-to-br from-[#2563EB] via-[#2563EB] to-[#0EA5E9] text-white shadow-[0_14px_34px_rgba(37,99,235,0.25)] ring-1 ring-white/20 backdrop-blur-xl transition-all duration-200'
                   : LIQUID_GLASS_CARD,
+                isClickable && 'cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
+                isActive && !card.hero && 'border-[#2563EB]/45 ring-2 ring-[#2563EB]/25',
+                isActive && card.hero && 'ring-2 ring-white/50',
               )}
             >
               <CardContent className="flex items-center gap-3.5 p-4 sm:p-5">
@@ -520,7 +553,7 @@ function PatientsDirectory() {
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-9 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/65 backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+                className="h-9 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/65 px-3.5 backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
                 onClick={() => {
                   setQ('');
                   setPhone('');
@@ -532,7 +565,7 @@ function PatientsDirectory() {
                 }}
               >
                 <RotateCcw className="size-3.5 text-muted-foreground" />
-                Clear
+                Reset
               </Button>
             </div>
 
@@ -574,10 +607,19 @@ function PatientsDirectory() {
         </CardHeader>
         <CardContent className="p-0">
           {loading && items.length === 0 ? (
-            <div className="space-y-2 p-6">
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
+            <div className="space-y-3 p-6">
+              {Array.from({ length: 4 }).map((_, idx) => (
+                <div key={idx} className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <Skeleton className="size-9 rounded-full" />
+                    <div className="space-y-1.5">
+                      <Skeleton className="h-4 w-36" />
+                      <Skeleton className="h-3 w-24" />
+                    </div>
+                  </div>
+                  <Skeleton className="h-6 w-20 rounded-full" />
+                </div>
+              ))}
             </div>
           ) : null}
           {error ? (
@@ -589,12 +631,46 @@ function PatientsDirectory() {
             </div>
           ) : null}
           {!loading && !error && items.length === 0 ? (
-            <div className="py-12 text-center">
-              <p className="text-sm text-muted-foreground">No patients found.</p>
-              <div className="mt-3">
-                <Button type="button" variant="secondary" onClick={openCreate}>
-                  Register first patient
-                </Button>
+            <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+              <div className={GLASS_ICON_CIRCLE}>
+                <Users className="size-4 text-muted-foreground" />
+              </div>
+              <p className="text-sm font-medium text-foreground">No patients found</p>
+              <p className="text-xs text-muted-foreground">
+                {q || phone || registeredDate || status !== 'ACTIVE'
+                  ? 'Try adjusting your search or filter criteria.'
+                  : 'Register your first patient to get started.'}
+              </p>
+              <div className="mt-1 flex items-center gap-2">
+                {q || phone || registeredDate || status !== 'ACTIVE' ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-3.5 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+                    onClick={() => {
+                      setQ('');
+                      setPhone('');
+                      setPhoneError(null);
+                      setStatus('ACTIVE');
+                      setRegisteredDate('');
+                      setOffset(0);
+                      setApplied({ q: '', phone: '', status: 'ACTIVE', from: '', to: '' });
+                    }}
+                  >
+                    <RotateCcw className="size-3.5" />
+                    Reset filters
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8 cursor-pointer rounded-full bg-[#2563EB] px-3.5 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
+                    onClick={openCreate}
+                  >
+                    Register first patient
+                  </Button>
+                )}
               </div>
             </div>
           ) : null}
@@ -724,9 +800,10 @@ function PatientsDirectory() {
                     return (
                       <div
                         key={patient.id}
-                        className={cn(LIQUID_GLASS_SUBCARD, 'flex flex-col justify-between gap-3 p-4')}
+                        className={cn(LIQUID_GLASS_SUBCARD, 'relative flex flex-col justify-between gap-3 overflow-hidden p-4')}
                       >
-                        <div className="flex items-start justify-between gap-2">
+                        <HelloDocPatternOverlay className="opacity-40" />
+                        <div className="relative z-10 flex items-start justify-between gap-2">
                           <div className="flex min-w-0 items-center gap-3">
                             <PatientAvatar
                               patientId={patient.id}
@@ -764,7 +841,7 @@ function PatientsDirectory() {
                           </Badge>
                         </div>
 
-                        <div className="flex items-center justify-between border-t border-white/50 pt-2.5 text-xs text-muted-foreground dark:border-white/10">
+                        <div className="relative z-10 flex items-center justify-between border-t border-white/50 pt-2.5 text-xs text-muted-foreground dark:border-white/10">
                           <span className="inline-flex items-center gap-1.5">
                             <Phone className="size-3.5" />
                             {patient.primaryContact?.displayValue ?? '—'}
