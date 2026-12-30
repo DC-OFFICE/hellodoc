@@ -9,6 +9,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { AuditService } from '../audit/audit.service.js';
 import type { ClinicContext } from '../clinic-context/clinic-context.service.js';
+import { FinanceLedgerService } from '../clinic-finance/finance-ledger.service.js';
 import { NotificationsService } from '../clinic-notifications/notifications.service.js';
 import { SmsDispatcherService } from '../clinic-notifications/sms-dispatcher.service.js';
 import {
@@ -121,6 +122,7 @@ export class BillingService {
     private readonly mail: MailService,
     private readonly notifications: NotificationsService,
     private readonly smsDispatcher: SmsDispatcherService,
+    private readonly financeLedger: FinanceLedgerService,
   ) {}
 
   private generateTemporaryPassword(): string {
@@ -1001,9 +1003,9 @@ export class BillingService {
         }>(
           `SELECT id, receipt_number, invoice_id
            FROM ${ctx.quotedSchema}.payments
-           WHERE idempotency_key = $1
+           WHERE idempotency_key = $1 OR idempotency_key = $2
            LIMIT 1`,
-          [dto.idempotencyKey],
+          [dto.idempotencyKey, `${dto.idempotencyKey}:0`],
         );
         if (existingPay.rows[0]) {
           await client.query('COMMIT');
@@ -1016,8 +1018,19 @@ export class BillingService {
         }
 
         const settings = await this.readSettings(client, ctx);
-        if (!settings.allowed_methods.includes(dto.method)) {
-          fail('PAYMENT_METHOD_NOT_ALLOWED', 'Payment method is not enabled for this clinic');
+        const requestedMethods =
+          dto.payments && dto.payments.length > 0
+            ? dto.payments.map((p) => p.method)
+            : dto.method
+              ? [dto.method]
+              : [];
+        if (requestedMethods.length === 0) {
+          fail('INVALID_AMOUNT', 'Select a payment method or add at least one payment line');
+        }
+        for (const m of requestedMethods) {
+          if (!settings.allowed_methods.includes(m)) {
+            fail('PAYMENT_METHOD_NOT_ALLOWED', 'Payment method is not enabled for this clinic');
+          }
         }
 
         const id = randomUUID();
@@ -1046,42 +1059,111 @@ export class BillingService {
         await this.issueInTx(client, ctx, id);
 
         const money = await this.moneyFor(client, ctx, id);
-        const amount = money.invoice_total;
-        if (compareMoney(amount, '0.00') <= 0) {
+        const totalDue = money.invoice_total;
+        if (compareMoney(totalDue, '0.00') <= 0) {
           fail('INVALID_AMOUNT', 'Invoice total must be greater than zero');
         }
 
-        const sequences = await client.query(
-          `UPDATE ${ctx.quotedSchema}.billing_sequences
-           SET receipt_seq = receipt_seq + 1, payment_seq = payment_seq + 1
-           WHERE id = TRUE
-           RETURNING receipt_seq, payment_seq`,
-        );
-        const paymentId = randomUUID();
-        const receiptNumber = `${settings.receipt_prefix}-${String(sequences.rows[0].receipt_seq).padStart(6, '0')}`;
-        const paymentReference = `${settings.payment_prefix}-${String(sequences.rows[0].payment_seq).padStart(6, '0')}`;
-        await client.query(
-          `INSERT INTO ${ctx.quotedSchema}.payments
-            (id, payment_reference, receipt_number, invoice_id, amount, method, external_reference, idempotency_key, recorded_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-          [
-            paymentId,
-            paymentReference,
+        const paymentLines =
+          dto.payments && dto.payments.length > 0
+            ? dto.payments
+            : dto.method
+              ? [
+                  {
+                    amount: totalDue,
+                    method: dto.method,
+                    accountId: dto.accountId,
+                    externalReference: dto.externalReference,
+                  },
+                ]
+              : [];
+
+        if (paymentLines.length === 0) {
+          fail('INVALID_AMOUNT', 'Select a payment method or add at least one payment line');
+        }
+
+        let allocatedCents = 0n;
+        for (const line of paymentLines) {
+          if (compareMoney(line.amount, '0.00') <= 0) {
+            fail('INVALID_AMOUNT', 'Each payment line amount must be greater than zero');
+          }
+          allocatedCents += parseMoneyToCents(line.amount);
+        }
+        const allocated = formatCents(allocatedCents);
+        if (compareMoney(allocated, totalDue) > 0) {
+          fail(
+            'INVALID_AMOUNT',
+            `Total payment amount (LKR ${allocated}) exceeds invoice total (LKR ${totalDue})`,
+          );
+        }
+
+        let firstPaymentId: string | null = null;
+        let firstReceiptNumber: string | null = null;
+
+        for (let idx = 0; idx < paymentLines.length; idx += 1) {
+          const line = paymentLines[idx]!;
+          const sequences = await client.query(
+            `UPDATE ${ctx.quotedSchema}.billing_sequences
+             SET receipt_seq = receipt_seq + 1, payment_seq = payment_seq + 1
+             WHERE id = TRUE
+             RETURNING receipt_seq, payment_seq`,
+          );
+          const paymentId = randomUUID();
+          const receiptNumber = `${settings.receipt_prefix}-${String(sequences.rows[0].receipt_seq).padStart(6, '0')}`;
+          const paymentReference = `${settings.payment_prefix}-${String(sequences.rows[0].payment_seq).padStart(6, '0')}`;
+          if (idx === 0) {
+            firstPaymentId = paymentId;
+            firstReceiptNumber = receiptNumber;
+          }
+          const lineIdempotencyKey =
+            paymentLines.length === 1 ? dto.idempotencyKey : `${dto.idempotencyKey}:${idx}`;
+          const resolvedAccountId = await this.financeLedger.resolveAccountIdForMethod(
+            client,
+            ctx.quotedSchema,
+            line.method,
+            line.accountId,
+          );
+          await client.query(
+            `INSERT INTO ${ctx.quotedSchema}.payments
+              (id, payment_reference, receipt_number, invoice_id, amount, method, account_id, external_reference, idempotency_key, recorded_by)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+            [
+              paymentId,
+              paymentReference,
+              receiptNumber,
+              id,
+              line.amount,
+              line.method,
+              resolvedAccountId,
+              line.externalReference?.trim() || null,
+              lineIdempotencyKey,
+              ctx.userId,
+            ],
+          );
+          if (resolvedAccountId) {
+            await this.financeLedger.postTransaction(client, ctx.quotedSchema, {
+              accountId: resolvedAccountId,
+              txCategory: 'RECEIPT',
+              direction: 'CREDIT',
+              amount: Number(line.amount),
+              partyType: 'PATIENT',
+              partyId: dto.patientId ?? null,
+              partyName: dto.customerName?.trim() || null,
+              description: `POS payment received (${receiptNumber})`,
+              externalReference: line.externalReference?.trim() || receiptNumber,
+              sourceTable: 'payments',
+              sourceId: paymentId,
+              createdBy: ctx.userId,
+            });
+          }
+          await this.auditBilling(client, ctx, 'billing.payment_recorded', 'payment', paymentId, {
+            invoiceId: id,
+            amount: line.amount,
+            method: line.method,
             receiptNumber,
-            id,
-            amount,
-            dto.method,
-            dto.externalReference?.trim() || null,
-            dto.idempotencyKey,
-            ctx.userId,
-          ],
-        );
-        await this.auditBilling(client, ctx, 'billing.payment_recorded', 'payment', paymentId, {
-          invoiceId: id,
-          amount,
-          method: dto.method,
-          receiptNumber,
-        });
+            accountId: resolvedAccountId,
+          });
+        }
         const postMoney = await this.moneyFor(client, ctx, id);
         const postSettlement = settlement(postMoney);
         const smsResult =
@@ -1092,7 +1174,7 @@ export class BillingService {
         await client.query('COMMIT');
         if (smsResult === 'ENQUEUED') this.smsDispatcher.kick();
         const invoice = await this.loadInvoice(client, ctx, id);
-        return { ...invoice, paymentId, receiptNumber };
+        return { ...invoice, paymentId: firstPaymentId, receiptNumber: firstReceiptNumber };
       } catch (error) {
         await client.query('ROLLBACK');
         this.rethrowPg(error);
@@ -1352,10 +1434,16 @@ export class BillingService {
         const paymentId = randomUUID();
         const receiptNumber = `${settings.receipt_prefix}-${String(sequences.rows[0].receipt_seq).padStart(6, '0')}`;
         const paymentReference = `${settings.payment_prefix}-${String(sequences.rows[0].payment_seq).padStart(6, '0')}`;
+        const resolvedAccountId = await this.financeLedger.resolveAccountIdForMethod(
+          client,
+          ctx.quotedSchema,
+          dto.method,
+          dto.accountId,
+        );
         await client.query(
           `INSERT INTO ${ctx.quotedSchema}.payments
-            (id, payment_reference, receipt_number, invoice_id, amount, method, external_reference, idempotency_key, recorded_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+            (id, payment_reference, receipt_number, invoice_id, amount, method, account_id, external_reference, idempotency_key, recorded_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
           [
             paymentId,
             paymentReference,
@@ -1363,16 +1451,43 @@ export class BillingService {
             invoiceId,
             amount,
             dto.method,
+            resolvedAccountId,
             dto.externalReference?.trim() || null,
             dto.idempotencyKey,
             ctx.userId,
           ],
         );
+        if (resolvedAccountId) {
+          const invMeta = await client.query<{ invoice_number: string | null; patient_id: string | null; patient_name: string | null }>(
+            `SELECT i.invoice_number, i.patient_id,
+                    COALESCE(p.full_name, NULLIF(i.customer_name, ''), 'Walk-in Customer') AS patient_name
+             FROM ${ctx.quotedSchema}.invoices i
+             LEFT JOIN ${ctx.quotedSchema}.patients p ON p.id = i.patient_id
+             WHERE i.id = $1`,
+            [invoiceId],
+          );
+          const m = invMeta.rows[0];
+          await this.financeLedger.postTransaction(client, ctx.quotedSchema, {
+            accountId: resolvedAccountId,
+            txCategory: 'RECEIPT',
+            direction: 'CREDIT',
+            amount: Number(amount),
+            partyType: 'PATIENT',
+            partyId: m?.patient_id ?? null,
+            partyName: m?.patient_name ?? null,
+            description: `Invoice payment received (${m?.invoice_number ?? receiptNumber})`,
+            externalReference: dto.externalReference?.trim() || receiptNumber,
+            sourceTable: 'payments',
+            sourceId: paymentId,
+            createdBy: ctx.userId,
+          });
+        }
         await this.auditBilling(client, ctx, 'billing.payment_recorded', 'payment', paymentId, {
           invoiceId,
           amount,
           method: dto.method,
           receiptNumber,
+          accountId: resolvedAccountId,
         });
         const postMoney = await this.moneyFor(client, ctx, invoiceId);
         const postSettlement = settlement(postMoney);
@@ -1458,16 +1573,58 @@ export class BillingService {
         const settings = await this.readSettings(client, ctx);
         const refundId = randomUUID();
         const reference = `${settings.receipt_prefix}-RF-${String(seq.rows[0].receipt_seq).padStart(6, '0')}`;
+        const resolvedAccountId = await this.financeLedger.resolveAccountIdForMethod(
+          client,
+          ctx.quotedSchema,
+          dto.method,
+          dto.accountId,
+        );
         await client.query(
           `INSERT INTO ${ctx.quotedSchema}.payment_refunds
-            (id, refund_reference, payment_id, amount, method, reason, idempotency_key, recorded_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-          [refundId, reference, paymentId, amount, dto.method, dto.reason.trim(), dto.idempotencyKey, ctx.userId],
+            (id, refund_reference, payment_id, amount, method, account_id, reason, idempotency_key, recorded_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          [
+            refundId,
+            reference,
+            paymentId,
+            amount,
+            dto.method,
+            resolvedAccountId,
+            dto.reason.trim(),
+            dto.idempotencyKey,
+            ctx.userId,
+          ],
         );
+        if (resolvedAccountId) {
+          const invMeta = await client.query<{ invoice_number: string | null; patient_id: string | null; patient_name: string | null }>(
+            `SELECT i.invoice_number, i.patient_id,
+                    COALESCE(p.full_name, NULLIF(i.customer_name, ''), 'Walk-in Customer') AS patient_name
+             FROM ${ctx.quotedSchema}.invoices i
+             LEFT JOIN ${ctx.quotedSchema}.patients p ON p.id = i.patient_id
+             WHERE i.id = $1`,
+            [row.invoice_id],
+          );
+          const m = invMeta.rows[0];
+          await this.financeLedger.postTransaction(client, ctx.quotedSchema, {
+            accountId: resolvedAccountId,
+            txCategory: 'REFUND',
+            direction: 'DEBIT',
+            amount: Number(amount),
+            partyType: 'PATIENT',
+            partyId: m?.patient_id ?? null,
+            partyName: m?.patient_name ?? null,
+            description: `Patient refund (${reference}${m?.invoice_number ? ` · ${m.invoice_number}` : ''}): ${dto.reason.trim()}`,
+            externalReference: reference,
+            sourceTable: 'payment_refunds',
+            sourceId: refundId,
+            createdBy: ctx.userId,
+          });
+        }
         await this.auditBilling(client, ctx, 'billing.refund_recorded', 'refund', refundId, {
           paymentId,
           amount,
           reason: dto.reason.trim(),
+          accountId: resolvedAccountId,
         });
         await client.query('COMMIT');
         return this.loadInvoice(client, ctx, row.invoice_id);
@@ -1644,55 +1801,230 @@ export class BillingService {
     });
   }
 
-  async markDoctorFeePaid(
+  async getDoctorPayoutSummary(
     ctx: ClinicContext,
     doctorId: string,
-    body: { from?: string; to?: string; amount?: string },
+    from?: string,
+    to?: string,
   ) {
-    const datePattern = /^\d{4}-\d{2}-\d{2}$/;
-    const from = body.from ?? '';
-    const to = body.to ?? '';
-    if (!datePattern.test(from) || !datePattern.test(to) || from > to) {
-      throw new BadRequestException('A valid date range (from/to) is required');
-    }
-    const amount = (body.amount ?? '0.00').trim();
-    if (!/^\d+(\.\d{1,2})?$/.test(amount)) {
-      throw new BadRequestException('Amount must be a valid non-negative decimal');
-    }
-
     return this.sql.withClient(async (client) => {
-      await client.query(`
-        CREATE TABLE IF NOT EXISTS ${ctx.quotedSchema}.doctor_fee_payouts (
-          id UUID PRIMARY KEY,
-          doctor_id UUID NOT NULL REFERENCES ${ctx.quotedSchema}.doctors(id),
-          period_from DATE NOT NULL,
-          period_to DATE NOT NULL,
-          amount NUMERIC(14,2) NOT NULL,
-          paid_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-          paid_by UUID NOT NULL,
-          UNIQUE (doctor_id, period_from, period_to)
-        )
-      `);
-      const doc = await client.query<{ id: string }>(
-        `SELECT id FROM ${ctx.quotedSchema}.doctors WHERE id = $1`,
+      const doc = await client.query<{ id: string; display_name: string }>(
+        `SELECT id, display_name FROM ${ctx.quotedSchema}.doctors WHERE id = $1`,
         [doctorId],
       );
       if (!doc.rows[0]) fail('DOCTOR_NOT_FOUND', 'Doctor not found', 'missing');
 
-      const id = randomUUID();
-      await client.query(
-        `INSERT INTO ${ctx.quotedSchema}.doctor_fee_payouts (id, doctor_id, period_from, period_to, amount, paid_by)
-         VALUES ($1, $2, $3::date, $4::date, $5::numeric, $6)
-         ON CONFLICT (doctor_id, period_from, period_to)
-         DO UPDATE SET amount = EXCLUDED.amount, paid_at = NOW(), paid_by = EXCLUDED.paid_by`,
-        [id, doctorId, from, to, amount, ctx.userId],
+      const dateFilter =
+        from && to ? `AND s.local_date BETWEEN $2::date AND $3::date` : '';
+      const earnedParams = from && to ? [doctorId, from, to] : [doctorId];
+
+      const earnedRes = await client.query<{ earned_fee: string }>(
+        `SELECT COALESCE(SUM(ii.line_total), 0)::numeric(14,2)::text AS earned_fee
+         FROM ${ctx.quotedSchema}.consultation_sessions s
+         JOIN ${ctx.quotedSchema}.appointments a ON a.session_id = s.id
+         JOIN ${ctx.quotedSchema}.invoices i ON i.appointment_id = a.id AND i.status = 'ISSUED'
+         JOIN ${ctx.quotedSchema}.invoice_items ii ON ii.invoice_id = i.id
+         LEFT JOIN ${ctx.quotedSchema}.billing_services bs ON bs.id = ii.service_id
+         WHERE s.doctor_id = $1
+           ${dateFilter}
+           AND (
+             UPPER(COALESCE(bs.code, '')) = 'DOC_CONSULT'
+             OR (bs.id IS NULL AND ii.description ILIKE '%doctor%' AND ii.description ILIKE '%consult%')
+           )`,
+        earnedParams,
       );
-      await this.auditBilling(client, ctx, 'billing.doctor_fee_paid', 'doctor', doctorId, {
-        from,
-        to,
-        amount,
-      });
-      return { doctorId, from, to, amount, paymentStatus: 'PAID' as const };
+
+      const historyRes = await client.query<{
+        id: string;
+        period_from: Date | string;
+        period_to: Date | string;
+        amount: string;
+        payment_method: string;
+        account_id: string | null;
+        account_name: string | null;
+        reference_no: string | null;
+        notes: string | null;
+        paid_at: Date;
+      }>(
+        `SELECT p.id, p.period_from, p.period_to, p.amount::text, p.payment_method,
+                p.account_id, a.name AS account_name, p.reference_no, p.notes, p.paid_at
+         FROM ${ctx.quotedSchema}.doctor_fee_payouts p
+         LEFT JOIN ${ctx.quotedSchema}.finance_accounts a ON a.id = p.account_id
+         WHERE p.doctor_id = $1
+         ORDER BY p.paid_at DESC`,
+        [doctorId],
+      );
+
+      const totalEarned = Number(earnedRes.rows[0]?.earned_fee ?? 0);
+      const totalPaid = historyRes.rows.reduce((sum, r) => sum + Number(r.amount), 0);
+      const outstanding = Math.max(0, Number((totalEarned - totalPaid).toFixed(2)));
+
+      return {
+        doctorId,
+        doctorName: doc.rows[0].display_name,
+        totalEarned: Number(totalEarned.toFixed(2)),
+        totalPaid: Number(totalPaid.toFixed(2)),
+        outstanding,
+        history: historyRes.rows.map((r) => ({
+          id: r.id,
+          periodFrom:
+            r.period_from instanceof Date
+              ? r.period_from.toISOString().slice(0, 10)
+              : String(r.period_from).slice(0, 10),
+          periodTo:
+            r.period_to instanceof Date
+              ? r.period_to.toISOString().slice(0, 10)
+              : String(r.period_to).slice(0, 10),
+          amount: Number(r.amount),
+          paymentMethod: r.payment_method,
+          accountId: r.account_id,
+          accountName: r.account_name,
+          referenceNo: r.reference_no,
+          notes: r.notes,
+          paidAt: r.paid_at.toISOString(),
+        })),
+      };
+    });
+  }
+
+  async markDoctorFeePaid(
+    ctx: ClinicContext,
+    doctorId: string,
+    body: {
+      from?: string;
+      to?: string;
+      amount?: string;
+      paymentMethod?: 'CASH' | 'BANK_TRANSFER' | 'CHEQUE';
+      accountId?: string;
+      referenceNo?: string;
+      paidAt?: string;
+      notes?: string;
+      bankName?: string;
+      payableDate?: string;
+    },
+  ) {
+    const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo' }).format(new Date());
+    const from = body.from && datePattern.test(body.from) ? body.from : today;
+    const to = body.to && datePattern.test(body.to) ? body.to : from;
+    if (from > to) {
+      throw new BadRequestException('A valid date range (from/to) is required');
+    }
+    const amount = (body.amount ?? '0.00').trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) {
+      throw new BadRequestException('Amount must be greater than zero');
+    }
+    const paymentMethod = body.paymentMethod ?? 'CASH';
+    const paidAt = body.paidAt ? new Date(body.paidAt) : new Date();
+    if (Number.isNaN(paidAt.getTime())) {
+      throw new BadRequestException('Invalid paidAt date');
+    }
+
+    return this.sql.withClient(async (client) => {
+      await client.query('BEGIN');
+      try {
+        const doc = await client.query<{ id: string; display_name: string }>(
+          `SELECT id, display_name FROM ${ctx.quotedSchema}.doctors WHERE id = $1`,
+          [doctorId],
+        );
+        if (!doc.rows[0]) fail('DOCTOR_NOT_FOUND', 'Doctor not found', 'missing');
+
+        const id = randomUUID();
+        const resolvedAccountId =
+          paymentMethod === 'CHEQUE'
+            ? (body.accountId ?? null)
+            : await this.financeLedger.resolveAccountIdForMethod(
+                client,
+                ctx.quotedSchema,
+                paymentMethod,
+                body.accountId,
+              );
+
+        await client.query(
+          `INSERT INTO ${ctx.quotedSchema}.doctor_fee_payouts
+             (id, doctor_id, period_from, period_to, amount, payment_method, account_id, reference_no, notes, paid_at, paid_by)
+           VALUES ($1, $2, $3::date, $4::date, $5::numeric(14,2), $6, $7, $8, $9, $10, $11)`,
+          [
+            id,
+            doctorId,
+            from,
+            to,
+            amount,
+            paymentMethod,
+            resolvedAccountId,
+            body.referenceNo?.trim() || null,
+            body.notes?.trim() || null,
+            paidAt.toISOString(),
+            ctx.userId,
+          ],
+        );
+
+        if (paymentMethod === 'CHEQUE') {
+          await client.query(
+            `INSERT INTO ${ctx.quotedSchema}.cheques (
+              id, cheque_number, direction, party_type, party_id, party_name,
+              bank_name, payable_date, amount, status, account_id,
+              source_table, source_id, notes, created_by
+            ) VALUES (
+              $1, $2, 'OUTGOING', 'DOCTOR', $3, $4,
+              $5, $6::date, $7::numeric(14,2), 'IN_HAND', $8,
+              'doctor_fee_payouts', $9, $10, $11
+            )`,
+            [
+              randomUUID(),
+              body.referenceNo?.trim() || `CHQ-${id.slice(0, 8).toUpperCase()}`,
+              doctorId,
+              doc.rows[0].display_name,
+              body.bankName?.trim() || 'Clinic Bank',
+              (body.payableDate ?? today).slice(0, 10),
+              amount,
+              resolvedAccountId,
+              id,
+              body.notes?.trim() || `Doctor payout (${from} to ${to})`,
+              ctx.userId,
+            ],
+          );
+        } else if (resolvedAccountId) {
+          await this.financeLedger.postTransaction(client, ctx.quotedSchema, {
+            accountId: resolvedAccountId,
+            txDate: paidAt,
+            txCategory: 'DOCTOR_PAYOUT',
+            direction: 'DEBIT',
+            amount: Number(amount),
+            partyType: 'DOCTOR',
+            partyId: doctorId,
+            partyName: doc.rows[0].display_name,
+            description: `Doctor payout to ${doc.rows[0].display_name} (${from} to ${to})${body.notes?.trim() ? ` — ${body.notes.trim()}` : ''}`,
+            externalReference: body.referenceNo?.trim() || null,
+            sourceTable: 'doctor_fee_payouts',
+            sourceId: id,
+            createdBy: ctx.userId,
+          });
+        }
+
+        await this.auditBilling(client, ctx, 'billing.doctor_fee_paid', 'doctor', doctorId, {
+          from,
+          to,
+          amount,
+          paymentMethod,
+          accountId: resolvedAccountId,
+          referenceNo: body.referenceNo?.trim() || null,
+        });
+        await client.query('COMMIT');
+        return {
+          id,
+          doctorId,
+          from,
+          to,
+          amount,
+          paymentMethod,
+          accountId: resolvedAccountId,
+          paymentStatus: 'PAID' as const,
+        };
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      }
     });
   }
 

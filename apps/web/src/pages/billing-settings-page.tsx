@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { BankAccountsCard } from '@/features/finance/bank-accounts-card';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
 
@@ -267,6 +268,8 @@ export function BillingSettingsPage() {
           </CardContent>
         </Card>
       </div>
+
+      <BankAccountsCard />
     </div>
   );
 }

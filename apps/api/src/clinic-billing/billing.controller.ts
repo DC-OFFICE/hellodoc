@@ -291,11 +291,36 @@ export class BillingController {
   }
 
   @Roles('clinic_manager')
+  @Get('clinic/billing/reports/doctors/:doctorId/payouts')
+  @Header('Cache-Control', 'no-store')
+  async getDoctorPayouts(
+    @CurrentSession() session: AuthenticatedSession,
+    @Param('doctorId', ParseUUIDPipe) doctorId: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    const ctx = await this.clinicContext.resolve(session);
+    return this.billing.getDoctorPayoutSummary(ctx, doctorId, from, to);
+  }
+
+  @Roles('clinic_manager')
   @Post('clinic/billing/reports/doctors/:doctorId/mark-paid')
   async markDoctorFeePaid(
     @CurrentSession() session: AuthenticatedSession,
     @Param('doctorId', ParseUUIDPipe) doctorId: string,
-    @Body() body: { from?: string; to?: string; amount?: string },
+    @Body()
+    body: {
+      from?: string;
+      to?: string;
+      amount?: string;
+      paymentMethod?: 'CASH' | 'BANK_TRANSFER' | 'CHEQUE';
+      accountId?: string;
+      referenceNo?: string;
+      paidAt?: string;
+      notes?: string;
+      bankName?: string;
+      payableDate?: string;
+    },
   ) {
     const ctx = await this.clinicContext.resolve(session);
     return this.billing.markDoctorFeePaid(ctx, doctorId, body);

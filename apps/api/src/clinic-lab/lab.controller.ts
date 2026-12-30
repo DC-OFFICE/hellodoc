@@ -20,6 +20,7 @@ import {
   ListLabExpensesQueryDto,
   ListLabOrdersQueryDto,
   ListLabServicesQueryDto,
+  MarkLabExpensePaidDto,
   SaveLabOrderResultDto,
   SetEncounterLabRequestsDto,
   UpdateLabExpenseDto,
@@ -158,9 +159,10 @@ export class LabController {
   async markLabExpensePaid(
     @CurrentSession() session: AuthenticatedSession,
     @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: MarkLabExpensePaidDto,
   ) {
     const ctx = await this.clinicContext.resolveFinance(session);
-    return this.lab.markLabExpensePaid(ctx, id);
+    return this.lab.markLabExpensePaid(ctx, id, dto);
   }
 
   @Roles('clinic_manager', 'clinic_cashier')

@@ -285,14 +285,45 @@ export class SaveInvoiceDraftDto extends CreateInvoiceDto {
   version!: number;
 }
 
-export class CheckoutInvoiceDto extends CreateInvoiceDto {
+export class CheckoutPaymentLineDto {
+  @IsString()
+  @Matches(MONEY)
+  amount!: string;
+
   @IsIn(METHODS)
   method!: (typeof METHODS)[number];
+
+  @IsOptional()
+  @IsUUID()
+  accountId?: string;
 
   @IsOptional()
   @IsString()
   @MaxLength(80)
   externalReference?: string;
+}
+
+export class CheckoutInvoiceDto extends CreateInvoiceDto {
+  @IsOptional()
+  @IsIn(METHODS)
+  method?: (typeof METHODS)[number];
+
+  @IsOptional()
+  @IsUUID()
+  accountId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  externalReference?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => CheckoutPaymentLineDto)
+  payments?: CheckoutPaymentLineDto[];
 
   @IsString()
   @MinLength(8)
@@ -316,6 +347,10 @@ export class RecordPaymentDto {
   method!: (typeof METHODS)[number];
 
   @IsOptional()
+  @IsUUID()
+  accountId?: string;
+
+  @IsOptional()
   @IsString()
   @MaxLength(80)
   externalReference?: string;
@@ -333,6 +368,10 @@ export class RefundDto {
 
   @IsIn(METHODS)
   method!: (typeof METHODS)[number];
+
+  @IsOptional()
+  @IsUUID()
+  accountId?: string;
 
   @IsString()
   @MinLength(3)

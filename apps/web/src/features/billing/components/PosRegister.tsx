@@ -43,6 +43,12 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { TablePagination } from '@/components/ui/table-pagination';
+import {
+  CheckoutPaymentPanel,
+  formatCheckoutMethods,
+  getSplitTotals,
+  type SplitPaymentLine,
+} from './CheckoutPaymentPanel';
 import { PrintDocumentDialog } from '@/components/print-document-button';
 import { useClientPagination } from '@/features/inventory/hooks/use-pagination';
 import { formatSessionDate, formatSessionTime } from '@/features/sessions/utils/session-formatters';
@@ -452,7 +458,10 @@ export function PosRegister({
 
   // Payment
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
+  const [accountId, setAccountId] = useState('');
   const [tenderedInput, setTenderedInput] = useState('');
+  const [splitEnabled, setSplitEnabled] = useState(false);
+  const [splitLines, setSplitLines] = useState<SplitPaymentLine[]>([]);
 
   // Processing & Feedback
   const [processing, setProcessing] = useState(false);
@@ -666,15 +675,60 @@ export function PosRegister({
       notify.validation(stockValidationError);
       return;
     }
-    if (isShortCash) {
+    if (!splitEnabled && isShortCash) {
       const message = 'Tendered cash is less than the Grand Total.';
       setError(message);
       notify.validation(message);
       return;
     }
 
+    if (splitEnabled) {
+      const splitTotals = getSplitTotals(splitLines, grandTotal);
+      if (splitLines.length === 0 || splitTotals.hasInvalidLine) {
+        const message = 'Enter a valid amount greater than zero for every payment line.';
+        setError(message);
+        notify.validation(message);
+        return;
+      }
+      if (splitTotals.isOverpaid) {
+        const message = `Split payments (LKR ${splitTotals.allocated.toFixed(2)}) exceed the Grand Total (LKR ${grandTotal.toFixed(2)}).`;
+        setError(message);
+        notify.validation(message);
+        return;
+      }
+      if (!splitTotals.isBalanced) {
+        const message = `Split payments must equal the Grand Total (LKR ${splitTotals.remaining.toFixed(2)} remaining).`;
+        setError(message);
+        notify.validation(message);
+        return;
+      }
+    }
+
     setProcessing(true);
     try {
+      const payload = splitEnabled
+        ? {
+            patientId,
+            appointmentId: appointmentId.trim() || undefined,
+            invoiceType: 'RECEPTION',
+            items: buildInvoiceItemsPayload(),
+            payments: splitLines.map((line) => ({
+              method: line.method,
+              amount: Number.parseFloat(line.amount).toFixed(2),
+              accountId: line.accountId || undefined,
+            })),
+            idempotencyKey: crypto.randomUUID(),
+          }
+        : {
+            patientId,
+            appointmentId: appointmentId.trim() || undefined,
+            invoiceType: 'RECEPTION',
+            items: buildInvoiceItemsPayload(),
+            method: paymentMethod,
+            accountId: accountId || undefined,
+            idempotencyKey: crypto.randomUUID(),
+          };
+
       const checkedOut = await api<{
         id: string;
         invoiceNumber: string;
@@ -684,20 +738,18 @@ export function PosRegister({
         payments: Array<{ id: string; receipt_number: string; amount: string; method: string }>;
       }>('/clinic/invoices/checkout', {
         method: 'POST',
-        json: {
-          patientId,
-          appointmentId: appointmentId.trim() || undefined,
-          invoiceType: 'RECEPTION',
-          items: buildInvoiceItemsPayload(),
-          method: paymentMethod,
-          idempotencyKey: crypto.randomUUID(),
-        },
+        json: payload,
       });
 
       const receipt = checkedOut.payments?.[0];
       const settledTotal = Number.parseFloat(checkedOut.invoiceTotal) || grandTotal;
       const settledChange =
-        paymentMethod === 'CASH' && tenderedNumber > settledTotal ? tenderedNumber - settledTotal : 0;
+        !splitEnabled && paymentMethod === 'CASH' && tenderedNumber > settledTotal
+          ? tenderedNumber - settledTotal
+          : 0;
+      const displayMethod = splitEnabled
+        ? formatCheckoutMethods(splitLines.map((l) => l.method))
+        : paymentMethod;
 
       setCompletedSale({
         invoiceId: checkedOut.id,
@@ -707,9 +759,9 @@ export function PosRegister({
         patientName: selectedPatient?.fullName ?? 'Patient',
         grandTotal: settledTotal.toFixed(2),
         paidAmount: settledTotal.toFixed(2),
-        tenderedAmount: tenderedNumber.toFixed(2),
+        tenderedAmount: splitEnabled ? settledTotal.toFixed(2) : tenderedNumber.toFixed(2),
         changeAmount: settledChange.toFixed(2),
-        method: paymentMethod,
+        method: displayMethod,
       });
 
       onInvoiceCreated?.();
@@ -769,6 +821,9 @@ export function PosRegister({
     setPatientId('');
     resetVisit();
     setTenderedInput('');
+    setAccountId('');
+    setSplitEnabled(false);
+    setSplitLines([]);
     loadStandardVisit();
   };
 
@@ -1184,7 +1239,7 @@ export function PosRegister({
       {/* RIGHT PANEL: Live POS Order Slip & Checkout              */}
       {/* ======================================================== */}
       <div className="min-w-0 space-y-4 lg:sticky lg:top-[4.5rem] lg:self-start">
-        <Card className="flex flex-col overflow-hidden border-border shadow-none lg:h-[calc(100vh-5.5rem)] lg:max-h-[calc(100vh-5.5rem)]">
+        <Card className="flex flex-col overflow-hidden border-border shadow-none lg:max-h-[calc(100vh-5.5rem)]">
           <CardHeader className="flex shrink-0 flex-row items-center justify-between border-b pb-2.5">
             <div className="flex items-center gap-2">
               <CardTitle className="flex items-center gap-1.5 text-sm font-semibold">
@@ -1212,7 +1267,7 @@ export function PosRegister({
             ) : null}
           </CardHeader>
 
-          <CardContent className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden pt-3">
+          <CardContent className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pt-3">
             {error ? (
               <div className="shrink-0 rounded-md border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive flex items-center gap-2">
                 <AlertCircle className="size-4 shrink-0" />
@@ -1221,7 +1276,7 @@ export function PosRegister({
             ) : null}
 
             {/* Fixed standard fees + independently scrollable additional services */}
-            <div className="flex min-h-0 flex-1 flex-col">
+            <div className="flex shrink-0 flex-col">
               {cart.length === 0 ? (
                 <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/15 py-10 text-center text-muted-foreground">
                   <Receipt className="mb-1.5 size-8 opacity-40" />
@@ -1307,69 +1362,20 @@ export function PosRegister({
             </div>
 
             {/* Payment Method Selector */}
-            <div className="shrink-0 space-y-2.5 pt-1">
-              <Label className="text-xs font-medium text-muted-foreground">Payment Method</Label>
-              <div className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    ['CASH', 'Cash', Banknote],
-                    ['CARD_EXTERNAL', 'Card (POS)', CreditCard],
-                    ['BANK_TRANSFER', 'Bank Transfer', Building2],
-                  ] as const
-                ).map(([m, label, Icon]) => {
-                  const active = paymentMethod === m;
-                  return (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setPaymentMethod(m)}
-                      className={`relative flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs transition-all cursor-pointer ${active
-                        ? 'border-primary bg-primary/10 font-semibold text-primary'
-                        : 'border-border text-muted-foreground hover:bg-muted/50'
-                        }`}
-                    >
-                      <Icon className="size-3.5 shrink-0" />
-                      <span className="truncate">{label}</span>
-                      {active ? (
-                        <CheckCircle2 className="size-3.5 shrink-0 text-primary" />
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Cash Tender & Change Due Helper */}
-              {paymentMethod === 'CASH' ? (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/25 px-3 py-1.5 text-xs">
-                    <span className="shrink-0 text-muted-foreground">Amount Payable (LKR)</span>
-                    <Input
-                      type="number"
-                      value={tenderedInput}
-                      onChange={(e) => setTenderedInput(e.target.value)}
-                      placeholder={grandTotal.toFixed(2)}
-                      className="h-7 w-32 text-right font-mono text-xs"
-                    />
-                  </div>
-
-                  {/* Change Due Display */}
-                  <div
-                    className={`flex items-center justify-between rounded-xl border px-3 py-1.5 ${isShortCash
-                      ? 'border-destructive/30 bg-destructive/5'
-                      : 'border-emerald-500/25 bg-emerald-500/8'
-                      }`}
-                  >
-                    <span className="text-xs font-medium text-muted-foreground">Change Due</span>
-                    <span
-                      className={`font-mono text-sm font-bold ${isShortCash ? 'text-destructive' : 'text-emerald-600 dark:text-emerald-400'
-                        }`}
-                    >
-                      {isShortCash ? 'Insufficient Cash' : `LKR ${changeDue.toFixed(2)}`}
-                    </span>
-                  </div>
-                </div>
-              ) : null}
-            </div>
+            <CheckoutPaymentPanel
+              grandTotal={grandTotal}
+              paymentMethod={paymentMethod}
+              onPaymentMethodChange={setPaymentMethod}
+              accountId={accountId}
+              onAccountIdChange={setAccountId}
+              tenderedCash={tenderedInput}
+              onTenderedCashChange={setTenderedInput}
+              splitEnabled={splitEnabled}
+              onSplitEnabledChange={setSplitEnabled}
+              splitLines={splitLines}
+              onSplitLinesChange={setSplitLines}
+              cashInputLabel="Amount Payable (LKR)"
+            />
 
             {/* Action Buttons */}
             <div className="grid shrink-0 grid-cols-[1fr_auto] gap-2 pt-0.5">

@@ -22,6 +22,12 @@ import {
 } from 'lucide-react';
 import { PatientAvatar } from '@/components/patient-avatar';
 import { PrintDocumentDialog } from '@/components/print-document-button';
+import {
+  CheckoutPaymentPanel,
+  formatCheckoutMethods,
+  getSplitTotals,
+  type SplitPaymentLine,
+} from './CheckoutPaymentPanel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -254,7 +260,10 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
   // Cart & Payment
   const [cart, setCart] = useState<PosCartItem[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'CARD_EXTERNAL' | 'BANK_TRANSFER'>('CASH');
+  const [accountId, setAccountId] = useState('');
   const [tenderedCash, setTenderedCash] = useState('');
+  const [splitEnabled, setSplitEnabled] = useState(false);
+  const [splitLines, setSplitLines] = useState<SplitPaymentLine[]>([]);
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -467,6 +476,9 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
     setMultiPendingChoices([]);
     setCart([]);
     setTenderedCash('');
+    setAccountId('');
+    setSplitEnabled(false);
+    setSplitLines([]);
     setError(null);
   };
 
@@ -785,15 +797,68 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
       notify.validation(stockErr);
       return;
     }
-    if (isShortCash) {
+    if (!splitEnabled && isShortCash) {
       const msg = 'Tendered cash is less than the Grand Total.';
       setError(msg);
       notify.validation(msg);
       return;
     }
 
+    if (splitEnabled) {
+      const splitTotals = getSplitTotals(splitLines, grandTotal);
+      if (splitLines.length === 0 || splitTotals.hasInvalidLine) {
+        const msg = 'Enter a valid amount greater than zero for every payment line.';
+        setError(msg);
+        notify.validation(msg);
+        return;
+      }
+      if (splitTotals.isOverpaid) {
+        const msg = `Split payments (LKR ${splitTotals.allocated.toFixed(2)}) exceed the Grand Total (LKR ${grandTotal.toFixed(2)}).`;
+        setError(msg);
+        notify.validation(msg);
+        return;
+      }
+      if (!splitTotals.isBalanced) {
+        const msg = `Split payments must equal the Grand Total (LKR ${splitTotals.remaining.toFixed(2)} remaining).`;
+        setError(msg);
+        notify.validation(msg);
+        return;
+      }
+    }
+
     setProcessing(true);
     try {
+      const payload = splitEnabled
+        ? {
+            patientId: selectedPatient?.id || undefined,
+            customerName:
+              !selectedPatient && isOtcWalkIn
+                ? walkInCustomerName.trim() || undefined
+                : undefined,
+            appointmentId: selectedPending?.appointmentId || undefined,
+            invoiceType,
+            items: buildInvoiceItemsPayload(),
+            payments: splitLines.map((line) => ({
+              method: line.method,
+              amount: Number.parseFloat(line.amount).toFixed(2),
+              accountId: line.accountId || undefined,
+            })),
+            idempotencyKey: crypto.randomUUID(),
+          }
+        : {
+            patientId: selectedPatient?.id || undefined,
+            customerName:
+              !selectedPatient && isOtcWalkIn
+                ? walkInCustomerName.trim() || undefined
+                : undefined,
+            appointmentId: selectedPending?.appointmentId || undefined,
+            invoiceType,
+            items: buildInvoiceItemsPayload(),
+            method: paymentMethod,
+            accountId: accountId || undefined,
+            idempotencyKey: crypto.randomUUID(),
+          };
+
       const checkedOut = await api<{
         id: string;
         invoiceNumber: string;
@@ -803,21 +868,18 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
         payments: Array<{ id: string; receipt_number: string }>;
       }>('/clinic/invoices/checkout', {
         method: 'POST',
-        json: {
-          patientId: selectedPatient?.id || undefined,
-          customerName: !selectedPatient && isOtcWalkIn ? walkInCustomerName.trim() || undefined : undefined,
-          appointmentId: selectedPending?.appointmentId || undefined,
-          invoiceType,
-          items: buildInvoiceItemsPayload(),
-          method: paymentMethod,
-          idempotencyKey: crypto.randomUUID(),
-        },
+        json: payload,
       });
 
       const receipt = checkedOut.payments?.[0];
       const settledTotal = Number.parseFloat(checkedOut.invoiceTotal) || grandTotal;
       const settledChange =
-        paymentMethod === 'CASH' && tenderedNumber > settledTotal ? tenderedNumber - settledTotal : 0;
+        !splitEnabled && paymentMethod === 'CASH' && tenderedNumber > settledTotal
+          ? tenderedNumber - settledTotal
+          : 0;
+      const displayMethod = splitEnabled
+        ? formatCheckoutMethods(splitLines.map((l) => l.method))
+        : paymentMethod;
       setCompletedSale({
         invoiceId: checkedOut.id,
         invoiceNumber: checkedOut.invoiceNumber,
@@ -827,7 +889,7 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
         grandTotal: settledTotal.toFixed(2),
         paidAmount: settledTotal.toFixed(2),
         changeAmount: settledChange.toFixed(2),
-        method: paymentMethod,
+        method: displayMethod,
       });
 
       onInvoiceCreated?.();
@@ -1503,59 +1565,21 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
               </div>
 
               {/* Payment Method */}
-              <div className="space-y-2 pt-1">
-                <Label className="text-xs font-semibold">Payment Method</Label>
-                <div className="grid grid-cols-3 gap-2">
-                  {allowedMethods.map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setPaymentMethod(m)}
-                      className={`flex items-center justify-center gap-1.5 rounded-md border py-2 px-2 text-xs font-medium transition-colors ${
-                        paymentMethod === m
-                          ? 'border-primary bg-primary/10 text-primary'
-                          : 'border-border hover:bg-muted/50'
-                      }`}
-                    >
-                      {m === 'CASH' ? (
-                        <Banknote className="size-3.5" />
-                      ) : m === 'CARD_EXTERNAL' ? (
-                        <CreditCard className="size-3.5" />
-                      ) : (
-                        <Building2 className="size-3.5" />
-                      )}
-                      {m === 'CASH' ? 'Cash' : m === 'CARD_EXTERNAL' ? 'Card' : 'Bank'}
-                    </button>
-                  ))}
-                </div>
-
-                {paymentMethod === 'CASH' ? (
-                  <div className="grid grid-cols-2 gap-2 pt-1">
-                    <div>
-                      <Label className="text-[11px] text-muted-foreground">Cash Tendered</Label>
-                      <Input
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        value={tenderedCash}
-                        onChange={(e) => setTenderedCash(e.target.value)}
-                        placeholder={grandTotal.toFixed(2)}
-                        className="h-8 text-xs font-mono"
-                      />
-                    </div>
-                    <div className="flex flex-col justify-end rounded-md border bg-muted/30 px-2.5 py-1.5">
-                      <span className="text-[10px] text-muted-foreground">Change Due</span>
-                      <span
-                        className={`text-xs font-mono font-semibold ${
-                          isShortCash ? 'text-destructive' : 'text-emerald-600'
-                        }`}
-                      >
-                        {isShortCash ? 'Short cash' : `LKR ${changeDue.toFixed(2)}`}
-                      </span>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
+              <CheckoutPaymentPanel
+                grandTotal={grandTotal}
+                allowedMethods={allowedMethods}
+                paymentMethod={paymentMethod}
+                onPaymentMethodChange={setPaymentMethod}
+                accountId={accountId}
+                onAccountIdChange={setAccountId}
+                tenderedCash={tenderedCash}
+                onTenderedCashChange={setTenderedCash}
+                splitEnabled={splitEnabled}
+                onSplitEnabledChange={setSplitEnabled}
+                splitLines={splitLines}
+                onSplitLinesChange={setSplitLines}
+                cashInputLabel="Cash Tendered (LKR)"
+              />
 
               {/* Reception payment gate warning */}
               {receptionBlocked ? (
@@ -1587,7 +1611,13 @@ export function PharmacyLabPos({ onInvoiceCreated }: { onInvoiceCreated?: () => 
                 <Button
                   type="button"
                   className="flex-[2] text-xs font-semibold"
-                  disabled={processing || cart.length === 0 || !hasCustomerTarget || isShortCash || receptionBlocked}
+                  disabled={
+                    processing ||
+                    cart.length === 0 ||
+                    !hasCustomerTarget ||
+                    (!splitEnabled && isShortCash) ||
+                    receptionBlocked
+                  }
                   onClick={handleCheckout}
                 >
                   {processing ? 'Processing...' : `Pay & Issue (${invoiceType})`}

@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { ClinicContext } from '../clinic-context/clinic-context.service.js';
+import { FinanceLedgerService } from '../clinic-finance/finance-ledger.service.js';
 import { TenantSqlClient } from '../tenant-provisioning/tenant-sql.client.js';
 import type {
   CreateBrandDto,
@@ -184,7 +185,10 @@ function serializeStockItem(row: StockItemRow) {
 
 @Injectable()
 export class InventoryService {
-  constructor(private readonly sql: TenantSqlClient) { }
+  constructor(
+    private readonly sql: TenantSqlClient,
+    private readonly financeLedger: FinanceLedgerService,
+  ) { }
 
   async listSuppliers(ctx: ClinicContext, query: ListInventoryQueryDto) {
     return this.sql.withClient(async (client) => {
@@ -442,7 +446,10 @@ export class InventoryService {
             {
               amount: dto.amount,
               paymentMethod: dto.paymentMethod,
+              accountId: dto.accountId,
               referenceNo: dto.referenceNo,
+              bankName: dto.bankName,
+              payableDate: dto.payableDate,
             },
           ]
           : [];
@@ -459,13 +466,14 @@ export class InventoryService {
     return this.sql.withClient(async (client) => {
       await client.query('BEGIN');
       try {
-        const sup = await client.query<{ id: string }>(
-          `SELECT id FROM ${ctx.quotedSchema}.suppliers WHERE id = $1`,
+        const sup = await client.query<{ id: string; name: string }>(
+          `SELECT id, name FROM ${ctx.quotedSchema}.suppliers WHERE id = $1`,
           [supplierId],
         );
         if (sup.rowCount === 0) {
           throw new NotFoundException('Supplier not found');
         }
+        const supplierName = sup.rows[0].name;
 
         const targetGrnIds =
           dto.grnIds && dto.grnIds.length > 0
@@ -734,6 +742,17 @@ export class InventoryService {
               }
             } else {
               const id = randomUUID();
+              const methodUpper = line.paymentMethod.trim().toUpperCase();
+              const isCheque = methodUpper === 'CHEQUE';
+              const resolvedAccountId = isCheque
+                ? (line.accountId ?? null)
+                : await this.financeLedger.resolveAccountIdForMethod(
+                    client,
+                    ctx.quotedSchema,
+                    methodUpper,
+                    line.accountId,
+                  );
+
               const result = await client.query<{
                 id: string;
                 supplier_id: string;
@@ -747,8 +766,8 @@ export class InventoryService {
                 created_by: string;
               }>(
                 `INSERT INTO ${ctx.quotedSchema}.supplier_payments
-                   (id, supplier_id, grn_id, amount, payment_method, reference_no, notes, payment_batch_id, paid_at, created_by)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                   (id, supplier_id, grn_id, amount, payment_method, account_id, reference_no, notes, payment_batch_id, paid_at, created_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
                  RETURNING *`,
                 [
                   id,
@@ -756,6 +775,7 @@ export class InventoryService {
                   alloc.grnId,
                   take.toFixed(2),
                   line.paymentMethod.trim(),
+                  resolvedAccountId,
                   cleanOptional(line.referenceNo),
                   notes,
                   batchId,
@@ -764,6 +784,51 @@ export class InventoryService {
                 ],
               );
               const row = result.rows[0];
+
+              if (isCheque) {
+                const payableDate = (line.payableDate ?? paidAt.toISOString()).slice(0, 10);
+                await client.query(
+                  `INSERT INTO ${ctx.quotedSchema}.cheques (
+                    id, cheque_number, direction, party_type, party_id, party_name,
+                    bank_name, payable_date, amount, status, account_id,
+                    source_table, source_id, notes, created_by
+                  ) VALUES (
+                    $1, $2, 'OUTGOING', 'SUPPLIER', $3, $4,
+                    $5, $6::date, $7::numeric(14,2), 'IN_HAND', $8,
+                    'supplier_payments', $9, $10, $11
+                  )`,
+                  [
+                    randomUUID(),
+                    cleanOptional(line.referenceNo) ?? `CHQ-${row.id.slice(0, 8).toUpperCase()}`,
+                    supplierId,
+                    supplierName,
+                    cleanOptional(line.bankName) ?? 'Clinic Bank',
+                    payableDate,
+                    take.toFixed(2),
+                    resolvedAccountId,
+                    row.id,
+                    notes ?? `Supplier payment to ${supplierName}`,
+                    ctx.userId,
+                  ],
+                );
+              } else if (resolvedAccountId) {
+                await this.financeLedger.postTransaction(client, ctx.quotedSchema, {
+                  accountId: resolvedAccountId,
+                  txDate: paidAt,
+                  txCategory: 'SUPPLIER_PAYMENT',
+                  direction: 'DEBIT',
+                  amount: take,
+                  partyType: 'SUPPLIER',
+                  partyId: supplierId,
+                  partyName: supplierName,
+                  description: `Supplier payment to ${supplierName}${notes ? ` — ${notes}` : ''}`,
+                  externalReference: cleanOptional(line.referenceNo),
+                  sourceTable: 'supplier_payments',
+                  sourceId: row.id,
+                  createdBy: ctx.userId,
+                });
+              }
+
               insertedRows.push({
                 id: row.id,
                 supplierId: row.supplier_id,
@@ -1760,21 +1825,46 @@ export class InventoryService {
         }
 
         if (dto.payment && dto.payment.amount > 0) {
+          const spId = randomUUID();
+          const resolvedAccountId = await this.financeLedger.resolveAccountIdForMethod(
+            client,
+            ctx.quotedSchema,
+            dto.payment.paymentMethod,
+            dto.payment.accountId,
+          );
           await client.query(
             `INSERT INTO ${ctx.quotedSchema}.supplier_payments
-               (id, supplier_id, grn_id, amount, payment_method, reference_no, paid_at, created_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+               (id, supplier_id, grn_id, amount, payment_method, account_id, reference_no, paid_at, created_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
             [
-              randomUUID(),
+              spId,
               dto.supplierId,
               grnId,
               dto.payment.amount.toFixed(2),
               dto.payment.paymentMethod,
+              resolvedAccountId,
               cleanOptional(dto.payment.referenceNo),
               grnDate,
               ctx.userId,
             ],
           );
+          if (resolvedAccountId) {
+            await this.financeLedger.postTransaction(client, ctx.quotedSchema, {
+              accountId: resolvedAccountId,
+              txDate: grnDate,
+              txCategory: 'SUPPLIER_PAYMENT',
+              direction: 'DEBIT',
+              amount: Number(dto.payment.amount),
+              partyType: 'SUPPLIER',
+              partyId: dto.supplierId,
+              partyName: supplier.name,
+              description: `GRN payment (${grnNumber}) to ${supplier.name}`,
+              externalReference: cleanOptional(dto.payment.referenceNo) ?? grnNumber,
+              sourceTable: 'supplier_payments',
+              sourceId: spId,
+              createdBy: ctx.userId,
+            });
+          }
         }
 
         await client.query('COMMIT');

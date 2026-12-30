@@ -14,15 +14,19 @@ import {
   ClipboardList,
   FlaskConical,
   HeartPulse,
+  Landmark,
   LayoutDashboard,
   LogOut,
   Receipt,
+  Scale,
+  ScrollText,
   Settings,
   Settings2,
   Stethoscope,
   Store,
   Tag,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { HelloDocPatternOverlay } from '@/components/hellodoc-pattern-overlay';
 import { DOCTOR_THEME_LIST, useDoctorTheme } from '@/features/doctor/doctor-theme';
@@ -101,6 +105,14 @@ const clinicLabNav = [
   { title: 'Lab Expenses', to: '/lab/expenses', icon: Receipt },
 ] as const;
 
+const clinicFinanceNav = [
+  { title: 'Cash Drawer', to: '/finance/cash-drawer', icon: Wallet },
+  { title: 'Banks', to: '/finance/banks', icon: Landmark },
+  { title: 'Money Ledger', to: '/finance/ledger', icon: ScrollText },
+  { title: 'Cheques', to: '/finance/cheques', icon: Receipt },
+  { title: 'Outstanding', to: '/finance/outstanding', icon: Scale },
+] as const;
+
 const managerSettingsNav = [
   { title: 'SMS Settings', to: '/settings/notifications', icon: Settings2 },
   { title: 'Billing settings', to: '/settings/billing', icon: Settings2 },
@@ -153,6 +165,17 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
 
   const [labOpen, setLabOpen] = useState(isLabActive);
 
+  const financeNavItems =
+    user?.role === 'clinic_doctor' || user?.role === 'clinic_receptionist'
+      ? ([] as const)
+      : clinicFinanceNav;
+
+  const isFinanceActive = financeNavItems.some(
+    (item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`)
+  );
+
+  const [financeOpen, setFinanceOpen] = useState(isFinanceActive);
+
   const settingsNavItems =
     user?.role === 'clinic_doctor' ||
     user?.role === 'clinic_cashier' ||
@@ -179,6 +202,11 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
       location.pathname.startsWith('/inventory') || location.pathname.startsWith('/suppliers');
     if (!wasInventory && isNowInventory) {
       setInventoryOpen(true);
+    }
+    const wasFinance = prevPathRef.current.startsWith('/finance');
+    const isNowFinance = location.pathname.startsWith('/finance');
+    if (!wasFinance && isNowFinance) {
+      setFinanceOpen(true);
     }
     const wasLab = prevPathRef.current.startsWith('/lab');
     const isNowLab = location.pathname.startsWith('/lab');
@@ -346,6 +374,47 @@ export function AppSidebar({ clinicName }: { clinicName?: string | null }) {
                     <CollapsibleContent>
                       <SidebarMenuSub>
                         {labNavItems.map((item) => {
+                          const active =
+                            location.pathname === item.to ||
+                            location.pathname.startsWith(`${item.to}/`);
+                          return (
+                            <SidebarMenuSubItem key={item.title}>
+                              <SidebarMenuSubButton asChild isActive={active}>
+                                <Link to={item.to}>
+                                  <item.icon className="size-4" />
+                                  <span>{item.title}</span>
+                                </Link>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                          );
+                        })}
+                      </SidebarMenuSub>
+                    </CollapsibleContent>
+                  </SidebarMenuItem>
+                </Collapsible>
+              ) : null}
+
+              {financeNavItems.length > 0 ? (
+                <Collapsible
+                  open={financeOpen}
+                  onOpenChange={setFinanceOpen}
+                  className="group/collapsible"
+                >
+                  <SidebarMenuItem>
+                    <CollapsibleTrigger asChild>
+                      <SidebarMenuButton
+                        tooltip="Finance"
+                        isActive={isFinanceActive && !financeOpen}
+                        className={isFinanceActive ? 'cursor-pointer font-medium' : 'cursor-pointer'}
+                      >
+                        <Landmark className="size-4" />
+                        <span>Finance</span>
+                        <ChevronRight className="ml-auto size-4 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90 group-data-[collapsible=icon]:hidden" />
+                      </SidebarMenuButton>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <SidebarMenuSub>
+                        {financeNavItems.map((item) => {
                           const active =
                             location.pathname === item.to ||
                             location.pathname.startsWith(`${item.to}/`);

@@ -25,6 +25,11 @@ import {
 import { RegisterPage } from '@/pages/register-page';
 import { BillingReportsPage } from '@/pages/billing-reports-page';
 import { BillingSettingsPage } from '@/pages/billing-settings-page';
+import { FinanceBanksPage } from '@/pages/finance-banks-page';
+import { FinanceCashDrawerPage } from '@/pages/finance-cash-drawer-page';
+import { FinanceChequesPage } from '@/pages/finance-cheques-page';
+import { FinanceLedgerPage } from '@/pages/finance-ledger-page';
+import { FinanceOutstandingPage } from '@/pages/finance-outstanding-page';
 import { CashierAcceptPage } from '@/pages/cashier-accept-page';
 import { ChangePasswordPage } from '@/pages/change-password-page';
 import { InvoiceDetailPage } from '@/pages/invoice-detail-page';
@@ -149,6 +154,12 @@ export default function App() {
                     <Route path="/billing/services" element={<ServicesPage />} />
                     <Route path="/billing/payments" element={<PaymentsPage />} />
                     <Route path="/billing/reports" element={<BillingReportsPage />} />
+                    <Route path="/finance" element={<Navigate to="/finance/cash-drawer" replace />} />
+                    <Route path="/finance/cash-drawer" element={<FinanceCashDrawerPage />} />
+                    <Route path="/finance/banks" element={<FinanceBanksPage />} />
+                    <Route path="/finance/ledger" element={<FinanceLedgerPage />} />
+                    <Route path="/finance/cheques" element={<FinanceChequesPage />} />
+                    <Route path="/finance/outstanding" element={<FinanceOutstandingPage />} />
                     <Route path="/suppliers" element={<SupplierCashbookPage defaultTab="suppliers" />} />
                     <Route path="/suppliers/cashbook" element={<SupplierCashbookPage defaultTab="outstanding" />} />
                     <Route path="/suppliers/:id" element={<SupplierProfilePage />} />

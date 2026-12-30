@@ -13,6 +13,7 @@ import { ClinicDoctorsModule } from './clinic-doctors/clinic-doctors.module.js';
 import { ClinicAppointmentsModule } from './clinic-appointments/clinic-appointments.module.js';
 import { ClinicPatientsModule } from './clinic-patients/clinic-patients.module.js';
 import { ClinicBillingModule } from './clinic-billing/clinic-billing.module.js';
+import { ClinicFinanceModule } from './clinic-finance/clinic-finance.module.js';
 import { ClinicInventoryModule } from './clinic-inventory/clinic-inventory.module.js';
 import { ClinicLabModule } from './clinic-lab/clinic-lab.module.js';
 import { ClinicClinicalModule } from './clinic-clinical/clinic-clinical.module.js';
@@ -60,6 +61,7 @@ import { TenantProvisioningModule } from './tenant-provisioning/tenant-provision
     ClinicNotificationsModule,
     ClinicClinicalModule,
     ClinicBillingModule,
+    ClinicFinanceModule,
     ClinicInventoryModule,
     ClinicLabModule,
     ClinicSessionsModule,

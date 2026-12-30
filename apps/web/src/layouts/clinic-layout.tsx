@@ -157,6 +157,21 @@ function buildBreadcrumbs(pathname: string, title?: string): Crumb[] {
   if (pathname.startsWith('/billing/reports')) {
     return [{ label: 'Clinic', to: '/dashboard' }, { label: 'Billing reports' }];
   }
+  if (pathname.startsWith('/finance/cash-drawer')) {
+    return [{ label: 'Finance', to: '/finance/cash-drawer' }, { label: 'Cash Drawer' }];
+  }
+  if (pathname.startsWith('/finance/banks')) {
+    return [{ label: 'Finance', to: '/finance/cash-drawer' }, { label: 'Banks' }];
+  }
+  if (pathname.startsWith('/finance/ledger')) {
+    return [{ label: 'Finance', to: '/finance/cash-drawer' }, { label: 'Money Ledger' }];
+  }
+  if (pathname.startsWith('/finance/cheques')) {
+    return [{ label: 'Finance', to: '/finance/cash-drawer' }, { label: 'Cheques' }];
+  }
+  if (pathname.startsWith('/finance/outstanding')) {
+    return [{ label: 'Finance', to: '/finance/cash-drawer' }, { label: 'Outstanding' }];
+  }
   if (pathname.startsWith('/settings/billing')) {
     return [{ label: 'Settings', to: '/settings/notifications' }, { label: 'Billing' }];
   }

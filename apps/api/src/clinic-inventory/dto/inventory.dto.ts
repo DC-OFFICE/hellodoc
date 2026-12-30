@@ -129,9 +129,25 @@ export class SupplierPaymentLineDto {
 
   @IsOptional()
   @Transform(emptyToUndefined)
+  @IsUUID('4')
+  accountId?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   @MaxLength(100)
   referenceNo?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  @MaxLength(120)
+  bankName?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsISO8601()
+  payableDate?: string;
 }
 
 export class RecordSupplierPaymentDto {
@@ -159,9 +175,25 @@ export class RecordSupplierPaymentDto {
 
   @IsOptional()
   @Transform(emptyToUndefined)
+  @IsUUID('4')
+  accountId?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   @MaxLength(100)
   referenceNo?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  @MaxLength(120)
+  bankName?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsISO8601()
+  payableDate?: string;
 
   @IsOptional()
   @IsArray()
@@ -440,6 +472,11 @@ export class CreateGrnPaymentDto {
     message: 'Payment method must be CASH, CARD_EXTERNAL, or BANK_TRANSFER',
   })
   paymentMethod!: 'CASH' | 'CARD_EXTERNAL' | 'BANK_TRANSFER';
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsUUID('4')
+  accountId?: string;
 
   @IsOptional()
   @Transform(emptyToUndefined)

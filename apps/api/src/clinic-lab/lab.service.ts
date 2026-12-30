@@ -7,6 +7,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { ClinicContext } from '../clinic-context/clinic-context.service.js';
+import { FinanceLedgerService } from '../clinic-finance/finance-ledger.service.js';
 import { PrismaPlatformService } from '../platform/prisma-platform.service.js';
 import { syncPlatformLabTemplatesToSchema } from '../tenant-provisioning/lab-template-sync.js';
 import { TenantSqlClient } from '../tenant-provisioning/tenant-sql.client.js';
@@ -24,6 +25,7 @@ import type {
   ListLabExpensesQueryDto,
   ListLabOrdersQueryDto,
   ListLabServicesQueryDto,
+  MarkLabExpensePaidDto,
   SaveLabOrderResultDto,
   SetEncounterLabRequestsDto,
   UpdateLabExpenseDto,
@@ -95,6 +97,7 @@ type LabExpenseRow = {
   amount: string;
   payment_method: LabExpensePaymentMethod;
   payment_status: LabExpensePaymentStatus;
+  account_id?: string | null;
   notes: string | null;
   created_at: Date;
   updated_at: Date;
@@ -133,6 +136,7 @@ export class LabService {
   constructor(
     private readonly sql: TenantSqlClient,
     private readonly prisma: PrismaPlatformService,
+    private readonly financeLedger: FinanceLedgerService,
   ) { }
 
   async listLabServices(ctx: ClinicContext, query: ListLabServicesQueryDto) {
@@ -669,91 +673,216 @@ export class LabService {
 
   async createLabExpense(ctx: ClinicContext, dto: CreateLabExpenseDto) {
     return this.sql.withClient(async (client) => {
-      const id = randomUUID();
-      const res = await client.query<LabExpenseRow>(
-        `INSERT INTO ${ctx.quotedSchema}.lab_expenses
-           (id, expense_date, expense_type, title, vendor_name, invoice_ref_no, amount, payment_method, payment_status, notes, created_by)
-         VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-         RETURNING *`,
-        [
-          id,
-          dto.expenseDate.slice(0, 10),
-          dto.expenseType,
-          dto.title.trim(),
-          cleanOptional(dto.vendorName),
-          cleanOptional(dto.invoiceRefNo),
-          dto.amount.toFixed(2),
-          dto.paymentMethod,
-          dto.paymentStatus ?? 'PAID',
-          cleanOptional(dto.notes),
-          ctx.userId,
-        ],
-      );
-      return this.serializeLabExpense(res.rows[0]);
+      await client.query('BEGIN');
+      try {
+        const id = randomUUID();
+        const paymentStatus = dto.paymentStatus ?? 'PAID';
+        const resolvedAccountId =
+          paymentStatus === 'PAID' && dto.amount > 0
+            ? await this.financeLedger.resolveAccountIdForMethod(
+                client,
+                ctx.quotedSchema,
+                dto.paymentMethod,
+                dto.accountId,
+              )
+            : (dto.accountId ?? null);
+
+        const res = await client.query<LabExpenseRow>(
+          `INSERT INTO ${ctx.quotedSchema}.lab_expenses
+             (id, expense_date, expense_type, title, vendor_name, invoice_ref_no, amount, payment_method, payment_status, account_id, notes, created_by)
+           VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+           RETURNING *`,
+          [
+            id,
+            dto.expenseDate.slice(0, 10),
+            dto.expenseType,
+            dto.title.trim(),
+            cleanOptional(dto.vendorName),
+            cleanOptional(dto.invoiceRefNo),
+            dto.amount.toFixed(2),
+            dto.paymentMethod,
+            paymentStatus,
+            resolvedAccountId,
+            cleanOptional(dto.notes),
+            ctx.userId,
+          ],
+        );
+
+        if (paymentStatus === 'PAID' && dto.amount > 0 && resolvedAccountId) {
+          await this.financeLedger.postTransaction(client, ctx.quotedSchema, {
+            accountId: resolvedAccountId,
+            txDate: dto.expenseDate.slice(0, 10),
+            txCategory: 'LAB_EXPENSE',
+            direction: 'DEBIT',
+            amount: dto.amount,
+            partyType: 'OTHER',
+            partyName: cleanOptional(dto.vendorName),
+            description: `Lab expense: ${dto.title.trim()}`,
+            externalReference: cleanOptional(dto.invoiceRefNo),
+            sourceTable: 'lab_expenses',
+            sourceId: id,
+            createdBy: ctx.userId,
+          });
+        }
+
+        await client.query('COMMIT');
+        return this.serializeLabExpense(res.rows[0]);
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      }
     });
   }
 
   async updateLabExpense(ctx: ClinicContext, id: string, dto: UpdateLabExpenseDto) {
     return this.sql.withClient(async (client) => {
-      const existingRes = await client.query<LabExpenseRow>(
-        `SELECT * FROM ${ctx.quotedSchema}.lab_expenses WHERE id = $1`,
-        [id],
-      );
-      const current = existingRes.rows[0];
-      if (!current) {
-        throw new NotFoundException('Lab expense not found');
+      await client.query('BEGIN');
+      try {
+        const existingRes = await client.query<LabExpenseRow>(
+          `SELECT * FROM ${ctx.quotedSchema}.lab_expenses WHERE id = $1 FOR UPDATE`,
+          [id],
+        );
+        const current = existingRes.rows[0];
+        if (!current) {
+          throw new NotFoundException('Lab expense not found');
+        }
+
+        const currentDate =
+          current.expense_date instanceof Date
+            ? current.expense_date.toISOString().slice(0, 10)
+            : String(current.expense_date).slice(0, 10);
+
+        const nextStatus = dto.paymentStatus ?? current.payment_status;
+        const nextMethod = dto.paymentMethod ?? current.payment_method;
+        const nextAmount = dto.amount !== undefined ? dto.amount : Number(current.amount);
+        const nextDate = dto.expenseDate ? dto.expenseDate.slice(0, 10) : currentDate;
+        const nextTitle = dto.title !== undefined ? dto.title.trim() : current.title;
+        const nextVendor = dto.vendorName !== undefined ? cleanOptional(dto.vendorName) : current.vendor_name;
+        const nextRef = dto.invoiceRefNo !== undefined ? cleanOptional(dto.invoiceRefNo) : current.invoice_ref_no;
+
+        const resolvedAccountId =
+          nextStatus === 'PAID' && nextAmount > 0
+            ? await this.financeLedger.resolveAccountIdForMethod(
+                client,
+                ctx.quotedSchema,
+                nextMethod,
+                dto.accountId ?? current.account_id,
+              )
+            : (dto.accountId ?? current.account_id ?? null);
+
+        const res = await client.query<LabExpenseRow>(
+          `UPDATE ${ctx.quotedSchema}.lab_expenses
+           SET expense_date = $2::date,
+               expense_type = $3,
+               title = $4,
+               vendor_name = $5,
+               invoice_ref_no = $6,
+               amount = $7,
+               payment_method = $8,
+               payment_status = $9,
+               account_id = $10,
+               notes = $11,
+               updated_at = NOW()
+           WHERE id = $1
+           RETURNING *`,
+          [
+            id,
+            nextDate,
+            dto.expenseType ?? current.expense_type,
+            nextTitle,
+            nextVendor,
+            nextRef,
+            nextAmount.toFixed(2),
+            nextMethod,
+            nextStatus,
+            resolvedAccountId,
+            dto.notes !== undefined ? cleanOptional(dto.notes) : current.notes,
+          ],
+        );
+
+        if (nextStatus === 'PAID' && nextAmount > 0 && resolvedAccountId) {
+          await this.financeLedger.postTransaction(client, ctx.quotedSchema, {
+            accountId: resolvedAccountId,
+            txDate: nextDate,
+            txCategory: 'LAB_EXPENSE',
+            direction: 'DEBIT',
+            amount: nextAmount,
+            partyType: 'OTHER',
+            partyName: nextVendor,
+            description: `Lab expense: ${nextTitle}`,
+            externalReference: nextRef,
+            sourceTable: 'lab_expenses',
+            sourceId: id,
+            createdBy: ctx.userId,
+          });
+        }
+
+        await client.query('COMMIT');
+        return this.serializeLabExpense(res.rows[0]);
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
       }
-
-      const currentDate =
-        current.expense_date instanceof Date
-          ? current.expense_date.toISOString().slice(0, 10)
-          : String(current.expense_date).slice(0, 10);
-
-      const res = await client.query<LabExpenseRow>(
-        `UPDATE ${ctx.quotedSchema}.lab_expenses
-         SET expense_date = $2::date,
-             expense_type = $3,
-             title = $4,
-             vendor_name = $5,
-             invoice_ref_no = $6,
-             amount = $7,
-             payment_method = $8,
-             payment_status = $9,
-             notes = $10,
-             updated_at = NOW()
-         WHERE id = $1
-         RETURNING *`,
-        [
-          id,
-          dto.expenseDate ? dto.expenseDate.slice(0, 10) : currentDate,
-          dto.expenseType ?? current.expense_type,
-          dto.title !== undefined ? dto.title.trim() : current.title,
-          dto.vendorName !== undefined ? cleanOptional(dto.vendorName) : current.vendor_name,
-          dto.invoiceRefNo !== undefined ? cleanOptional(dto.invoiceRefNo) : current.invoice_ref_no,
-          dto.amount !== undefined ? dto.amount.toFixed(2) : current.amount,
-          dto.paymentMethod ?? current.payment_method,
-          dto.paymentStatus ?? current.payment_status,
-          dto.notes !== undefined ? cleanOptional(dto.notes) : current.notes,
-        ],
-      );
-      return this.serializeLabExpense(res.rows[0]);
     });
   }
 
-  async markLabExpensePaid(ctx: ClinicContext, id: string) {
+  async markLabExpensePaid(ctx: ClinicContext, id: string, dto?: MarkLabExpensePaidDto) {
     return this.sql.withClient(async (client) => {
-      const res = await client.query<LabExpenseRow>(
-        `UPDATE ${ctx.quotedSchema}.lab_expenses
-         SET payment_status = 'PAID',
-             updated_at = NOW()
-         WHERE id = $1
-         RETURNING *`,
-        [id],
-      );
-      if (!res.rows[0]) {
-        throw new NotFoundException('Lab expense not found');
+      await client.query('BEGIN');
+      try {
+        const existingRes = await client.query<LabExpenseRow>(
+          `SELECT * FROM ${ctx.quotedSchema}.lab_expenses WHERE id = $1 FOR UPDATE`,
+          [id],
+        );
+        const current = existingRes.rows[0];
+        if (!current) {
+          throw new NotFoundException('Lab expense not found');
+        }
+        const method = dto?.paymentMethod ?? current.payment_method;
+        const amount = Number(current.amount);
+        const resolvedAccountId =
+          amount > 0
+            ? await this.financeLedger.resolveAccountIdForMethod(
+                client,
+                ctx.quotedSchema,
+                method,
+                dto?.accountId ?? current.account_id,
+              )
+            : (dto?.accountId ?? current.account_id ?? null);
+
+        const res = await client.query<LabExpenseRow>(
+          `UPDATE ${ctx.quotedSchema}.lab_expenses
+           SET payment_status = 'PAID',
+               payment_method = $2,
+               account_id = $3,
+               updated_at = NOW()
+           WHERE id = $1
+           RETURNING *`,
+          [id, method, resolvedAccountId],
+        );
+
+        if (amount > 0 && resolvedAccountId) {
+          await this.financeLedger.postTransaction(client, ctx.quotedSchema, {
+            accountId: resolvedAccountId,
+            txCategory: 'LAB_EXPENSE',
+            direction: 'DEBIT',
+            amount,
+            partyType: 'OTHER',
+            partyName: current.vendor_name,
+            description: `Lab expense paid: ${current.title}`,
+            externalReference: current.invoice_ref_no,
+            sourceTable: 'lab_expenses',
+            sourceId: id,
+            createdBy: ctx.userId,
+          });
+        }
+
+        await client.query('COMMIT');
+        return this.serializeLabExpense(res.rows[0]);
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
       }
-      return this.serializeLabExpense(res.rows[0]);
     });
   }
 
@@ -928,6 +1057,7 @@ export class LabService {
       amount: Number(row.amount).toFixed(2),
       paymentMethod: row.payment_method,
       paymentStatus: row.payment_status,
+      accountId: row.account_id ?? null,
       notes: row.notes,
       createdAt: row.created_at.toISOString(),
       updatedAt: row.updated_at.toISOString(),

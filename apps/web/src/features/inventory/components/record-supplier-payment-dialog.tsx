@@ -19,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { FinanceAccountSelect } from '@/features/finance/finance-account-select';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
 import { SUPPLIER_PAYMENT_METHODS, type SupplierBill } from '../types';
@@ -36,6 +37,9 @@ type PaymentLine = {
   paymentMethod: string;
   amount: string;
   referenceNo: string;
+  accountId: string;
+  bankName: string;
+  payableDate: string;
 };
 
 type RecordSupplierPaymentDialogProps = {
@@ -61,12 +65,20 @@ export function RecordSupplierPaymentDialog({
   const [selectedGrnId, setSelectedGrnId] = useState<string>('NONE');
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<PaymentLine[]>([
-    { paymentMethod: 'CASH', amount: '', referenceNo: '' },
+    {
+      paymentMethod: 'CASH',
+      amount: '',
+      referenceNo: '',
+      accountId: '',
+      bankName: '',
+      payableDate: new Date().toISOString().slice(0, 10),
+    },
   ]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (!open) return;
+    const today = new Date().toISOString().slice(0, 10);
     if (grnTarget) {
       setSelectedGrnId(grnTarget.id);
       setLines([
@@ -74,11 +86,23 @@ export function RecordSupplierPaymentDialog({
           paymentMethod: 'CASH',
           amount: Number(grnTarget.outstandingAmount).toFixed(2),
           referenceNo: '',
+          accountId: '',
+          bankName: '',
+          payableDate: today,
         },
       ]);
     } else {
       setSelectedGrnId('NONE');
-      setLines([{ paymentMethod: 'CASH', amount: '', referenceNo: '' }]);
+      setLines([
+        {
+          paymentMethod: 'CASH',
+          amount: '',
+          referenceNo: '',
+          accountId: '',
+          bankName: '',
+          payableDate: today,
+        },
+      ]);
     }
     setNotes('');
   }, [open, grnTarget]);
@@ -89,7 +113,17 @@ export function RecordSupplierPaymentDialog({
   }, 0);
 
   const addLine = () => {
-    setLines((prev) => [...prev, { paymentMethod: 'BANK_TRANSFER', amount: '', referenceNo: '' }]);
+    setLines((prev) => [
+      ...prev,
+      {
+        paymentMethod: 'BANK_TRANSFER',
+        amount: '',
+        referenceNo: '',
+        accountId: '',
+        bankName: '',
+        payableDate: new Date().toISOString().slice(0, 10),
+      },
+    ]);
   };
 
   const removeLine = (index: number) => {
@@ -105,7 +139,13 @@ export function RecordSupplierPaymentDialog({
     const parsedLines = lines.map((l) => ({
       paymentMethod: l.paymentMethod,
       amount: Number(l.amount),
+      accountId:
+        l.paymentMethod === 'CREDIT_POOL' || !l.accountId ? undefined : l.accountId,
       referenceNo: l.referenceNo.trim() || undefined,
+      bankName:
+        l.paymentMethod === 'CHEQUE' ? l.bankName.trim() || undefined : undefined,
+      payableDate:
+        l.paymentMethod === 'CHEQUE' ? l.payableDate || undefined : undefined,
     }));
 
     if (parsedLines.some((l) => !Number.isFinite(l.amount) || l.amount <= 0)) {
@@ -277,6 +317,41 @@ export function RecordSupplierPaymentDialog({
                       </Button>
                     )}
                   </div>
+
+                  {line.paymentMethod !== 'CREDIT_POOL' && (
+                    <div className="col-span-12 space-y-1">
+                      <Label className="text-xs">
+                        {line.paymentMethod === 'CASH' ? 'Cash Drawer' : 'Bank Account'}
+                      </Label>
+                      <FinanceAccountSelect
+                        method={line.paymentMethod}
+                        accountType={line.paymentMethod === 'CASH' ? 'CASH' : 'BANK'}
+                        value={line.accountId}
+                        onChange={(accountId) => updateLine(index, { accountId })}
+                      />
+                    </div>
+                  )}
+
+                  {line.paymentMethod === 'CHEQUE' && (
+                    <>
+                      <div className="col-span-12 sm:col-span-6 space-y-1">
+                        <Label className="text-xs">Cheque Bank Name</Label>
+                        <Input
+                          placeholder="e.g. Commercial Bank"
+                          value={line.bankName}
+                          onChange={(e) => updateLine(index, { bankName: e.target.value })}
+                        />
+                      </div>
+                      <div className="col-span-12 sm:col-span-6 space-y-1">
+                        <Label className="text-xs">Payable Date</Label>
+                        <Input
+                          type="date"
+                          value={line.payableDate}
+                          onChange={(e) => updateLine(index, { payableDate: e.target.value })}
+                        />
+                      </div>
+                    </>
+                  )}
 
                   <div className="col-span-12 space-y-1">
                     <Label className="text-xs">Reference No (Cheque / Bank Ref)</Label>

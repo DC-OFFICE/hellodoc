@@ -52,6 +52,7 @@ import {
 import { TablePagination } from '@/components/ui/table-pagination';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { exportReport, type ExportableReport, type ExportFormat } from '@/features/billing/report-export';
+import { DoctorPayoutDialog } from '@/features/finance/doctor-payout-dialog';
 import { api, ApiError } from '@/lib/api';
 import { useClinicAuth } from '@/lib/auth';
 import { notify } from '@/lib/notify';
@@ -1235,69 +1236,32 @@ export function BillingReportsPage() {
         </CardContent>
       </Card>
 
-      {/* Mark as Paid Confirmation Dialog */}
-      <Dialog
+      {/* Doctor Payout Dialog (partial payouts, method, bank/cash account, history) */}
+      <DoctorPayoutDialog
         open={Boolean(confirmPayRow)}
         onOpenChange={(open) => {
           if (!open && !markingDoctorId) setConfirmPayRow(null);
         }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <CheckCircle2 className="size-5 text-primary" />
-              Confirm Payment Payout
-            </DialogTitle>
-            <DialogDescription>
-              Mark doctor consultation fee as paid for this period?
-            </DialogDescription>
-          </DialogHeader>
-          {confirmPayRow ? (
-            <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-sm">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">Doctor</span>
-                <span className="font-semibold text-foreground">
-                  {String(confirmPayRow.doctor ?? '—')}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">Period</span>
-                <span className="font-medium text-foreground tabular-nums">
-                  {shownReport?.from ? formatReportDate(shownReport.from) : ''} to{' '}
-                  {shownReport?.to ? formatReportDate(shownReport.to) : ''}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2">
-                <span className="text-muted-foreground">Consultation Fee</span>
-                <span className="font-bold text-foreground tabular-nums">
-                  LKR {String(confirmPayRow.consultation_fee ?? '0.00')}
-                </span>
-              </div>
-            </div>
-          ) : null}
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={Boolean(markingDoctorId)}
-              onClick={() => setConfirmPayRow(null)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={Boolean(markingDoctorId)}
-              onClick={() => {
-                if (confirmPayRow) void handleMarkDoctorPaid(confirmPayRow);
-              }}
-              className="gap-1.5 text-white! hover:text-white!"
-            >
-              <CheckCircle2 className="size-4" />
-              {markingDoctorId ? 'Saving…' : 'Confirm Mark as Paid'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        doctorId={confirmPayRow?.doctor_id ? String(confirmPayRow.doctor_id) : null}
+        doctorName={String(confirmPayRow?.doctor ?? '—')}
+        periodFrom={shownReport?.from ?? from}
+        periodTo={shownReport?.to ?? to}
+        defaultAmount={String(confirmPayRow?.consultation_fee ?? '0.00')}
+        onPaid={(doctorId, fullyPaid) => {
+          if (fullyPaid) {
+            setCategoryReport((prev) => {
+              if (!prev || prev.category !== 'doctors') return prev;
+              return {
+                ...prev,
+                rows: prev.rows.map((r) =>
+                  String(r.doctor_id) === doctorId ? { ...r, payment_status: 'PAID' } : r,
+                ),
+              };
+            });
+          }
+          setConfirmPayRow(null);
+        }}
+      />
     </div>
   );
 }
