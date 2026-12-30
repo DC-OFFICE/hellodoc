@@ -310,6 +310,9 @@ export function ClinicLayout({ title }: { title?: string }) {
         location.pathname.startsWith('/appointments/') ||
         location.pathname === '/notifications' ||
         location.pathname === '/billing/services' ||
+        location.pathname === '/billing/reports' ||
+        location.pathname.startsWith('/lab/') ||
+        location.pathname.startsWith('/settings') ||
         location.pathname === '/doctor/worklist' ||
         location.pathname === '/doctor/calendar' ||
         location.pathname.startsWith('/consultations/') ? (

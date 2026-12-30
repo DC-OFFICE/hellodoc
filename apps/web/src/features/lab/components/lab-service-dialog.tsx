@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2 } from 'lucide-react';
+import { FlaskConical, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -18,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { GLASS_ICON_CIRCLE, LIQUID_GLASS_SUBCARD } from '@/features/dashboard/glass';
 import { AddBrandDialog } from '@/features/inventory/components/add-brand-dialog';
 import { AddStockItemDialog } from '@/features/inventory/components/add-stock-item-dialog';
 import { SearchableSelect } from '@/features/inventory/components/searchable-select';
@@ -298,280 +300,335 @@ export function LabServiceDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{isEdit ? 'Edit Lab Service' : 'Add Lab Service'}</DialogTitle>
-        </DialogHeader>
+      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden rounded-3xl border-white/80 bg-white/90 p-0 shadow-2xl backdrop-blur-2xl sm:max-w-2xl dark:border-white/15 dark:bg-slate-900/90">
+        <form onSubmit={handleSubmit} className="flex max-h-[90vh] flex-col">
+          <DialogHeader className="border-b border-white/60 px-6 pt-6 pb-4 dark:border-white/10">
+            <div className="flex items-center gap-3">
+              <div className={GLASS_ICON_CIRCLE}>
+                <FlaskConical className="size-4 text-[#2563EB] dark:text-sky-400" />
+              </div>
+              <div>
+                <DialogTitle className="text-base font-semibold">
+                  {isEdit ? 'Edit Lab Service' : 'Add Lab Service'}
+                </DialogTitle>
+                <DialogDescription className="mt-0.5 text-xs">
+                  Configure lab test pricing, attached consumables, and additional cost lines.
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="lab-service-name">
-                Test Name <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="lab-service-name"
-                placeholder="e.g. Dengue NS1 Test"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
+          <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="lab-service-name" className="text-xs font-semibold">
+                  Test Name <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  id="lab-service-name"
+                  placeholder="e.g. Dengue NS1 Test"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="h-9 rounded-full border-white/80 bg-white/75 shadow-2xs dark:border-white/15 dark:bg-slate-950/55"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="lab-selling-price" className="text-xs font-semibold">
+                  Selling Price (LKR) <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  id="lab-selling-price"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={sellingPrice}
+                  onChange={(e) => setSellingPrice(e.target.value)}
+                  className="h-9 rounded-full border-white/80 bg-white/75 tabular-nums shadow-2xs dark:border-white/15 dark:bg-slate-950/55"
+                />
+              </div>
+
+              <div className="flex items-center justify-between rounded-full border border-white/75 bg-white/55 px-4 py-2 backdrop-blur-sm sm:col-span-3 dark:border-white/12 dark:bg-white/[0.04]">
+                <span className="text-xs font-medium text-muted-foreground">Service Code</span>
+                <span className="font-mono text-xs font-semibold text-foreground">
+                  {isEdit && service
+                    ? service.serviceCode
+                    : `Auto: LAB-${previewLabCodeTag(name)}-###`}
+                </span>
+              </div>
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="lab-selling-price">
-                Selling Price (LKR) <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="lab-selling-price"
-                type="number"
-                step="0.01"
-                min="0"
-                value={sellingPrice}
-                onChange={(e) => setSellingPrice(e.target.value)}
-              />
-            </div>
+            <div className={cn(LIQUID_GLASS_SUBCARD, 'overflow-hidden p-0 hover:bg-white/45 dark:hover:bg-white/[0.04]')}>
+              <div className="flex items-center justify-between border-b border-white/55 px-4 py-3 dark:border-white/10">
+                <div className="flex items-center gap-2">
+                  <h4 className="text-sm font-semibold text-foreground">Attached Lab Consumables</h4>
+                  {items.length > 0 ? (
+                    <span className="rounded-full bg-white/70 px-2 py-0.5 text-[11px] font-semibold text-muted-foreground tabular-nums dark:bg-white/10">
+                      {items.length}
+                    </span>
+                  ) : null}
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 cursor-pointer rounded-full border-white/80 bg-white/75 px-3 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+                  onClick={addItemRow}
+                >
+                  <Plus className="mr-1.5 h-3.5 w-3.5" />
+                  Add Item
+                </Button>
+              </div>
 
-            <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2 sm:col-span-3">
-              <span className="text-xs font-medium text-muted-foreground">Service Code</span>
-              <span className="font-mono text-xs font-semibold">
-                {isEdit && service
-                  ? service.serviceCode
-                  : `Auto: LAB-${previewLabCodeTag(name)}-###`}
-              </span>
-            </div>
-          </div>
-
-          <div className="space-y-2.5 rounded-lg border p-3.5">
-            <div className="flex items-center justify-between">
-              <h4 className="text-sm font-medium">Attached Lab Consumables</h4>
-              <Button type="button" variant="outline" size="sm" onClick={addItemRow}>
-                <Plus className="mr-1.5 h-3.5 w-3.5" />
-                Add Item
-              </Button>
-            </div>
-
-            {items.length === 0 ? (
-              <p className="py-2 text-center text-xs text-muted-foreground">
-                No consumables attached yet.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {items.map((row) => {
-                  const selected = consumableMap.get(row.stockItemId);
-                  const lineCost =
-                    (Number(row.quantity) || 0) * (selected ? Number(selected.buyingPrice) : 0);
-                  return (
-                    <div
-                      key={row.key}
-                      className="space-y-2 rounded-md bg-muted/30 p-2.5"
-                    >
-                      {!row.stockItemId && (
-                        <div className="flex items-center justify-between gap-2">
-                          {row.templateItemName ? (
-                            <span className="truncate text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                              Required: {row.templateItemName} ({row.measurementType}) · Not linked
-                            </span>
-                          ) : (
-                            <span className="text-[11px] text-muted-foreground">
-                              Not in inventory?
-                            </span>
-                          )}
-                          <Button
-                            type="button"
-                            variant="link"
-                            size="sm"
-                            className="h-auto shrink-0 whitespace-nowrap p-0 text-[11px] font-medium"
-                            onClick={() => {
-                              setAddStockTargetRowKey(row.key);
-                              setAddStockDefaults({
-                                name: row.templateItemName || '',
-                                category: 'LAB_CONSUMABLE',
-                                measurementType: row.measurementType || 'PCS',
-                              });
-                            }}
-                          >
-                            + Add to Inventory
-                          </Button>
-                        </div>
-                      )}
-                      <div className="grid grid-cols-12 items-center gap-2">
-                        <div className="col-span-12 sm:col-span-6">
-                          <SearchableSelect
-                            value={row.stockItemId}
-                            onValueChange={(val) =>
-                              setItems((prev) =>
-                                prev.map((r) =>
-                                  r.key === row.key ? { ...r, stockItemId: val } : r,
-                                ),
-                              )
-                            }
-                            options={consumables.map((c) => ({
-                              value: c.id,
-                              label: `${c.name} (${c.brandName}) · LKR ${c.buyingPrice}/${c.measurementType}`,
-                            }))}
-                            placeholder={
-                              row.templateItemName
-                                ? `Link stock for "${row.templateItemName}"...`
-                                : consumables.length
-                                  ? 'Select lab consumable'
-                                  : 'No LAB_CONSUMABLE items in Stock Master'
-                            }
-                            searchPlaceholder="Search consumable..."
-                          />
-                        </div>
-                        <div className="col-span-5 sm:col-span-2">
-                          <Input
-                            type="number"
-                            step="0.01"
-                            min="0.01"
-                            placeholder="Qty"
-                            value={row.quantity}
-                            onChange={(e) =>
-                              setItems((prev) =>
-                                prev.map((r) =>
-                                  r.key === row.key ? { ...r, quantity: e.target.value } : r,
-                                ),
-                              )
-                            }
-                          />
-                        </div>
-                        <div className="col-span-5 text-right font-mono text-xs text-muted-foreground sm:col-span-3">
-                          LKR {lineCost.toFixed(2)}
-                        </div>
-                        <div className="col-span-2 text-right sm:col-span-1">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-destructive"
-                            onClick={() => removeItemRow(row.key)}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
+              {items.length === 0 ? (
+                <p className="px-4 py-5 text-center text-xs text-muted-foreground">
+                  No consumables attached yet.
+                </p>
+              ) : (
+                <div className="divide-y divide-white/50 dark:divide-white/10">
+                  {items.map((row) => {
+                    const selected = consumableMap.get(row.stockItemId);
+                    const lineCost =
+                      (Number(row.quantity) || 0) * (selected ? Number(selected.buyingPrice) : 0);
+                    return (
+                      <div
+                        key={row.key}
+                        className="space-y-2 px-4 py-3 transition-colors hover:bg-white/40 dark:hover:bg-white/[0.03]"
+                      >
+                        {!row.stockItemId && (
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            {row.templateItemName ? (
+                              <span className="inline-flex min-w-0 items-center gap-1.5 truncate text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                                <span className="size-1.5 shrink-0 rounded-full bg-amber-500" />
+                                <span className="truncate">
+                                  Required: {row.templateItemName} ({row.measurementType}) · Not linked
+                                </span>
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-muted-foreground">
+                                Not in inventory?
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              className="inline-flex shrink-0 cursor-pointer items-center rounded-full border border-[#2563EB]/20 bg-[#2563EB]/10 px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap text-[#2563EB] transition-colors hover:bg-[#2563EB]/15 dark:border-sky-400/25 dark:bg-sky-400/10 dark:text-sky-300"
+                              onClick={() => {
+                                setAddStockTargetRowKey(row.key);
+                                setAddStockDefaults({
+                                  name: row.templateItemName || '',
+                                  category: 'LAB_CONSUMABLE',
+                                  measurementType: row.measurementType || 'PCS',
+                                });
+                              }}
+                            >
+                              + Add to Inventory
+                            </button>
+                          </div>
+                        )}
+                        <div className="grid grid-cols-12 items-center gap-2">
+                          <div className="col-span-12 sm:col-span-6">
+                            <SearchableSelect
+                              value={row.stockItemId}
+                              onValueChange={(val) =>
+                                setItems((prev) =>
+                                  prev.map((r) =>
+                                    r.key === row.key ? { ...r, stockItemId: val } : r,
+                                  ),
+                                )
+                              }
+                              options={consumables.map((c) => ({
+                                value: c.id,
+                                label: `${c.name} (${c.brandName}) · LKR ${c.buyingPrice}/${c.measurementType}`,
+                              }))}
+                              placeholder={
+                                row.templateItemName
+                                  ? `Link stock for "${row.templateItemName}"...`
+                                  : consumables.length
+                                    ? 'Select lab consumable'
+                                    : 'No LAB_CONSUMABLE items in Stock Master'
+                              }
+                              searchPlaceholder="Search consumable..."
+                              triggerClassName="rounded-full border-white/80 bg-white/80 shadow-2xs dark:border-white/15 dark:bg-slate-950/55"
+                            />
+                          </div>
+                          <div className="col-span-5 sm:col-span-2">
+                            <Input
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              placeholder="Qty"
+                              value={row.quantity}
+                              onChange={(e) =>
+                                setItems((prev) =>
+                                  prev.map((r) =>
+                                    r.key === row.key ? { ...r, quantity: e.target.value } : r,
+                                  ),
+                                )
+                              }
+                              className="h-9 rounded-full border-white/80 bg-white/80 tabular-nums dark:border-white/15 dark:bg-slate-950/55"
+                            />
+                          </div>
+                          <div className="col-span-5 text-right font-mono text-xs text-muted-foreground tabular-nums sm:col-span-3">
+                            LKR {lineCost.toFixed(2)}
+                          </div>
+                          <div className="col-span-2 text-right sm:col-span-1">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 cursor-pointer rounded-full text-destructive hover:bg-destructive/10"
+                              onClick={() => removeItemRow(row.key)}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-2.5 rounded-lg border p-3.5">
-            <div className="flex items-center justify-between">
-              <h4 className="text-sm font-medium">Additional Cost Lines</h4>
-              <Button type="button" variant="outline" size="sm" onClick={addCostRow}>
-                <Plus className="mr-1.5 h-3.5 w-3.5" />
-                Add Additional
-              </Button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
-            {additionalCosts.length === 0 ? (
-              <p className="py-2 text-center text-xs text-muted-foreground">
-                No additional cost lines added.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {additionalCosts.map((row) => (
-                  <div
-                    key={row.key}
-                    className="grid grid-cols-12 items-center gap-2 rounded-md bg-muted/30 p-2"
-                  >
-                    <div className="col-span-12 sm:col-span-4">
-                      <Select
-                        value={row.costType}
-                        onValueChange={(val) =>
-                          setAdditionalCosts((prev) =>
-                            prev.map((r) =>
-                              r.key === row.key
-                                ? { ...r, costType: val as LabAdditionalCostType }
-                                : r,
-                            ),
-                          )
-                        }
-                      >
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {LAB_ADDITIONAL_COST_TYPES.map((t) => (
-                            <SelectItem key={t.value} value={t.value}>
-                              {t.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="col-span-6 sm:col-span-4">
-                      <Input
-                        placeholder="Note (optional)"
-                        value={row.label}
-                        onChange={(e) =>
-                          setAdditionalCosts((prev) =>
-                            prev.map((r) =>
-                              r.key === row.key ? { ...r, label: e.target.value } : r,
-                            ),
-                          )
-                        }
-                      />
-                    </div>
-                    <div className="col-span-4 sm:col-span-3">
-                      <Input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        placeholder="Amount"
-                        value={row.amount}
-                        onChange={(e) =>
-                          setAdditionalCosts((prev) =>
-                            prev.map((r) =>
-                              r.key === row.key ? { ...r, amount: e.target.value } : r,
-                            ),
-                          )
-                        }
-                      />
-                    </div>
-                    <div className="col-span-2 text-right sm:col-span-1">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-destructive"
-                        onClick={() => removeCostRow(row.key)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-                ))}
+            <div className={cn(LIQUID_GLASS_SUBCARD, 'overflow-hidden p-0 hover:bg-white/45 dark:hover:bg-white/[0.04]')}>
+              <div className="flex items-center justify-between border-b border-white/55 px-4 py-3 dark:border-white/10">
+                <div className="flex items-center gap-2">
+                  <h4 className="text-sm font-semibold text-foreground">Additional Cost Lines</h4>
+                  {additionalCosts.length > 0 ? (
+                    <span className="rounded-full bg-white/70 px-2 py-0.5 text-[11px] font-semibold text-muted-foreground tabular-nums dark:bg-white/10">
+                      {additionalCosts.length}
+                    </span>
+                  ) : null}
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 cursor-pointer rounded-full border-white/80 bg-white/75 px-3 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+                  onClick={addCostRow}
+                >
+                  <Plus className="mr-1.5 h-3.5 w-3.5" />
+                  Add Additional
+                </Button>
               </div>
-            )}
+
+              {additionalCosts.length === 0 ? (
+                <p className="px-4 py-5 text-center text-xs text-muted-foreground">
+                  No additional cost lines added.
+                </p>
+              ) : (
+                <div className="divide-y divide-white/50 dark:divide-white/10">
+                  {additionalCosts.map((row) => (
+                    <div
+                      key={row.key}
+                      className="grid grid-cols-12 items-center gap-2 px-4 py-3 transition-colors hover:bg-white/40 dark:hover:bg-white/[0.03]"
+                    >
+                      <div className="col-span-12 sm:col-span-4">
+                        <Select
+                          value={row.costType}
+                          onValueChange={(val) =>
+                            setAdditionalCosts((prev) =>
+                              prev.map((r) =>
+                                r.key === row.key
+                                  ? { ...r, costType: val as LabAdditionalCostType }
+                                  : r,
+                              ),
+                            )
+                          }
+                        >
+                          <SelectTrigger className="h-9 rounded-full border-white/80 bg-white/80 dark:border-white/15 dark:bg-slate-950/55">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent className="rounded-2xl border-white/80 bg-white/95 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/95">
+                            {LAB_ADDITIONAL_COST_TYPES.map((t) => (
+                              <SelectItem key={t.value} value={t.value} className="rounded-xl">
+                                {t.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="col-span-6 sm:col-span-4">
+                        <Input
+                          placeholder="Note (optional)"
+                          value={row.label}
+                          onChange={(e) =>
+                            setAdditionalCosts((prev) =>
+                              prev.map((r) =>
+                                r.key === row.key ? { ...r, label: e.target.value } : r,
+                              ),
+                            )
+                          }
+                          className="h-9 rounded-full border-white/80 bg-white/80 dark:border-white/15 dark:bg-slate-950/55"
+                        />
+                      </div>
+                      <div className="col-span-4 sm:col-span-3">
+                        <Input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          placeholder="Amount"
+                          value={row.amount}
+                          onChange={(e) =>
+                            setAdditionalCosts((prev) =>
+                              prev.map((r) =>
+                                r.key === row.key ? { ...r, amount: e.target.value } : r,
+                              ),
+                            )
+                          }
+                          className="h-9 rounded-full border-white/80 bg-white/80 tabular-nums dark:border-white/15 dark:bg-slate-950/55"
+                        />
+                      </div>
+                      <div className="col-span-2 text-right sm:col-span-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 cursor-pointer rounded-full text-destructive hover:bg-destructive/10"
+                          onClick={() => removeCostRow(row.key)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/20 p-3.5 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 border-t border-white/60 bg-white/55 px-6 py-3 backdrop-blur-sm sm:grid-cols-4 dark:border-white/10 dark:bg-white/[0.03]">
             <div>
-              <p className="text-xs text-muted-foreground">Items Cost</p>
-              <p className="font-mono text-sm font-semibold">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Items Cost
+              </p>
+              <p className="mt-0.5 font-mono text-sm font-semibold tabular-nums">
                 LKR {preview.itemsCost.toFixed(2)}
               </p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">Additional Cost</p>
-              <p className="font-mono text-sm font-semibold">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Additional Cost
+              </p>
+              <p className="mt-0.5 font-mono text-sm font-semibold tabular-nums">
                 LKR {preview.additionalTotal.toFixed(2)}
               </p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">Total Test Cost</p>
-              <p className="font-mono text-sm font-semibold">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Total Test Cost
+              </p>
+              <p className="mt-0.5 font-mono text-sm font-semibold tabular-nums">
                 LKR {preview.totalCost.toFixed(2)}
               </p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">Estimated Profit</p>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Estimated Profit
+              </p>
               <p
                 className={cn(
-                  'font-mono text-sm font-bold',
+                  'mt-0.5 font-mono text-sm font-bold tabular-nums',
                   preview.profit >= 0
                     ? 'text-emerald-600 dark:text-emerald-400'
                     : 'text-destructive',
@@ -582,16 +639,21 @@ export function LabServiceDialog({
             </div>
           </div>
 
-          <DialogFooter>
+          <DialogFooter className="gap-2 border-t border-white/60 bg-white/40 px-6 py-4 dark:border-white/10 dark:bg-white/[0.02]">
             <Button
               type="button"
               variant="outline"
+              className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 dark:border-white/15 dark:bg-white/[0.06]"
               onClick={() => onOpenChange(false)}
               disabled={submitting}
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={submitting}>
+            <Button
+              type="submit"
+              disabled={submitting}
+              className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-5 font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
+            >
               {submitting ? 'Saving...' : isEdit ? 'Update Lab Service' : 'Save Lab Service'}
             </Button>
           </DialogFooter>

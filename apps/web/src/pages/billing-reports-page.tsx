@@ -50,7 +50,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { TablePagination } from '@/components/ui/table-pagination';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { GLASS_ICON_CIRCLE, LIQUID_GLASS_CARD } from '@/features/dashboard/glass';
 import { exportReport, type ExportableReport, type ExportFormat } from '@/features/billing/report-export';
 import { DoctorPayoutDialog } from '@/features/finance/doctor-payout-dialog';
 import { api, ApiError } from '@/lib/api';
@@ -458,43 +458,358 @@ export function BillingReportsPage() {
         </p>
       </div>
 
-      <Tabs
-        value={category}
-        onValueChange={(value) => {
-          const next = value as Category;
-          setCategory(next);
-          void load(next);
-        }}
-      >
-        <TabsList className="h-auto flex-wrap">
-          {categories.map((c) => (
-            <TabsTrigger key={c.id} value={c.id}>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {categories.map((c) => {
+          const isSelected = category === c.id;
+          return (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => {
+                setCategory(c.id);
+                void load(c.id);
+              }}
+              className={cn(
+                'cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all',
+                isSelected
+                  ? 'bg-[#2563EB] text-white shadow-xs'
+                  : 'border border-white/75 bg-white/65 text-slate-700 hover:bg-white dark:border-white/12 dark:bg-white/[0.06] dark:text-slate-200 dark:hover:bg-white/[0.1]',
+              )}
+            >
               {c.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+            </button>
+          );
+        })}
+      </div>
 
-      <Card className="overflow-hidden shadow-none">
-        <CardHeader className="gap-4 border-0 pb-4 lg:flex-row lg:items-end lg:justify-between">
+      {category !== 'collections' && shownReport ? (() => {
+        const byLabel = new Map(shownReport.summary.map((item) => [item.label, item.value]));
+
+        type ReportKpi = {
+          label: string;
+          value: string;
+          title?: string;
+          icon: typeof Banknote;
+          hero?: boolean;
+          tint?: string;
+          iconColor?: string;
+          meta?: Array<{ label: string; value: string; title?: string; accent?: string }>;
+        };
+
+        let kpis: ReportKpi[] = [];
+        if (category === 'doctor-revenue') {
+          const invoiced = byLabel.get('Invoiced (LKR)') ?? '0.00';
+          const cash = byLabel.get('Cash (LKR)') ?? '0.00';
+          const card = byLabel.get('Card (LKR)') ?? '0.00';
+          const bank = byLabel.get('Bank transfers (LKR)') ?? '0.00';
+          const docFee = byLabel.get('Doctor Consultation Fee (LKR)') ?? '0.00';
+          const clinicFee = byLabel.get('Clinic / Facility Fee (LKR)') ?? '0.00';
+          const additionalFee = byLabel.get('Additional Services Fee (LKR)') ?? '0.00';
+          kpis = [
+            {
+              label: 'Invoiced (LKR)',
+              value: formatCompactMoney(invoiced),
+              title: `LKR ${invoiced}`,
+              icon: Banknote,
+              hero: true,
+              meta: [
+                { label: 'Cash', value: formatCompactMoney(cash), title: `LKR ${cash}` },
+                { label: 'Card', value: formatCompactMoney(card), title: `LKR ${card}` },
+                { label: 'Bank', value: formatCompactMoney(bank), title: `LKR ${bank}` },
+              ],
+            },
+            {
+              label: 'Doctor Consultation Fee (LKR)',
+              value: formatCompactMoney(docFee),
+              title: `LKR ${docFee}`,
+              icon: Stethoscope,
+              tint: 'border-emerald-500/25 bg-emerald-500/[0.06] dark:bg-emerald-500/[0.08]',
+              iconColor: 'text-emerald-600 dark:text-emerald-400',
+              meta: [
+                { label: 'Clinic', value: formatCompactMoney(clinicFee), title: `LKR ${clinicFee}` },
+                { label: 'Additional', value: formatCompactMoney(additionalFee), title: `LKR ${additionalFee}` },
+              ],
+            },
+          ];
+        } else if (category === 'session-collections') {
+          const sessionsCount = byLabel.get('Sessions') ?? '0';
+          const invoiced = byLabel.get('Invoiced (LKR)') ?? '0.00';
+          const cash = byLabel.get('Cash (LKR)') ?? '0.00';
+          const card = byLabel.get('Card (LKR)') ?? '0.00';
+          const bank = byLabel.get('Bank transfers (LKR)') ?? '0.00';
+          const totalCollections = byLabel.get('Total collections (LKR)') ?? '0.00';
+          kpis = [
+            {
+              label: 'Total collections (LKR)',
+              value: formatCompactMoney(totalCollections),
+              title: `LKR ${totalCollections}`,
+              icon: Coins,
+              hero: true,
+              meta: [{ label: 'Sessions', value: sessionsCount }],
+            },
+            {
+              label: 'Invoiced (LKR)',
+              value: formatCompactMoney(invoiced),
+              title: `LKR ${invoiced}`,
+              icon: Banknote,
+              tint: 'border-emerald-500/25 bg-emerald-500/[0.06] dark:bg-emerald-500/[0.08]',
+              iconColor: 'text-emerald-600 dark:text-emerald-400',
+              meta: [
+                { label: 'Cash', value: formatCompactMoney(cash), title: `LKR ${cash}` },
+                { label: 'Card', value: formatCompactMoney(card), title: `LKR ${card}` },
+                { label: 'Bank', value: formatCompactMoney(bank), title: `LKR ${bank}` },
+              ],
+            },
+            {
+              label: 'Sessions',
+              value: sessionsCount,
+              icon: CalendarDays,
+              tint: 'border-violet-500/25 bg-violet-500/[0.06] dark:bg-violet-500/[0.08]',
+              iconColor: 'text-violet-600 dark:text-violet-400',
+              meta: [{ label: 'In selected period', value: '' }],
+            },
+          ];
+        } else if (category === 'invoices') {
+          const totalInvoices = byLabel.get('Invoices') ?? '0';
+          const issued = byLabel.get('Issued') ?? '0';
+          const drafts = byLabel.get('Drafts') ?? '0';
+          const issuedTotal = byLabel.get('Issued total (LKR)') ?? '0.00';
+          const paid = byLabel.get('Paid (LKR)') ?? '0.00';
+          const outstanding = byLabel.get('Outstanding (LKR)') ?? '0.00';
+          const draftsTotal = shownReport.rows.reduce((sum, r) => {
+            if (r.status !== 'DRAFT') return sum;
+            const amt = parseFloat(String(r.total ?? '0'));
+            return sum + (Number.isFinite(amt) ? amt : 0);
+          }, 0);
+          const totalOutstanding = (parseFloat(outstanding) || 0) + draftsTotal;
+          const combinedTotal = (parseFloat(issuedTotal) || 0) + draftsTotal;
+          kpis = [
+            {
+              label: 'Invoice Total (LKR)',
+              value: formatCompactMoney(combinedTotal),
+              title: `LKR ${combinedTotal.toFixed(2)}`,
+              icon: Coins,
+              hero: true,
+              meta: [
+                { label: 'Paid', value: formatCompactMoney(paid), title: `LKR ${paid}` },
+                {
+                  label: 'Outstanding',
+                  value: formatCompactMoney(totalOutstanding),
+                  title: `LKR ${totalOutstanding.toFixed(2)}`,
+                },
+              ],
+            },
+            {
+              label: 'Total Invoices',
+              value: totalInvoices,
+              icon: FileText,
+              tint: 'border-emerald-500/25 bg-emerald-500/[0.06] dark:bg-emerald-500/[0.08]',
+              iconColor: 'text-emerald-600 dark:text-emerald-400',
+              meta: [
+                { label: 'Issued', value: issued },
+                { label: 'Drafts', value: drafts },
+              ],
+            },
+          ];
+        } else if (category === 'appointments') {
+          const totalAppts = byLabel.get('Appointments') ?? '0';
+          const confirmed = byLabel.get('Confirmed') ?? '0';
+          const checkedIn = byLabel.get('Checked in') ?? '0';
+          const completed = byLabel.get('Completed consultations') ?? '0';
+          const cancelled = byLabel.get('Cancelled') ?? '0';
+          const rescheduled = byLabel.get('Rescheduled') ?? '0';
+          const changesTotal = (Number(cancelled) || 0) + (Number(rescheduled) || 0);
+          kpis = [
+            {
+              label: 'Total Appointments',
+              value: totalAppts,
+              icon: CalendarDays,
+              hero: true,
+              meta: [
+                { label: 'Confirmed', value: confirmed },
+                { label: 'Checked in', value: checkedIn },
+                { label: 'Completed', value: completed },
+              ],
+            },
+            {
+              label: 'Cancelled & Rescheduled',
+              value: String(changesTotal),
+              icon: AlertTriangle,
+              tint: 'border-amber-500/25 bg-amber-500/[0.06] dark:bg-amber-500/[0.08]',
+              iconColor: 'text-amber-600 dark:text-amber-400',
+              meta: [
+                { label: 'Cancelled', value: cancelled },
+                { label: 'Rescheduled', value: rescheduled },
+              ],
+            },
+          ];
+        } else if (category === 'doctors') {
+          const doctorsCount = byLabel.get('Doctors') ?? '0';
+          const sessionsCount = byLabel.get('Sessions') ?? '0';
+          const appointmentsCount = byLabel.get('Appointments') ?? '0';
+          const completedCount = byLabel.get('Completed consultations') ?? '0';
+          const invoiced = byLabel.get('Invoiced (LKR)') ?? '0.00';
+          const docFee = byLabel.get('Doctor Consultation Fee (LKR)') ?? '0.00';
+          kpis = [
+            {
+              label: 'Doctors',
+              value: doctorsCount,
+              icon: Stethoscope,
+              hero: true,
+              meta: [
+                { label: 'Sessions', value: sessionsCount },
+                { label: 'Appointments', value: appointmentsCount },
+                { label: 'Completed', value: completedCount },
+              ],
+            },
+            {
+              label: 'Invoiced (LKR)',
+              value: formatCompactMoney(invoiced),
+              title: `LKR ${invoiced}`,
+              icon: Banknote,
+              tint: 'border-emerald-500/25 bg-emerald-500/[0.06] dark:bg-emerald-500/[0.08]',
+              iconColor: 'text-emerald-600 dark:text-emerald-400',
+              meta: [
+                {
+                  label: 'Doctor Consultation Fee',
+                  value: formatCompactMoney(docFee),
+                  title: `LKR ${docFee}`,
+                },
+              ],
+            },
+          ];
+        } else if (category === 'patients') {
+          const patientsCount = byLabel.get('Patients') ?? '0';
+          const newRegs = byLabel.get('New registrations') ?? '0';
+          const appointmentsCount = byLabel.get('Appointments') ?? '0';
+          const invoiced = byLabel.get('Invoiced (LKR)') ?? '0.00';
+          kpis = [
+            {
+              label: 'Patients',
+              value: patientsCount,
+              icon: Users,
+              hero: true,
+              meta: [
+                { label: 'New registrations', value: newRegs },
+                { label: 'Appointments', value: appointmentsCount },
+              ],
+            },
+            {
+              label: 'Invoiced (LKR)',
+              value: formatCompactMoney(invoiced),
+              title: `LKR ${invoiced}`,
+              icon: Banknote,
+              tint: 'border-emerald-500/25 bg-emerald-500/[0.06] dark:bg-emerald-500/[0.08]',
+              iconColor: 'text-emerald-600 dark:text-emerald-400',
+              meta: [{ label: 'Total billed in period', value: '' }],
+            },
+          ];
+        }
+
+        if (kpis.length === 0) return null;
+        return (
+          <div
+            className={cn(
+              'grid grid-cols-1 gap-3 sm:gap-4',
+              kpis.length === 3 ? 'md:grid-cols-3' : 'md:grid-cols-2',
+            )}
+          >
+            {kpis.map((kpi) => {
+              const Icon = kpi.icon;
+              return (
+                <Card
+                  key={kpi.label}
+                  className={cn(
+                    kpi.hero
+                      ? 'rounded-3xl border border-white/30 bg-gradient-to-br from-[#2563EB] via-[#2563EB] to-[#0EA5E9] text-white shadow-[0_14px_34px_rgba(37,99,235,0.25)] ring-1 ring-white/20 backdrop-blur-xl transition-all duration-200'
+                      : cn(LIQUID_GLASS_CARD, kpi.tint),
+                  )}
+                >
+                  <CardContent className="flex items-center gap-3.5 p-4 sm:p-5">
+                    <div
+                      className={cn(
+                        kpi.hero
+                          ? 'flex size-10 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white backdrop-blur-md'
+                          : cn(GLASS_ICON_CIRCLE, 'size-10', kpi.iconColor),
+                      )}
+                    >
+                      <Icon className="size-5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className={cn(
+                          'truncate text-[11px] font-semibold uppercase tracking-wider sm:text-xs',
+                          kpi.hero ? 'text-white/85' : 'text-muted-foreground',
+                        )}
+                      >
+                        {kpi.label}
+                      </p>
+                      <p
+                        className={cn(
+                          'mt-0.5 text-2xl font-bold tracking-tight tabular-nums',
+                          kpi.hero ? 'text-white' : 'text-foreground',
+                        )}
+                        title={kpi.title}
+                      >
+                        {kpi.value}
+                      </p>
+                      {kpi.meta && kpi.meta.length > 0 ? (
+                        <div
+                          className={cn(
+                            'mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]',
+                            kpi.hero ? 'text-white/80' : 'text-muted-foreground',
+                          )}
+                        >
+                          {kpi.meta.map((m) => (
+                            <span key={m.label} title={m.title}>
+                              {m.label}
+                              {m.value ? ':' : ''}{' '}
+                              {m.value ? (
+                                <strong
+                                  className={cn(
+                                    'tabular-nums',
+                                    kpi.hero ? 'text-white' : 'text-foreground',
+                                  )}
+                                >
+                                  {m.value}
+                                </strong>
+                              ) : null}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        );
+      })() : null}
+
+      <Card className={cn(LIQUID_GLASS_CARD, 'overflow-hidden')}>
+        <CardHeader className="gap-4 border-b border-white/60 pb-4 lg:flex-row lg:items-end lg:justify-between dark:border-white/10">
           <div className="flex items-start gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
-              <FileText className="size-5" />
+            <div className={cn(GLASS_ICON_CIRCLE, 'size-10')}>
+              <FileText className="size-4 text-[#2563EB] dark:text-sky-400" />
             </div>
             <div className="space-y-0.5">
               <CardTitle className="text-base font-semibold">
                 {category === 'collections' ? 'Collections Report' : shownReport?.title ?? `${active.label} report`}
               </CardTitle>
-              <CardDescription>{active.description}</CardDescription>
+              <CardDescription className="text-xs">{active.description}</CardDescription>
             </div>
           </div>
           <div className="flex flex-wrap items-end gap-2">
-            <div className="min-w-56 space-y-1">
-              <Label className="text-xs text-muted-foreground">Date Range</Label>
+            <div className="min-w-56 space-y-1.5">
+              <Label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Date Range
+              </Label>
               <DateRangePicker
                 value={{ from, to }}
                 align="end"
                 disabled={loading}
+                triggerClassName="rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                 onChange={(next) => {
                   setFrom(next.from);
                   setTo(next.to);
@@ -507,22 +822,26 @@ export function BillingReportsPage() {
                 <Button
                   type="button"
                   disabled={!exportable || loading || exporting !== null}
+                  className="h-9 cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
                 >
                   <Download className="size-4" />
                   {exporting ? 'Exporting…' : 'Export'}
                   <ChevronDown className="size-4 opacity-75" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => void runExport('pdf')}>
+              <DropdownMenuContent
+                align="end"
+                className="rounded-2xl border-white/80 bg-white/95 p-1.5 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/95"
+              >
+                <DropdownMenuItem className="rounded-xl" onSelect={() => void runExport('pdf')}>
                   <FileText />
                   PDF
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => void runExport('xlsx')}>
+                <DropdownMenuItem className="rounded-xl" onSelect={() => void runExport('xlsx')}>
                   <FileSpreadsheet />
                   Excel
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => void runExport('csv')}>
+                <DropdownMenuItem className="rounded-xl" onSelect={() => void runExport('csv')}>
                   <FileDown />
                   CSV
                 </DropdownMenuItem>
@@ -537,9 +856,13 @@ export function BillingReportsPage() {
             <>
               <Table>
                 <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead>Metric</TableHead>
-                    <TableHead className="text-right">Value</TableHead>
+                  <TableRow className="border-white/50 bg-white/40 hover:bg-white/40 dark:border-white/10 dark:bg-white/[0.03] dark:hover:bg-white/[0.03]">
+                    <TableHead className="h-10 py-2 pl-6 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Metric
+                    </TableHead>
+                    <TableHead className="h-10 py-2 pr-6 text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Value
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -563,8 +886,8 @@ export function BillingReportsPage() {
                           key={label}
                           className={
                             isTotal
-                              ? 'bg-emerald-500/8 hover:bg-emerald-500/12 dark:bg-emerald-500/12 dark:hover:bg-emerald-500/18'
-                              : undefined
+                              ? 'border-white/50 bg-emerald-500/10 hover:bg-emerald-500/15 dark:border-white/10 dark:bg-emerald-500/12 dark:hover:bg-emerald-500/18'
+                              : 'border-white/50 transition-colors hover:bg-white/55 dark:border-white/10 dark:hover:bg-white/[0.05]'
                           }
                         >
                           <TableCell
@@ -578,12 +901,12 @@ export function BillingReportsPage() {
                             <div className="flex items-center gap-3">
                               <span
                                 className={cn(
-                                  'flex size-7 shrink-0 items-center justify-center rounded-md',
+                                  'flex size-7 shrink-0 items-center justify-center rounded-full border',
                                   isTotal
-                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                    ? 'border-emerald-500/25 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                                     : isPositiveOutstanding
-                                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                                      : 'bg-muted text-muted-foreground',
+                                      ? 'border-amber-500/25 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                      : 'border-white/80 bg-white/70 text-muted-foreground dark:border-white/15 dark:bg-white/[0.07]',
                                 )}
                               >
                                 <Icon className="size-3.5" />
@@ -612,453 +935,13 @@ export function BillingReportsPage() {
             </>
           ) : (
             <>
-              {shownReport ? (
-                category === 'doctor-revenue' ? (
-                  (() => {
-                    const byLabel = new Map(shownReport.summary.map((item) => [item.label, item.value]));
-                    const invoiced = byLabel.get('Invoiced (LKR)') ?? '0.00';
-                    const cash = byLabel.get('Cash (LKR)') ?? '0.00';
-                    const card = byLabel.get('Card (LKR)') ?? '0.00';
-                    const bank = byLabel.get('Bank transfers (LKR)') ?? '0.00';
-                    const docFee = byLabel.get('Doctor Consultation Fee (LKR)') ?? '0.00';
-                    const clinicFee = byLabel.get('Clinic / Facility Fee (LKR)') ?? '0.00';
-                    const additionalFee = byLabel.get('Additional Services Fee (LKR)') ?? '0.00';
-
-                    return (
-                      <div className="grid grid-cols-1 gap-3 border-b border-border/50 px-6 pb-4 md:grid-cols-2">
-                        <div className="rounded-xl border border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card p-3.5 shadow-2xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-medium text-muted-foreground">Invoiced (LKR)</p>
-                            <span className="flex size-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                              <Banknote className="size-3.5" />
-                            </span>
-                          </div>
-                          <p
-                            className="mt-1 text-xl font-bold tracking-tight tabular-nums text-foreground"
-                            title={`LKR ${invoiced}`}
-                          >
-                            {formatCompactMoney(invoiced)}
-                          </p>
-                          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-                            <span>
-                              Cash:{' '}
-                              <strong className="text-foreground tabular-nums" title={`LKR ${cash}`}>
-                                {formatCompactMoney(cash)}
-                              </strong>
-                            </span>
-                            <span>
-                              Card:{' '}
-                              <strong className="text-foreground tabular-nums" title={`LKR ${card}`}>
-                                {formatCompactMoney(card)}
-                              </strong>
-                            </span>
-                            <span>
-                              Bank:{' '}
-                              <strong className="text-foreground tabular-nums" title={`LKR ${bank}`}>
-                                {formatCompactMoney(bank)}
-                              </strong>
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="rounded-xl border border-sky-500/25 bg-linear-to-br from-sky-500/10 via-card to-card p-3.5 shadow-2xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-medium text-muted-foreground">
-                              Doctor Consultation Fee (LKR)
-                            </p>
-                            <span className="flex size-7 items-center justify-center rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-400">
-                              <Stethoscope className="size-3.5" />
-                            </span>
-                          </div>
-                          <p
-                            className="mt-1 text-xl font-bold tracking-tight tabular-nums text-foreground"
-                            title={`LKR ${docFee}`}
-                          >
-                            {formatCompactMoney(docFee)}
-                          </p>
-                          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-                            <span>
-                              Clinic:{' '}
-                              <strong className="text-foreground tabular-nums" title={`LKR ${clinicFee}`}>
-                                {formatCompactMoney(clinicFee)}
-                              </strong>
-                            </span>
-                            <span>
-                              Additional:{' '}
-                              <strong className="text-foreground tabular-nums" title={`LKR ${additionalFee}`}>
-                                {formatCompactMoney(additionalFee)}
-                              </strong>
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()
-                ) : category === 'session-collections' ? (
-                  (() => {
-                    const byLabel = new Map(shownReport.summary.map((item) => [item.label, item.value]));
-                    const sessionsCount = byLabel.get('Sessions') ?? '0';
-                    const invoiced = byLabel.get('Invoiced (LKR)') ?? '0.00';
-                    const cash = byLabel.get('Cash (LKR)') ?? '0.00';
-                    const card = byLabel.get('Card (LKR)') ?? '0.00';
-                    const bank = byLabel.get('Bank transfers (LKR)') ?? '0.00';
-                    const totalCollections = byLabel.get('Total collections (LKR)') ?? '0.00';
-
-                    return (
-                      <div className="grid grid-cols-1 gap-3 border-b border-border/50 px-6 pb-4 md:grid-cols-3">
-                        <div className="rounded-xl border border-teal-500/25 bg-linear-to-br from-teal-500/10 via-card to-card p-3.5 shadow-2xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-medium text-muted-foreground">Sessions</p>
-                            <span className="flex size-7 items-center justify-center rounded-lg bg-teal-500/15 text-teal-600 dark:text-teal-400">
-                              <CalendarDays className="size-3.5" />
-                            </span>
-                          </div>
-                          <p className="mt-1 text-xl font-bold tracking-tight tabular-nums text-foreground">
-                            {sessionsCount}
-                          </p>
-                        </div>
-
-                        <div className="rounded-xl border border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card p-3.5 shadow-2xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-medium text-muted-foreground">Invoiced (LKR)</p>
-                            <span className="flex size-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                              <Banknote className="size-3.5" />
-                            </span>
-                          </div>
-                          <p
-                            className="mt-1 text-xl font-bold tracking-tight tabular-nums text-foreground"
-                            title={`LKR ${invoiced}`}
-                          >
-                            {formatCompactMoney(invoiced)}
-                          </p>
-                          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-                            <span>
-                              Cash:{' '}
-                              <strong className="text-foreground tabular-nums" title={`LKR ${cash}`}>
-                                {formatCompactMoney(cash)}
-                              </strong>
-                            </span>
-                            <span>
-                              Card:{' '}
-                              <strong className="text-foreground tabular-nums" title={`LKR ${card}`}>
-                                {formatCompactMoney(card)}
-                              </strong>
-                            </span>
-                            <span>
-                              Bank:{' '}
-                              <strong className="text-foreground tabular-nums" title={`LKR ${bank}`}>
-                                {formatCompactMoney(bank)}
-                              </strong>
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="rounded-xl border border-indigo-500/25 bg-linear-to-br from-indigo-500/10 via-card to-card p-3.5 shadow-2xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-medium text-muted-foreground">
-                              Total collections (LKR)
-                            </p>
-                            <span className="flex size-7 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
-                              <Coins className="size-3.5" />
-                            </span>
-                          </div>
-                          <p
-                            className="mt-1 text-xl font-bold tracking-tight tabular-nums text-foreground"
-                            title={`LKR ${totalCollections}`}
-                          >
-                            {formatCompactMoney(totalCollections)}
-                          </p>
-                        </div>
-                      </div>
-                    );
-                  })()
-                ) : category === 'invoices' ? (
-                  (() => {
-                    const byLabel = new Map(shownReport.summary.map((item) => [item.label, item.value]));
-                    const totalInvoices = byLabel.get('Invoices') ?? '0';
-                    const issued = byLabel.get('Issued') ?? '0';
-                    const drafts = byLabel.get('Drafts') ?? '0';
-                    const issuedTotal = byLabel.get('Issued total (LKR)') ?? '0.00';
-                    const paid = byLabel.get('Paid (LKR)') ?? '0.00';
-                    const outstanding = byLabel.get('Outstanding (LKR)') ?? '0.00';
-                    const draftsTotal = shownReport.rows.reduce((sum, r) => {
-                      if (r.status !== 'DRAFT') return sum;
-                      const amt = parseFloat(String(r.total ?? '0'));
-                      return sum + (Number.isFinite(amt) ? amt : 0);
-                    }, 0);
-                    const totalOutstanding = (parseFloat(outstanding) || 0) + draftsTotal;
-                    const combinedTotal = (parseFloat(issuedTotal) || 0) + draftsTotal;
-
-                    return (
-                      <div className="grid grid-cols-1 gap-3 border-b border-border/50 px-6 pb-4 md:grid-cols-2">
-                        <div className="rounded-xl border border-indigo-500/25 bg-linear-to-br from-indigo-500/10 via-card to-card p-3.5 shadow-2xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-medium text-muted-foreground">Total Invoices</p>
-                            <span className="flex size-7 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
-                              <FileText className="size-3.5" />
-                            </span>
-                          </div>
-                          <p className="mt-1 text-xl font-bold tracking-tight tabular-nums text-foreground">
-                            {totalInvoices}
-                          </p>
-                          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-                            <span>
-                              Issued:{' '}
-                              <strong className="text-foreground tabular-nums">{issued}</strong>
-                            </span>
-                            <span>
-                              Drafts:{' '}
-                              <strong className="text-foreground tabular-nums">{drafts}</strong>
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="rounded-xl border border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card p-3.5 shadow-2xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-medium text-muted-foreground">Invoice Total (LKR)</p>
-                            <span className="flex size-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                              <Coins className="size-3.5" />
-                            </span>
-                          </div>
-                          <p
-                            className="mt-1 text-xl font-bold tracking-tight tabular-nums text-foreground"
-                            title={`LKR ${combinedTotal.toFixed(2)}`}
-                          >
-                            {formatCompactMoney(combinedTotal)}
-                          </p>
-                          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-                            <span>
-                              Paid:{' '}
-                              <strong className="text-foreground tabular-nums" title={`LKR ${paid}`}>
-                                {formatCompactMoney(paid)}
-                              </strong>
-                            </span>
-                            <span>
-                              Outstanding:{' '}
-                              <strong
-                                className={cn(
-                                  'tabular-nums',
-                                  totalOutstanding > 0
-                                    ? 'text-amber-600 dark:text-amber-400'
-                                    : 'text-foreground',
-                                )}
-                                title={`LKR ${totalOutstanding.toFixed(2)}`}
-                              >
-                                {formatCompactMoney(totalOutstanding)}
-                              </strong>
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()
-                ) : category === 'appointments' ? (
-                  (() => {
-                    const byLabel = new Map(shownReport.summary.map((item) => [item.label, item.value]));
-                    const totalAppts = byLabel.get('Appointments') ?? '0';
-                    const confirmed = byLabel.get('Confirmed') ?? '0';
-                    const checkedIn = byLabel.get('Checked in') ?? '0';
-                    const completed = byLabel.get('Completed consultations') ?? '0';
-                    const cancelled = byLabel.get('Cancelled') ?? '0';
-                    const rescheduled = byLabel.get('Rescheduled') ?? '0';
-                    const changesTotal = (Number(cancelled) || 0) + (Number(rescheduled) || 0);
-
-                    return (
-                      <div className="grid grid-cols-1 gap-3 border-b border-border/50 px-6 pb-4 md:grid-cols-2">
-                        <div className="rounded-xl border border-teal-500/25 bg-linear-to-br from-teal-500/10 via-card to-card p-3.5 shadow-2xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-medium text-muted-foreground">Total Appointments</p>
-                            <span className="flex size-7 items-center justify-center rounded-lg bg-teal-500/15 text-teal-600 dark:text-teal-400">
-                              <CalendarDays className="size-3.5" />
-                            </span>
-                          </div>
-                          <p className="mt-1 text-xl font-bold tracking-tight tabular-nums text-foreground">
-                            {totalAppts}
-                          </p>
-                          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-                            <span>
-                              Confirmed:{' '}
-                              <strong className="text-foreground tabular-nums">{confirmed}</strong>
-                            </span>
-                            <span>
-                              Checked in:{' '}
-                              <strong className="text-foreground tabular-nums">{checkedIn}</strong>
-                            </span>
-                            <span>
-                              Completed:{' '}
-                              <strong className="text-foreground tabular-nums">{completed}</strong>
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="rounded-xl border border-amber-500/25 bg-linear-to-br from-amber-500/10 via-card to-card p-3.5 shadow-2xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-medium text-muted-foreground">
-                              Cancelled &amp; Rescheduled
-                            </p>
-                            <span className="flex size-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                              <AlertTriangle className="size-3.5" />
-                            </span>
-                          </div>
-                          <p className="mt-1 text-xl font-bold tracking-tight tabular-nums text-foreground">
-                            {changesTotal}
-                          </p>
-                          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-                            <span>
-                              Cancelled:{' '}
-                              <strong className="text-foreground tabular-nums">{cancelled}</strong>
-                            </span>
-                            <span>
-                              Rescheduled:{' '}
-                              <strong className="text-foreground tabular-nums">{rescheduled}</strong>
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()
-                ) : category === 'doctors' ? (
-                  (() => {
-                    const byLabel = new Map(shownReport.summary.map((item) => [item.label, item.value]));
-                    const doctorsCount = byLabel.get('Doctors') ?? '0';
-                    const sessionsCount = byLabel.get('Sessions') ?? '0';
-                    const appointmentsCount = byLabel.get('Appointments') ?? '0';
-                    const completedCount = byLabel.get('Completed consultations') ?? '0';
-                    const invoiced = byLabel.get('Invoiced (LKR)') ?? '0.00';
-                    const docFee = byLabel.get('Doctor Consultation Fee (LKR)') ?? '0.00';
-
-                    return (
-                      <div className="grid grid-cols-1 gap-3 border-b border-border/50 px-6 pb-4 md:grid-cols-2">
-                        <div className="rounded-xl border border-sky-500/25 bg-linear-to-br from-sky-500/10 via-card to-card p-3.5 shadow-2xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-medium text-muted-foreground">Doctors</p>
-                            <span className="flex size-7 items-center justify-center rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-400">
-                              <Stethoscope className="size-3.5" />
-                            </span>
-                          </div>
-                          <p className="mt-1 text-xl font-bold tracking-tight tabular-nums text-foreground">
-                            {doctorsCount}
-                          </p>
-                          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-                            <span>
-                              Sessions:{' '}
-                              <strong className="text-foreground tabular-nums">{sessionsCount}</strong>
-                            </span>
-                            <span>
-                              Appointments:{' '}
-                              <strong className="text-foreground tabular-nums">{appointmentsCount}</strong>
-                            </span>
-                            <span>
-                              Completed:{' '}
-                              <strong className="text-foreground tabular-nums">{completedCount}</strong>
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="rounded-xl border border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card p-3.5 shadow-2xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-medium text-muted-foreground">Invoiced (LKR)</p>
-                            <span className="flex size-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                              <Banknote className="size-3.5" />
-                            </span>
-                          </div>
-                          <p
-                            className="mt-1 text-xl font-bold tracking-tight tabular-nums text-foreground"
-                            title={`LKR ${invoiced}`}
-                          >
-                            {formatCompactMoney(invoiced)}
-                          </p>
-                          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-                            <span>
-                              Doctor Consultation Fee:{' '}
-                              <strong className="text-foreground tabular-nums" title={`LKR ${docFee}`}>
-                                {formatCompactMoney(docFee)}
-                              </strong>
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()
-                ) : category === 'patients' ? (
-                  (() => {
-                    const byLabel = new Map(shownReport.summary.map((item) => [item.label, item.value]));
-                    const patientsCount = byLabel.get('Patients') ?? '0';
-                    const newRegs = byLabel.get('New registrations') ?? '0';
-                    const appointmentsCount = byLabel.get('Appointments') ?? '0';
-                    const invoiced = byLabel.get('Invoiced (LKR)') ?? '0.00';
-
-                    return (
-                      <div className="grid grid-cols-1 gap-3 border-b border-border/50 px-6 pb-4 md:grid-cols-2">
-                        <div className="rounded-xl border border-teal-500/25 bg-linear-to-br from-teal-500/10 via-card to-card p-3.5 shadow-2xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-medium text-muted-foreground">Patients</p>
-                            <span className="flex size-7 items-center justify-center rounded-lg bg-teal-500/15 text-teal-600 dark:text-teal-400">
-                              <Users className="size-3.5" />
-                            </span>
-                          </div>
-                          <p className="mt-1 text-xl font-bold tracking-tight tabular-nums text-foreground">
-                            {patientsCount}
-                          </p>
-                          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-                            <span>
-                              New registrations:{' '}
-                              <strong className="text-foreground tabular-nums">{newRegs}</strong>
-                            </span>
-                            <span>
-                              Appointments:{' '}
-                              <strong className="text-foreground tabular-nums">{appointmentsCount}</strong>
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="rounded-xl border border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card p-3.5 shadow-2xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-medium text-muted-foreground">Invoiced (LKR)</p>
-                            <span className="flex size-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                              <Banknote className="size-3.5" />
-                            </span>
-                          </div>
-                          <p
-                            className="mt-1 text-xl font-bold tracking-tight tabular-nums text-foreground"
-                            title={`LKR ${invoiced}`}
-                          >
-                            {formatCompactMoney(invoiced)}
-                          </p>
-                        </div>
-                      </div>
-                    );
-                  })()
-                ) : (
-                  <div className="grid grid-cols-2 gap-3 border-b border-border/50 px-6 pb-4 sm:grid-cols-3 xl:grid-cols-4">
-                    {shownReport.summary
-                      .filter((item) => item.label !== 'Net collections (LKR)')
-                      .map((item) => {
-                      const formattedValue = item.value.startsWith('LKR ')
-                        ? `LKR ${formatCompactMoney(item.value.slice(4))}`
-                        : item.label.includes('(LKR)')
-                          ? formatCompactMoney(item.value)
-                          : item.value;
-                      return (
-                        <div key={item.label} className="rounded-lg border border-border bg-muted/30 px-3 py-2">
-                          <p className="text-xs text-muted-foreground">{item.label}</p>
-                          <p className="text-sm font-semibold tabular-nums text-foreground" title={item.value}>
-                            {formattedValue}
-                          </p>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )
-              ) : null}
               {/* contain:inline-size keeps wide reports scrolling inside the card instead of widening the page */}
               <div className="overflow-x-auto [contain:inline-size]">
                 <Table>
                   <TableHeader>
-                    <TableRow className="bg-muted/30 hover:bg-muted/30">
+                    <TableRow className="border-white/50 bg-white/40 hover:bg-white/40 dark:border-white/10 dark:bg-white/[0.03] dark:hover:bg-white/[0.03]">
                       {(shownReport?.columns ?? []).map((column, colIndex) => {
                         const sticky = getStickyColumnProps(category, colIndex);
-                        const isAltCol = colIndex % 2 === 1;
                         const isMoneyHead = column.align === 'right' && column.label.includes('(LKR)');
                         const isCompactHead =
                           column.key === 'sessions' ||
@@ -1069,13 +952,12 @@ export function BillingReportsPage() {
                             key={column.key}
                             style={sticky?.style}
                             className={cn(
-                              'h-auto min-h-12 py-2.5 align-top whitespace-normal leading-tight text-[11px] font-semibold tracking-wider text-muted-foreground uppercase',
-                              isMoneyHead ? 'min-w-[96px] px-3 text-right' : 'px-2',
+                              'h-auto min-h-11 py-2.5 align-top whitespace-normal leading-tight text-[11px] font-semibold tracking-wider text-muted-foreground uppercase first:pl-6 last:pr-6',
+                              isMoneyHead ? 'min-w-[96px] px-3 text-right' : 'px-2.5',
+                              category === 'doctors' && column.key === 'payment_status' && 'min-w-[175px]',
                               isCompactHead && 'max-w-[105px]',
                               column.align === 'right' && !isMoneyHead ? 'text-right' : undefined,
-                              !sticky && (isAltCol ? 'bg-muted' : 'bg-muted/35'),
-                              sticky && 'sticky z-20 overflow-hidden bg-muted',
-                              sticky?.isLastSticky && 'border-r border-border shadow-[2px_0_6px_-2px_rgba(0,0,0,0.08)]',
+                              sticky && 'sticky z-20 overflow-hidden bg-transparent',
                             )}
                           >
                             {renderColumnHeader(column.label)}
@@ -1107,15 +989,14 @@ export function BillingReportsPage() {
                       </TableRow>
                     ) : (
                       shownReport.rows.slice(offset, offset + limit).map((row, index) => (
-                        <TableRow key={index} className="group">
+                        <TableRow
+                          key={index}
+                          className="group border-white/50 transition-colors hover:bg-white/55 dark:border-white/10 dark:hover:bg-white/[0.05]"
+                        >
                           {shownReport.columns.map((column, colIndex) => {
                             const sticky = getStickyColumnProps(category, colIndex);
                             const stickyClass = sticky
-                              ? cn(
-                                'sticky z-10 overflow-hidden bg-card group-hover:bg-muted',
-                                sticky.isLastSticky &&
-                                'border-r border-border shadow-[2px_0_6px_-2px_rgba(0,0,0,0.08)]',
-                              )
+                              ? 'sticky z-10 overflow-hidden bg-transparent'
                               : undefined;
                             if (category === 'doctors' && column.key === 'payment_status') {
                               const isPaid = row.payment_status === 'PAID';
@@ -1124,10 +1005,10 @@ export function BillingReportsPage() {
                                 <TableCell
                                   key={column.key}
                                   style={sticky?.style}
-                                  className={cn('py-3 whitespace-nowrap', stickyClass)}
+                                  className={cn('min-w-[175px] py-3 pr-6 whitespace-nowrap', stickyClass)}
                                 >
                                   <div className="flex items-center gap-2">
-                                    <Badge tone={isPaid ? 'active' : 'pending'}>
+                                    <Badge tone={isPaid ? 'active' : 'pending'} className="rounded-full">
                                       {isPaid ? 'Paid' : 'Unpaid'}
                                     </Badge>
                                     {!isPaid && doctorId ? (
@@ -1137,7 +1018,7 @@ export function BillingReportsPage() {
                                         variant="outline"
                                         disabled={markingDoctorId === doctorId}
                                         onClick={() => setConfirmPayRow(row)}
-                                        className="cursor-pointer gap-1"
+                                        className="cursor-pointer gap-1 rounded-full border-white/80 bg-white/75 px-2.5 dark:border-white/15 dark:bg-white/[0.06]"
                                       >
                                         <CheckCircle2 className="size-3" />
                                         {markingDoctorId === doctorId ? 'Saving…' : 'Mark as Paid'}
@@ -1168,7 +1049,9 @@ export function BillingReportsPage() {
 
                             const content =
                               isBadgeCol && strVal ? (
-                                <Badge tone={getStatusBadgeTone(strVal)}>{strVal}</Badge>
+                                <Badge tone={getStatusBadgeTone(strVal)} className="rounded-full px-2.5 py-0.5 font-medium">
+                                  {strVal}
+                                </Badge>
                               ) : timeRangeNode ? (
                                 timeRangeNode
                               ) : sticky ? (
@@ -1183,10 +1066,9 @@ export function BillingReportsPage() {
                                 style={sticky?.style}
                                 title={sticky ? strVal : undefined}
                                 className={cn(
-                                  'py-2.5 text-xs',
-                                  isMoneyCol ? 'min-w-[96px] px-3' : 'px-2',
+                                  'py-2.5 text-xs first:pl-6 last:pr-6',
+                                  isMoneyCol ? 'min-w-[96px] px-3' : 'px-2.5',
                                   column.key === 'specialization' && 'max-w-[110px]',
-                                  !sticky && colIndex % 2 === 1 && 'bg-muted/65',
                                   isMoneyCol || isMonoId || isBadgeCol || isDateCol
                                     ? 'whitespace-nowrap'
                                     : 'whitespace-normal leading-snug',
@@ -1211,8 +1093,9 @@ export function BillingReportsPage() {
                 </Table>
               </div>
               {shownReport && shownReport.rows.length > 0 ? (
-                <div className="border-t border-border/70 bg-muted/20 px-4 py-3">
+                <div className="border-t border-white/50 bg-white/30 px-4 py-3 dark:border-white/10 dark:bg-white/[0.02]">
                   <TablePagination
+                    variant="compact"
                     total={shownReport.rows.length}
                     limit={limit}
                     offset={offset}
