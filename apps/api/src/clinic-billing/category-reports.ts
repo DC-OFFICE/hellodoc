@@ -145,8 +145,8 @@ export async function buildCategoryReport(
     const result = await client.query<ReportRow>(
       `SELECT COALESCE(i.invoice_number, 'DRAFT') AS invoice_number,
               to_char((COALESCE(i.issued_at, i.created_at) AT TIME ZONE '${TZ}')::date, 'YYYY-MM-DD') AS date,
-              p.patient_number,
-              p.full_name AS patient_name,
+              COALESCE(p.patient_number, 'WALK-IN') AS patient_number,
+              COALESCE(p.full_name, NULLIF(i.customer_name, ''), 'Walk-in Customer') AS patient_name,
               i.status,
               i.invoice_total::numeric(14,2)::text AS total,
               (COALESCE(pay.amount, 0) - COALESCE(ref.amount, 0))::numeric(14,2)::text AS paid,
@@ -155,7 +155,7 @@ export async function buildCategoryReport(
                                   - (COALESCE(pay.amount, 0) - COALESCE(ref.amount, 0)), 0)
                     ELSE 0 END)::numeric(14,2)::text AS balance
        FROM ${schema}.invoices i
-       JOIN ${schema}.patients p ON p.id = i.patient_id
+       LEFT JOIN ${schema}.patients p ON p.id = i.patient_id
        LEFT JOIN LATERAL (
          SELECT SUM(amount) AS amount FROM ${schema}.payments WHERE invoice_id = i.id
        ) pay ON TRUE
@@ -301,7 +301,10 @@ export async function buildCategoryReport(
            )
        ) cf ON TRUE
        LEFT JOIN ${schema}.doctor_fee_payouts dfp
-         ON dfp.doctor_id = d.id AND dfp.period_from = $1::date AND dfp.period_to = $2::date
+         ON dfp.doctor_id = d.id
+        AND dfp.period_from = $1::date
+        AND dfp.period_to = $2::date
+        AND dfp.status <> 'BOUNCED'
        GROUP BY d.id
        HAVING d.status = 'ACTIVE' OR COUNT(s.id) > 0
        ORDER BY d.display_name ASC

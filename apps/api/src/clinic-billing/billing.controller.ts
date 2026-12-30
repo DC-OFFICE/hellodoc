@@ -25,11 +25,13 @@ import {
 import {
   AcceptStaffInviteDto,
   BillingSettingsDto,
+  CheckoutInvoiceDto,
   CreateInvoiceDto,
   CreateServiceDto,
   CreditNoteDto,
   InviteCashierDto,
   ListQueryDto,
+  PendingPrescriptionsQueryDto,
   RecordPaymentDto,
   RefundDto,
   SaveInvoiceDraftDto,
@@ -124,14 +126,40 @@ export class BillingController {
   @Roles('clinic_manager', 'clinic_cashier')
   @Get('clinic/billing/billable-appointments')
   @Header('Cache-Control', 'no-store')
-  billableAppointments(@CurrentSession() session: AuthenticatedSession) {
-    return this.clinicContext.resolveFinance(session).then((ctx) => this.billing.listBillableAppointments(ctx));
+  billableAppointments(
+    @CurrentSession() session: AuthenticatedSession,
+    @Query('stage') stage?: string,
+    @Query('includePast') includePast?: string,
+  ) {
+    const normalizedStage = stage?.toUpperCase() === 'RECEPTION' ? 'RECEPTION' : undefined;
+    const includePastBool = includePast?.toLowerCase() === 'true';
+    return this.clinicContext
+      .resolveFinance(session)
+      .then((ctx) => this.billing.listBillableAppointments(ctx, normalizedStage, includePastBool));
+  }
+
+  @Roles('clinic_manager', 'clinic_cashier')
+  @Get('clinic/billing/pending-prescriptions')
+  @Header('Cache-Control', 'no-store')
+  pendingPrescriptions(
+    @CurrentSession() session: AuthenticatedSession,
+    @Query() query: PendingPrescriptionsQueryDto,
+  ) {
+    return this.clinicContext
+      .resolveFinance(session)
+      .then((ctx) => this.billing.listPendingPrescriptions(ctx, query.patientId));
   }
 
   @Roles('clinic_manager', 'clinic_cashier')
   @Post('clinic/invoices')
   create(@CurrentSession() session: AuthenticatedSession, @Body() dto: CreateInvoiceDto) {
     return this.clinicContext.resolveFinance(session).then((ctx) => this.billing.createInvoice(ctx, dto));
+  }
+
+  @Roles('clinic_manager', 'clinic_cashier')
+  @Post('clinic/invoices/checkout')
+  checkout(@CurrentSession() session: AuthenticatedSession, @Body() dto: CheckoutInvoiceDto) {
+    return this.clinicContext.resolveFinance(session).then((ctx) => this.billing.checkout(ctx, dto));
   }
 
   @Roles('clinic_manager', 'clinic_cashier')
@@ -263,11 +291,36 @@ export class BillingController {
   }
 
   @Roles('clinic_manager')
+  @Get('clinic/billing/reports/doctors/:doctorId/payouts')
+  @Header('Cache-Control', 'no-store')
+  async getDoctorPayouts(
+    @CurrentSession() session: AuthenticatedSession,
+    @Param('doctorId', ParseUUIDPipe) doctorId: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    const ctx = await this.clinicContext.resolve(session);
+    return this.billing.getDoctorPayoutSummary(ctx, doctorId, from, to);
+  }
+
+  @Roles('clinic_manager')
   @Post('clinic/billing/reports/doctors/:doctorId/mark-paid')
   async markDoctorFeePaid(
     @CurrentSession() session: AuthenticatedSession,
     @Param('doctorId', ParseUUIDPipe) doctorId: string,
-    @Body() body: { from?: string; to?: string; amount?: string },
+    @Body()
+    body: {
+      from?: string;
+      to?: string;
+      amount?: string;
+      paymentMethod?: 'CASH' | 'BANK_TRANSFER' | 'CHEQUE';
+      accountId?: string;
+      referenceNo?: string;
+      paidAt?: string;
+      notes?: string;
+      bankName?: string;
+      payableDate?: string;
+    },
   ) {
     const ctx = await this.clinicContext.resolve(session);
     return this.billing.markDoctorFeePaid(ctx, doctorId, body);

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { GraduationCap, PauseCircle, Stethoscope, Users } from 'lucide-react';
+import { Activity, ClipboardList, GraduationCap, PauseCircle, Stethoscope, Users } from 'lucide-react';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -48,7 +49,14 @@ export function PlatformCatalogPage({
   title,
   singular,
 }: {
-  kind: 'specializations' | 'qualifications' | 'relationships' | 'pause-reasons';
+  kind:
+    | 'specializations'
+    | 'qualifications'
+    | 'relationships'
+    | 'pause-reasons'
+    | 'conditions'
+    | 'chief-complaints'
+    | 'exam-findings';
   title: string;
   singular: string;
 }) {
@@ -88,6 +96,12 @@ export function PlatformCatalogPage({
     }, 300);
     return () => window.clearTimeout(handle);
   }, [q, statusFilter]);
+
+  useEffect(() => {
+    setQuery({ q: '', status: 'ALL', offset: 0 });
+    setQ('');
+    setStatusFilter('ALL');
+  }, [kind]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -161,7 +175,11 @@ export function PlatformCatalogPage({
         ? GraduationCap
         : kind === 'pause-reasons'
           ? PauseCircle
-          : Users;
+          : kind === 'conditions'
+            ? Activity
+            : kind === 'chief-complaints' || kind === 'exam-findings'
+              ? ClipboardList
+              : Users;
 
   const hasFilters = Boolean(query.q) || query.status !== 'ALL';
 
@@ -175,7 +193,9 @@ export function PlatformCatalogPage({
       <div>
         <h1 className="text-2xl font-semibold text-foreground">{title}</h1>
         <p className="text-sm text-muted-foreground">
-          Global catalog used by all clinics when adding doctors. Deactivate instead of deleting.
+          {kind === 'conditions' || kind === 'chief-complaints' || kind === 'exam-findings'
+            ? 'Global OPD clinical catalog used by doctors during consultations. Deactivate instead of deleting.'
+            : 'Global catalog used by all clinics when adding doctors. Deactivate instead of deleting.'}
         </p>
       </div>
 
@@ -411,5 +431,32 @@ export function PlatformPauseReasonsPage() {
       title="Pause Reasons"
       singular="Pause Reason"
     />
+  );
+}
+
+export function PlatformConditionsPage() {
+  const [tab, setTab] = useState<'conditions' | 'chief-complaints' | 'exam-findings'>('conditions');
+  const meta =
+    tab === 'conditions'
+      ? { title: 'Medical Conditions', singular: 'Medical Condition' }
+      : tab === 'chief-complaints'
+        ? { title: 'Chief Complaints', singular: 'Chief Complaint' }
+        : { title: 'Examination Findings', singular: 'Examination Finding' };
+
+  return (
+    <div className="space-y-4">
+      <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
+        <TabsList>
+          <TabsTrigger value="conditions">Medical Conditions</TabsTrigger>
+          <TabsTrigger value="chief-complaints">Chief Complaints</TabsTrigger>
+          <TabsTrigger value="exam-findings">Examination Findings</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      <PlatformCatalogPage
+        kind={tab}
+        title={meta.title}
+        singular={meta.singular}
+      />
+    </div>
   );
 }

@@ -7,8 +7,9 @@ import {
 } from '@/components/appointment-booking-dialog';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { LIQUID_GLASS_CARD } from '@/features/dashboard/glass';
 import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import type { ConsultationSession, Doctor } from '@/lib/clinic-types';
@@ -277,7 +278,7 @@ export function SessionsPage() {
       scheduledCapacity,
       cancelledCount,
       openCount,
-      rangeLabel: `Next 90 days from ${today}`,
+      rangeLabel: 'In next 90 days',
     };
   }, [summarySource, hasEverLoaded]);
 
@@ -307,30 +308,33 @@ export function SessionsPage() {
         }}
       />
 
-      <Card className="shadow-none">
-        <CardContent className="space-y-4 pt-5">
+      <Card className={cn(LIQUID_GLASS_CARD, 'overflow-hidden')}>
+        <CardHeader className="border-b border-white/60 pb-4 dark:border-white/10">
           <SessionsToolbar
             filters={filters}
             doctors={doctors.filter((d) => d.status === 'ACTIVE' || d.id === filters.doctorId)}
             onChange={patch}
             onReset={handleReset}
           />
-
+        </CardHeader>
+        <CardContent className="p-0">
           {error ? (
-            <Alert variant="destructive">
-              <AlertCircle className="size-4" />
-              <AlertTitle>Unable to load sessions</AlertTitle>
-              <AlertDescription className="flex flex-wrap items-center gap-3">
-                <span>{error}</span>
-                <Button type="button" size="sm" variant="secondary" onClick={() => void load()}>
-                  Retry
-                </Button>
-              </AlertDescription>
-            </Alert>
+            <div className="p-6">
+              <Alert variant="destructive">
+                <AlertCircle className="size-4" />
+                <AlertTitle>Unable to load sessions</AlertTitle>
+                <AlertDescription className="flex flex-wrap items-center gap-3">
+                  <span>{error}</span>
+                  <Button type="button" size="sm" variant="secondary" onClick={() => void load()}>
+                    Retry
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            </div>
           ) : null}
 
           {loading && !hasEverLoaded ? (
-            <div className="space-y-3 py-2">
+            <div className="space-y-3 p-6">
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
@@ -346,18 +350,22 @@ export function SessionsPage() {
               )}
             >
               {!error && filters.view === 'list' && filteredRows.length === 0 ? (
-                <SessionEmptyState
-                  variant={items.length === 0 && !filters.q ? 'empty' : 'filtered'}
-                  onReset={handleReset}
-                  onCreate={() => openCreate()}
-                />
+                <div className="p-6">
+                  <SessionEmptyState
+                    variant={items.length === 0 && !filters.q ? 'empty' : 'filtered'}
+                    onReset={handleReset}
+                    onCreate={() => openCreate()}
+                  />
+                </div>
               ) : null}
 
               {!error && filteredRows.length > 0 && filters.view === 'list' && filters.status === 'OPEN' ? (
-                <OpenSessionsPanel
-                  sessions={filteredRows}
-                  onSelectSession={(id) => openSessionDetail(id, false)}
-                />
+                <div className="p-4 sm:p-6">
+                  <OpenSessionsPanel
+                    sessions={filteredRows}
+                    onSelectSession={(id) => openSessionDetail(id, false)}
+                  />
+                </div>
               ) : null}
 
               {!error && filteredRows.length > 0 && filters.view === 'list' && filters.status !== 'OPEN' ? (
@@ -380,7 +388,7 @@ export function SessionsPage() {
               ) : null}
 
               {!error && filters.view === 'calendar' ? (
-                <div className="space-y-4">
+                <div className="space-y-4 p-4 sm:p-6">
                   {calendarLoading ? <Skeleton className="h-4 w-24" /> : null}
                   <SessionsMonthView
                     sessions={calendarSessions}

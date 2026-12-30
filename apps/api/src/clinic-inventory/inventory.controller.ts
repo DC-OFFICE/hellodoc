@@ -22,6 +22,7 @@ import {
   ListInventoryQueryDto,
   ListStockLedgerQueryDto,
   RecordSupplierPaymentDto,
+  SupplierCashbookQueryDto,
   UpdateStockItemDto,
   UpdateSupplierDto,
   WriteOffBatchDto,
@@ -110,6 +111,28 @@ export class InventoryController {
   }
 
   @Roles('clinic_manager', 'clinic_cashier')
+  @Get('supplier-cashbook/outstanding')
+  @Header('Cache-Control', 'no-store')
+  async getSupplierCashbookOutstanding(
+    @CurrentSession() session: AuthenticatedSession,
+    @Query() query: SupplierCashbookQueryDto,
+  ) {
+    const ctx = await this.clinicContext.resolveFinance(session);
+    return this.inventory.getSupplierCashbookOutstanding(ctx, query);
+  }
+
+  @Roles('clinic_manager', 'clinic_cashier')
+  @Get('supplier-cashbook/payments')
+  @Header('Cache-Control', 'no-store')
+  async listSupplierCashbookPayments(
+    @CurrentSession() session: AuthenticatedSession,
+    @Query() query: SupplierCashbookQueryDto,
+  ) {
+    const ctx = await this.clinicContext.resolveFinance(session);
+    return this.inventory.listSupplierCashbookPayments(ctx, query);
+  }
+
+  @Roles('clinic_manager', 'clinic_cashier')
   @Get('brands')
   @Header('Cache-Control', 'no-store')
   async listBrands(
@@ -160,14 +183,14 @@ export class InventoryController {
     return this.inventory.deleteBrand(ctx, id);
   }
 
-  @Roles('clinic_manager', 'clinic_cashier')
+  @Roles('clinic_manager', 'clinic_cashier', 'clinic_doctor')
   @Get('stock-items')
   @Header('Cache-Control', 'no-store')
   async listStockItems(
     @CurrentSession() session: AuthenticatedSession,
     @Query() query: ListInventoryQueryDto,
   ) {
-    const ctx = await this.clinicContext.resolveFinance(session);
+    const ctx = await this.clinicContext.resolvePatientDirectory(session);
     return this.inventory.listStockItems(ctx, query);
   }
 
@@ -231,6 +254,26 @@ export class InventoryController {
   ) {
     const ctx = await this.clinicContext.resolveFinance(session);
     return this.inventory.writeOffBatch(ctx, batchId, dto);
+  }
+
+  @Roles('clinic_manager')
+  @Post('batches/:batchId/deactivate')
+  async deactivateBatch(
+    @CurrentSession() session: AuthenticatedSession,
+    @Param('batchId', ParseUUIDPipe) batchId: string,
+  ) {
+    const ctx = await this.clinicContext.resolveFinance(session);
+    return this.inventory.setBatchActive(ctx, batchId, false);
+  }
+
+  @Roles('clinic_manager')
+  @Post('batches/:batchId/activate')
+  async activateBatch(
+    @CurrentSession() session: AuthenticatedSession,
+    @Param('batchId', ParseUUIDPipe) batchId: string,
+  ) {
+    const ctx = await this.clinicContext.resolveFinance(session);
+    return this.inventory.setBatchActive(ctx, batchId, true);
   }
 
   @Roles('clinic_manager', 'clinic_cashier')

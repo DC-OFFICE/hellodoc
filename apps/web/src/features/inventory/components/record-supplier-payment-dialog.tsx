@@ -1,7 +1,6 @@
-import { useEffect } from 'react';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
+import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -20,24 +19,37 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { FinanceAccountSelect } from '@/features/finance/finance-account-select';
+import { useFinanceAccounts } from '@/features/finance/finance-api';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
 import { SUPPLIER_PAYMENT_METHODS, type SupplierBill } from '../types';
 
-const paymentSchema = z.object({
-  amount: z.coerce.number().positive('Amount must be greater than 0'),
-  paymentMethod: z.string().min(1, 'Payment method is required'),
-  referenceNo: z.string().trim().max(100),
-  grnId: z.string(),
-});
+export type PayGrnTarget = {
+  id: string;
+  grnNumber: string;
+  supplierName?: string;
+  totalAmount: string;
+  paidAmount: string;
+  outstandingAmount: string;
+};
 
-type PaymentFormValues = z.infer<typeof paymentSchema>;
+type PaymentLine = {
+  paymentMethod: string;
+  amount: string;
+  referenceNo: string;
+  accountId: string;
+  bankName: string;
+  payableDate: string;
+};
 
 type RecordSupplierPaymentDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   supplierId: string;
   bills: SupplierBill[];
+  grnTarget?: PayGrnTarget | null;
+  availableCredit?: number;
   onSuccess: () => void;
 };
 
@@ -46,139 +58,366 @@ export function RecordSupplierPaymentDialog({
   onOpenChange,
   supplierId,
   bills,
+  grnTarget,
+  availableCredit = 0,
   onSuccess,
 }: RecordSupplierPaymentDialogProps) {
-  const {
-    register,
-    handleSubmit,
-    reset,
-    setValue,
-    watch,
-    formState: { errors, isSubmitting },
-  } = useForm<PaymentFormValues>({
-    resolver: zodResolver(paymentSchema) as never,
-    defaultValues: {
-      amount: 0,
+  const queryClient = useQueryClient();
+  const { data: accountsData } = useFinanceAccounts();
+  const [selectedGrnId, setSelectedGrnId] = useState<string>('NONE');
+  const [notes, setNotes] = useState('');
+  const [lines, setLines] = useState<PaymentLine[]>([
+    {
       paymentMethod: 'CASH',
+      amount: '',
       referenceNo: '',
-      grnId: 'NONE',
+      accountId: '',
+      bankName: '',
+      payableDate: new Date().toISOString().slice(0, 10),
     },
-  });
+  ]);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    if (open) {
-      reset({
-        amount: 0,
-        paymentMethod: 'CASH',
-        referenceNo: '',
-        grnId: 'NONE',
-      });
+    if (!open) return;
+    const today = new Date().toISOString().slice(0, 10);
+    if (grnTarget) {
+      setSelectedGrnId(grnTarget.id);
+      setLines([
+        {
+          paymentMethod: 'CASH',
+          amount: Number(grnTarget.outstandingAmount).toFixed(2),
+          referenceNo: '',
+          accountId: '',
+          bankName: '',
+          payableDate: today,
+        },
+      ]);
+    } else {
+      setSelectedGrnId('NONE');
+      setLines([
+        {
+          paymentMethod: 'CASH',
+          amount: '',
+          referenceNo: '',
+          accountId: '',
+          bankName: '',
+          payableDate: today,
+        },
+      ]);
     }
-  }, [open, reset]);
+    setNotes('');
+  }, [open, grnTarget]);
 
-  const paymentMethod = watch('paymentMethod');
-  const grnId = watch('grnId');
+  const totalSettling = lines.reduce((sum, line) => {
+    const val = Number(line.amount);
+    return sum + (Number.isFinite(val) && val > 0 ? val : 0);
+  }, 0);
 
-  const onSubmit = async (values: PaymentFormValues) => {
+  const accountRequestedTotals = new Map<string, number>();
+  for (const line of lines) {
+    if (line.paymentMethod === 'CREDIT_POOL' || line.paymentMethod === 'CHEQUE') continue;
+    if (!line.accountId) continue;
+    const val = Number(line.amount);
+    if (!Number.isFinite(val) || val <= 0) continue;
+    accountRequestedTotals.set(line.accountId, (accountRequestedTotals.get(line.accountId) ?? 0) + val);
+  }
+  const hasInsufficientBalance = Array.from(accountRequestedTotals.entries()).some(
+    ([acctId, needed]) => {
+      const acct = accountsData?.items.find((a) => a.id === acctId);
+      return acct !== undefined && needed > acct.availableBalance + 0.005;
+    },
+  );
+
+  const addLine = () => {
+    setLines((prev) => [
+      ...prev,
+      {
+        paymentMethod: 'BANK_TRANSFER',
+        amount: '',
+        referenceNo: '',
+        accountId: '',
+        bankName: '',
+        payableDate: new Date().toISOString().slice(0, 10),
+      },
+    ]);
+  };
+
+  const removeLine = (index: number) => {
+    setLines((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== index) : prev));
+  };
+
+  const updateLine = (index: number, patch: Partial<PaymentLine>) => {
+    setLines((prev) => prev.map((line, i) => (i === index ? { ...line, ...patch } : line)));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsedLines = lines.map((l) => ({
+      paymentMethod: l.paymentMethod,
+      amount: Number(l.amount),
+      accountId:
+        l.paymentMethod === 'CREDIT_POOL' || !l.accountId ? undefined : l.accountId,
+      referenceNo: l.referenceNo.trim() || undefined,
+      bankName:
+        l.paymentMethod === 'CHEQUE' ? l.bankName.trim() || undefined : undefined,
+      payableDate:
+        l.paymentMethod === 'CHEQUE' ? l.payableDate || undefined : undefined,
+    }));
+
+    if (parsedLines.some((l) => !Number.isFinite(l.amount) || l.amount <= 0)) {
+      notify.error('Every payment method amount must be greater than 0');
+      return;
+    }
+
+    if (grnTarget && totalSettling > Number(grnTarget.outstandingAmount) + 0.01) {
+      notify.error(
+        `Total settling (LKR ${totalSettling.toFixed(2)}) exceeds remaining balance (LKR ${Number(grnTarget.outstandingAmount).toFixed(2)})`,
+      );
+      return;
+    }
+
+    const creditUsed = parsedLines
+      .filter((l) => l.paymentMethod === 'CREDIT_POOL')
+      .reduce((sum, l) => sum + l.amount, 0);
+    if (creditUsed > availableCredit + 0.01) {
+      notify.error(
+        `Available Credit used (LKR ${creditUsed.toFixed(2)}) exceeds supplier credit (LKR ${availableCredit.toFixed(2)})`,
+      );
+      return;
+    }
+
+    setIsSubmitting(true);
     try {
       await api(`/clinic/inventory/suppliers/${supplierId}/payments`, {
         method: 'POST',
         toast: false,
         json: {
-          amount: values.amount,
-          paymentMethod: values.paymentMethod,
-          referenceNo: values.referenceNo || undefined,
-          grnId: values.grnId !== 'NONE' ? values.grnId : undefined,
+          grnId: grnTarget ? grnTarget.id : selectedGrnId !== 'NONE' ? selectedGrnId : undefined,
+          lines: parsedLines,
+          notes: notes.trim() || undefined,
         },
       });
-      notify.success('Supplier payment recorded');
+      notify.success(grnTarget ? `Payment recorded for ${grnTarget.grnNumber}` : 'Supplier payment recorded');
+      void queryClient.invalidateQueries({ queryKey: ['inventory-supplier-profile', supplierId] });
+      void queryClient.invalidateQueries({ queryKey: ['supplier-cashbook-outstanding'] });
+      void queryClient.invalidateQueries({ queryKey: ['supplier-cashbook-payments'] });
+      void queryClient.invalidateQueries({ queryKey: ['inventory-suppliers'] });
       onSuccess();
       onOpenChange(false);
     } catch (err) {
       notify.error(err instanceof ApiError ? err.message : 'Failed to record payment');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Record Supplier Payment</DialogTitle>
-          <DialogDescription>Log a payment made to this supplier.</DialogDescription>
+          <DialogTitle>{grnTarget ? `Pay ${grnTarget.grnNumber}` : 'Record Supplier Payment'}</DialogTitle>
+          <DialogDescription>
+            {grnTarget
+              ? 'Record a payment for this goods received note.'
+              : 'Log a payment made to this supplier.'}
+          </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {grnTarget ? (
+            <div className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/40 p-3 text-sm sm:grid-cols-4">
+              <div>
+                <p className="text-xs text-muted-foreground">Supplier</p>
+                <p className="font-medium truncate">{grnTarget.supplierName || '—'}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Invoice total</p>
+                <p className="font-medium tabular-nums">
+                  LKR {Number(grnTarget.totalAmount).toLocaleString('en-LK', { minimumFractionDigits: 2 })}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Already paid</p>
+                <p className="font-medium text-emerald-600 tabular-nums">
+                  LKR {Number(grnTarget.paidAmount).toLocaleString('en-LK', { minimumFractionDigits: 2 })}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Remaining</p>
+                <p className="font-semibold text-destructive tabular-nums">
+                  LKR {Number(grnTarget.outstandingAmount).toLocaleString('en-LK', { minimumFractionDigits: 2 })}
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <Label>Against GRN (Optional)</Label>
+              <Select value={selectedGrnId} onValueChange={setSelectedGrnId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="General / Advance payment" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="NONE">General / Advance payment</SelectItem>
+                  {bills.map((bill) => (
+                    <SelectItem key={bill.id} value={bill.id}>
+                      {bill.grnNumber} — LKR {Number(bill.totalAmount).toLocaleString('en-LK', { minimumFractionDigits: 2 })}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Payment Methods
+              </Label>
+              <Button type="button" variant="outline" size="sm" onClick={addLine}>
+                <Plus className="mr-1 h-3.5 w-3.5" />
+                Add another method
+              </Button>
+            </div>
+
+            <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+              {lines.map((line, index) => (
+                <div key={index} className="grid grid-cols-12 gap-2 rounded-md border p-2.5">
+                  <div className="col-span-12 sm:col-span-5 space-y-1">
+                    <Label className="text-xs">Method</Label>
+                    <Select
+                      value={line.paymentMethod}
+                      onValueChange={(val) => updateLine(index, { paymentMethod: val })}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SUPPLIER_PAYMENT_METHODS.map((m) => (
+                          <SelectItem key={m.value} value={m.value}>
+                            {m.label}
+                          </SelectItem>
+                        ))}
+                        {availableCredit > 0 && (grnTarget || selectedGrnId !== 'NONE') && (
+                          <SelectItem value="CREDIT_POOL">
+                            Available Credit (LKR{' '}
+                            {availableCredit.toLocaleString('en-LK', { minimumFractionDigits: 2 })})
+                          </SelectItem>
+                        )}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="col-span-10 sm:col-span-4 space-y-1">
+                    <Label className="text-xs">Amount (LKR)</Label>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      placeholder="0.00"
+                      value={line.amount}
+                      onChange={(e) => updateLine(index, { amount: e.target.value })}
+                    />
+                  </div>
+
+                  <div className="col-span-2 sm:col-span-3 flex items-end justify-end">
+                    {lines.length > 1 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="text-destructive hover:text-destructive"
+                        onClick={() => removeLine(index)}
+                        title="Remove method"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
+
+                  {line.paymentMethod !== 'CREDIT_POOL' && (
+                    <div className="col-span-12 space-y-1">
+                      <Label className="text-xs">
+                        {line.paymentMethod === 'CASH' ? 'Cash Drawer' : 'Bank Account'}
+                      </Label>
+                      <FinanceAccountSelect
+                        method={line.paymentMethod}
+                        accountType={line.paymentMethod === 'CASH' ? 'CASH' : 'BANK'}
+                        requiredAmount={
+                          line.paymentMethod !== 'CHEQUE'
+                            ? accountRequestedTotals.get(line.accountId) ?? (Number(line.amount) || 0)
+                            : undefined
+                        }
+                        value={line.accountId}
+                        onChange={(accountId) => updateLine(index, { accountId })}
+                      />
+                    </div>
+                  )}
+
+                  {line.paymentMethod === 'CHEQUE' && (
+                    <>
+                      <div className="col-span-12 sm:col-span-6 space-y-1">
+                        <Label className="text-xs">Cheque Bank Name</Label>
+                        <Input
+                          placeholder="e.g. Commercial Bank"
+                          value={line.bankName}
+                          onChange={(e) => updateLine(index, { bankName: e.target.value })}
+                        />
+                      </div>
+                      <div className="col-span-12 sm:col-span-6 space-y-1">
+                        <Label className="text-xs">Payable Date</Label>
+                        <Input
+                          type="date"
+                          value={line.payableDate}
+                          onChange={(e) => updateLine(index, { payableDate: e.target.value })}
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  <div className="col-span-12 space-y-1">
+                    <Label className="text-xs">Reference No (Cheque / Bank Ref)</Label>
+                    <Input
+                      placeholder="Optional reference number"
+                      value={line.referenceNo}
+                      onChange={(e) => updateLine(index, { referenceNo: e.target.value })}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
           <div className="space-y-1.5">
-            <Label htmlFor="pay-amount">
-              Amount (LKR) <span className="text-destructive">*</span>
-            </Label>
+            <Label htmlFor="pay-notes">Notes (Optional)</Label>
             <Input
-              id="pay-amount"
-              type="number"
-              step="0.01"
-              min="0.01"
-              {...register('amount')}
-            />
-            {errors.amount && <p className="text-xs text-destructive">{errors.amount.message}</p>}
-          </div>
-
-          <div className="space-y-1.5">
-            <Label>Payment Method</Label>
-            <Select
-              value={paymentMethod}
-              onValueChange={(v) => setValue('paymentMethod', v, { shouldValidate: true })}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Select method" />
-              </SelectTrigger>
-              <SelectContent>
-                {SUPPLIER_PAYMENT_METHODS.map((m) => (
-                  <SelectItem key={m.value} value={m.value}>
-                    {m.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label>Related GRN / Bill (Optional)</Label>
-            <Select value={grnId} onValueChange={(v) => setValue('grnId', v)}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select GRN (optional)" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="NONE">General / No specific GRN</SelectItem>
-                {bills.map((bill) => (
-                  <SelectItem key={bill.id} value={bill.id}>
-                    {bill.grnNumber} — LKR {bill.totalAmount}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="pay-ref">Reference / Receipt No</Label>
-            <Input
-              id="pay-ref"
-              placeholder="e.g. TXN-9941 (optional)"
-              {...register('referenceNo')}
+              id="pay-notes"
+              placeholder="Optional payment note"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
             />
           </div>
 
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={isSubmitting}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? 'Saving...' : 'Record Payment'}
-            </Button>
+          <DialogFooter className="flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-t pt-3">
+            <div className="text-sm">
+              <span className="text-muted-foreground">Total settling: </span>
+              <span className="font-semibold tabular-nums">
+                LKR {totalSettling.toLocaleString('en-LK', { minimumFractionDigits: 2 })}
+              </span>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={isSubmitting || totalSettling <= 0 || hasInsufficientBalance}
+              >
+                {isSubmitting
+                  ? 'Saving...'
+                  : `Pay LKR ${totalSettling.toLocaleString('en-LK', { minimumFractionDigits: 2 })}`}
+              </Button>
+            </div>
           </DialogFooter>
         </form>
       </DialogContent>

@@ -7,6 +7,9 @@ import {
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { ClinicContext } from '../clinic-context/clinic-context.service.js';
+import { FinanceLedgerService } from '../clinic-finance/finance-ledger.service.js';
+import { PrismaPlatformService } from '../platform/prisma-platform.service.js';
+import { syncPlatformLabTemplatesToSchema } from '../tenant-provisioning/lab-template-sync.js';
 import { TenantSqlClient } from '../tenant-provisioning/tenant-sql.client.js';
 import type {
   CreateLabExpenseDto,
@@ -22,6 +25,7 @@ import type {
   ListLabExpensesQueryDto,
   ListLabOrdersQueryDto,
   ListLabServicesQueryDto,
+  MarkLabExpensePaidDto,
   SaveLabOrderResultDto,
   SetEncounterLabRequestsDto,
   UpdateLabExpenseDto,
@@ -34,6 +38,8 @@ type LabServiceRow = {
   name: string;
   selling_price: string;
   active: boolean;
+  source_template_id?: string | null;
+  is_customized?: boolean;
   created_at: Date;
   updated_at: Date;
 };
@@ -41,13 +47,16 @@ type LabServiceRow = {
 type LabServiceItemRow = {
   id: string;
   lab_service_id: string;
-  stock_item_id: string;
+  stock_item_id: string | null;
+  template_item_name: string | null;
   item_name: string;
-  brand_name: string;
+  brand_name: string | null;
   measurement_type: string;
   quantity: string;
   unit_cost_snapshot: string;
-  current_buying_price: string;
+  current_buying_price: string | null;
+  stock_active?: boolean | null;
+  sellable_stock?: string | null;
 };
 
 type LabServiceAdditionalCostRow = {
@@ -90,6 +99,7 @@ type LabExpenseRow = {
   amount: string;
   payment_method: LabExpensePaymentMethod;
   payment_status: LabExpensePaymentStatus;
+  account_id?: string | null;
   notes: string | null;
   created_at: Date;
   updated_at: Date;
@@ -125,10 +135,16 @@ function buildLabCodeTag(name: string): string {
 
 @Injectable()
 export class LabService {
-  constructor(private readonly sql: TenantSqlClient) { }
+  constructor(
+    private readonly sql: TenantSqlClient,
+    private readonly prisma: PrismaPlatformService,
+    private readonly financeLedger: FinanceLedgerService,
+  ) { }
 
   async listLabServices(ctx: ClinicContext, query: ListLabServicesQueryDto) {
     return this.sql.withClient(async (client) => {
+      await syncPlatformLabTemplatesToSchema(this.prisma, client, ctx.quotedSchema, ctx.userId);
+
       const conditions: string[] = [];
       const params: unknown[] = [];
 
@@ -145,7 +161,8 @@ export class LabService {
 
       const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
       const servicesRes = await client.query<LabServiceRow>(
-        `SELECT ls.id, ls.service_code, ls.name, ls.selling_price, ls.active, ls.created_at, ls.updated_at
+        `SELECT ls.id, ls.service_code, ls.name, ls.selling_price, ls.active,
+                ls.source_template_id, ls.is_customized, ls.created_at, ls.updated_at
          FROM ${ctx.quotedSchema}.lab_services ls
          ${where}
          ORDER BY ls.created_at DESC`,
@@ -161,17 +178,27 @@ export class LabService {
         `SELECT lsi.id,
                 lsi.lab_service_id,
                 lsi.stock_item_id,
-                si.name AS item_name,
+                lsi.template_item_name,
+                COALESCE(si.name, lsi.template_item_name, 'Unnamed item') AS item_name,
                 sb.name AS brand_name,
-                si.measurement_type,
+                COALESCE(si.measurement_type, lsi.measurement_type, 'PCS') AS measurement_type,
                 lsi.quantity,
                 lsi.unit_cost_snapshot,
-                si.buying_price AS current_buying_price
+                si.buying_price AS current_buying_price,
+                si.active AS stock_active,
+                COALESCE((
+                  SELECT SUM(sb.remaining_qty)
+                  FROM ${ctx.quotedSchema}.stock_batches sb
+                  WHERE sb.stock_item_id = lsi.stock_item_id
+                    AND sb.active = TRUE
+                    AND sb.remaining_qty > 0
+                    AND (sb.expiry_date IS NULL OR sb.expiry_date >= CURRENT_DATE)
+                ), 0)::text AS sellable_stock
          FROM ${ctx.quotedSchema}.lab_service_items lsi
-         JOIN ${ctx.quotedSchema}.stock_items si ON si.id = lsi.stock_item_id
-         JOIN ${ctx.quotedSchema}.stock_brands sb ON sb.id = si.brand_id
+         LEFT JOIN ${ctx.quotedSchema}.stock_items si ON si.id = lsi.stock_item_id
+         LEFT JOIN ${ctx.quotedSchema}.stock_brands sb ON sb.id = si.brand_id
          WHERE lsi.lab_service_id = ANY($1::uuid[])
-         ORDER BY si.name ASC`,
+         ORDER BY COALESCE(si.name, lsi.template_item_name) ASC`,
         [serviceIds],
       );
       const costsRes = await client.query<LabServiceAdditionalCostRow>(
@@ -296,6 +323,7 @@ export class LabService {
                name = $3,
                selling_price = $4,
                active = $5,
+               is_customized = TRUE,
                updated_at = NOW()
            WHERE id = $1
            RETURNING *`,
@@ -656,91 +684,238 @@ export class LabService {
 
   async createLabExpense(ctx: ClinicContext, dto: CreateLabExpenseDto) {
     return this.sql.withClient(async (client) => {
-      const id = randomUUID();
-      const res = await client.query<LabExpenseRow>(
-        `INSERT INTO ${ctx.quotedSchema}.lab_expenses
-           (id, expense_date, expense_type, title, vendor_name, invoice_ref_no, amount, payment_method, payment_status, notes, created_by)
-         VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-         RETURNING *`,
-        [
-          id,
-          dto.expenseDate.slice(0, 10),
-          dto.expenseType,
-          dto.title.trim(),
-          cleanOptional(dto.vendorName),
-          cleanOptional(dto.invoiceRefNo),
-          dto.amount.toFixed(2),
-          dto.paymentMethod,
-          dto.paymentStatus ?? 'PAID',
-          cleanOptional(dto.notes),
-          ctx.userId,
-        ],
-      );
-      return this.serializeLabExpense(res.rows[0]);
+      await client.query('BEGIN');
+      try {
+        const id = randomUUID();
+        const paymentStatus = dto.paymentStatus ?? 'PAID';
+        const resolvedAccountId =
+          paymentStatus === 'PAID' && dto.amount > 0
+            ? await this.financeLedger.resolveAccountIdForMethod(
+                client,
+                ctx.quotedSchema,
+                dto.paymentMethod,
+                dto.accountId,
+              )
+            : (dto.accountId ?? null);
+
+        const res = await client.query<LabExpenseRow>(
+          `INSERT INTO ${ctx.quotedSchema}.lab_expenses
+             (id, expense_date, expense_type, title, vendor_name, invoice_ref_no, amount, payment_method, payment_status, account_id, notes, created_by)
+           VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+           RETURNING *`,
+          [
+            id,
+            dto.expenseDate.slice(0, 10),
+            dto.expenseType,
+            dto.title.trim(),
+            cleanOptional(dto.vendorName),
+            cleanOptional(dto.invoiceRefNo),
+            dto.amount.toFixed(2),
+            dto.paymentMethod,
+            paymentStatus,
+            resolvedAccountId,
+            cleanOptional(dto.notes),
+            ctx.userId,
+          ],
+        );
+
+        if (paymentStatus === 'PAID' && dto.amount > 0 && resolvedAccountId) {
+          await this.financeLedger.postTransaction(client, ctx.quotedSchema, {
+            accountId: resolvedAccountId,
+            txDate: dto.expenseDate.slice(0, 10),
+            txCategory: 'LAB_EXPENSE',
+            direction: 'DEBIT',
+            amount: dto.amount,
+            partyType: 'OTHER',
+            partyName: cleanOptional(dto.vendorName),
+            description: `Lab expense: ${dto.title.trim()}`,
+            externalReference: cleanOptional(dto.invoiceRefNo),
+            sourceTable: 'lab_expenses',
+            sourceId: id,
+            createdBy: ctx.userId,
+          });
+        }
+
+        await client.query('COMMIT');
+        return this.serializeLabExpense(res.rows[0]);
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      }
     });
   }
 
   async updateLabExpense(ctx: ClinicContext, id: string, dto: UpdateLabExpenseDto) {
     return this.sql.withClient(async (client) => {
-      const existingRes = await client.query<LabExpenseRow>(
-        `SELECT * FROM ${ctx.quotedSchema}.lab_expenses WHERE id = $1`,
-        [id],
-      );
-      const current = existingRes.rows[0];
-      if (!current) {
-        throw new NotFoundException('Lab expense not found');
+      await client.query('BEGIN');
+      try {
+        const existingRes = await client.query<LabExpenseRow>(
+          `SELECT * FROM ${ctx.quotedSchema}.lab_expenses WHERE id = $1 FOR UPDATE`,
+          [id],
+        );
+        const current = existingRes.rows[0];
+        if (!current) {
+          throw new NotFoundException('Lab expense not found');
+        }
+
+        const currentDate =
+          current.expense_date instanceof Date
+            ? current.expense_date.toISOString().slice(0, 10)
+            : String(current.expense_date).slice(0, 10);
+
+        const nextStatus = dto.paymentStatus ?? current.payment_status;
+        const nextMethod = dto.paymentMethod ?? current.payment_method;
+        const nextAmount = dto.amount !== undefined ? dto.amount : Number(current.amount);
+        const nextDate = dto.expenseDate ? dto.expenseDate.slice(0, 10) : currentDate;
+        const nextTitle = dto.title !== undefined ? dto.title.trim() : current.title;
+        const nextVendor = dto.vendorName !== undefined ? cleanOptional(dto.vendorName) : current.vendor_name;
+        const nextRef = dto.invoiceRefNo !== undefined ? cleanOptional(dto.invoiceRefNo) : current.invoice_ref_no;
+
+        if (current.payment_status === 'PAID') {
+          if (nextStatus !== 'PAID') {
+            throw new ConflictException(
+              'Cannot revert a paid lab expense to pending. Record a compensating adjustment in Finance Ledger instead.',
+            );
+          }
+          if (Math.abs(nextAmount - Number(current.amount)) > 0.005) {
+            throw new ConflictException(
+              'Cannot change the amount of an already-paid lab expense. Record a compensating adjustment in Finance Ledger instead.',
+            );
+          }
+          if (dto.accountId !== undefined && dto.accountId !== current.account_id) {
+            throw new ConflictException(
+              'Cannot change the finance account of an already-paid lab expense.',
+            );
+          }
+        }
+
+        const resolvedAccountId =
+          nextStatus === 'PAID' && nextAmount > 0
+            ? await this.financeLedger.resolveAccountIdForMethod(
+                client,
+                ctx.quotedSchema,
+                nextMethod,
+                dto.accountId ?? current.account_id,
+              )
+            : (dto.accountId ?? current.account_id ?? null);
+
+        const res = await client.query<LabExpenseRow>(
+          `UPDATE ${ctx.quotedSchema}.lab_expenses
+           SET expense_date = $2::date,
+               expense_type = $3,
+               title = $4,
+               vendor_name = $5,
+               invoice_ref_no = $6,
+               amount = $7,
+               payment_method = $8,
+               payment_status = $9,
+               account_id = $10,
+               notes = $11,
+               updated_at = NOW()
+           WHERE id = $1
+           RETURNING *`,
+          [
+            id,
+            nextDate,
+            dto.expenseType ?? current.expense_type,
+            nextTitle,
+            nextVendor,
+            nextRef,
+            nextAmount.toFixed(2),
+            nextMethod,
+            nextStatus,
+            resolvedAccountId,
+            dto.notes !== undefined ? cleanOptional(dto.notes) : current.notes,
+          ],
+        );
+
+        if (nextStatus === 'PAID' && nextAmount > 0 && resolvedAccountId) {
+          await this.financeLedger.postTransaction(client, ctx.quotedSchema, {
+            accountId: resolvedAccountId,
+            txDate: nextDate,
+            txCategory: 'LAB_EXPENSE',
+            direction: 'DEBIT',
+            amount: nextAmount,
+            partyType: 'OTHER',
+            partyName: nextVendor,
+            description: `Lab expense: ${nextTitle}`,
+            externalReference: nextRef,
+            sourceTable: 'lab_expenses',
+            sourceId: id,
+            createdBy: ctx.userId,
+          });
+        }
+
+        await client.query('COMMIT');
+        return this.serializeLabExpense(res.rows[0]);
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
       }
-
-      const currentDate =
-        current.expense_date instanceof Date
-          ? current.expense_date.toISOString().slice(0, 10)
-          : String(current.expense_date).slice(0, 10);
-
-      const res = await client.query<LabExpenseRow>(
-        `UPDATE ${ctx.quotedSchema}.lab_expenses
-         SET expense_date = $2::date,
-             expense_type = $3,
-             title = $4,
-             vendor_name = $5,
-             invoice_ref_no = $6,
-             amount = $7,
-             payment_method = $8,
-             payment_status = $9,
-             notes = $10,
-             updated_at = NOW()
-         WHERE id = $1
-         RETURNING *`,
-        [
-          id,
-          dto.expenseDate ? dto.expenseDate.slice(0, 10) : currentDate,
-          dto.expenseType ?? current.expense_type,
-          dto.title !== undefined ? dto.title.trim() : current.title,
-          dto.vendorName !== undefined ? cleanOptional(dto.vendorName) : current.vendor_name,
-          dto.invoiceRefNo !== undefined ? cleanOptional(dto.invoiceRefNo) : current.invoice_ref_no,
-          dto.amount !== undefined ? dto.amount.toFixed(2) : current.amount,
-          dto.paymentMethod ?? current.payment_method,
-          dto.paymentStatus ?? current.payment_status,
-          dto.notes !== undefined ? cleanOptional(dto.notes) : current.notes,
-        ],
-      );
-      return this.serializeLabExpense(res.rows[0]);
     });
   }
 
-  async markLabExpensePaid(ctx: ClinicContext, id: string) {
+  async markLabExpensePaid(ctx: ClinicContext, id: string, dto?: MarkLabExpensePaidDto) {
     return this.sql.withClient(async (client) => {
-      const res = await client.query<LabExpenseRow>(
-        `UPDATE ${ctx.quotedSchema}.lab_expenses
-         SET payment_status = 'PAID',
-             updated_at = NOW()
-         WHERE id = $1
-         RETURNING *`,
-        [id],
-      );
-      if (!res.rows[0]) {
-        throw new NotFoundException('Lab expense not found');
+      await client.query('BEGIN');
+      try {
+        const existingRes = await client.query<LabExpenseRow>(
+          `SELECT * FROM ${ctx.quotedSchema}.lab_expenses WHERE id = $1 FOR UPDATE`,
+          [id],
+        );
+        const current = existingRes.rows[0];
+        if (!current) {
+          throw new NotFoundException('Lab expense not found');
+        }
+        if (current.payment_status === 'PAID') {
+          await client.query('COMMIT');
+          return this.serializeLabExpense(current);
+        }
+        const method = dto?.paymentMethod ?? current.payment_method;
+        const amount = Number(current.amount);
+        const resolvedAccountId =
+          amount > 0
+            ? await this.financeLedger.resolveAccountIdForMethod(
+                client,
+                ctx.quotedSchema,
+                method,
+                dto?.accountId ?? current.account_id,
+              )
+            : (dto?.accountId ?? current.account_id ?? null);
+
+        const res = await client.query<LabExpenseRow>(
+          `UPDATE ${ctx.quotedSchema}.lab_expenses
+           SET payment_status = 'PAID',
+               payment_method = $2,
+               account_id = $3,
+               updated_at = NOW()
+           WHERE id = $1
+           RETURNING *`,
+          [id, method, resolvedAccountId],
+        );
+
+        if (amount > 0 && resolvedAccountId) {
+          await this.financeLedger.postTransaction(client, ctx.quotedSchema, {
+            accountId: resolvedAccountId,
+            txCategory: 'LAB_EXPENSE',
+            direction: 'DEBIT',
+            amount,
+            partyType: 'OTHER',
+            partyName: current.vendor_name,
+            description: `Lab expense paid: ${current.title}`,
+            externalReference: current.invoice_ref_no,
+            sourceTable: 'lab_expenses',
+            sourceId: id,
+            createdBy: ctx.userId,
+          });
+        }
+
+        await client.query('COMMIT');
+        return this.serializeLabExpense(res.rows[0]);
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
       }
-      return this.serializeLabExpense(res.rows[0]);
     });
   }
 
@@ -915,6 +1090,7 @@ export class LabService {
       amount: Number(row.amount).toFixed(2),
       paymentMethod: row.payment_method,
       paymentStatus: row.payment_status,
+      accountId: row.account_id ?? null,
       notes: row.notes,
       createdAt: row.created_at.toISOString(),
       updatedAt: row.updated_at.toISOString(),
@@ -934,55 +1110,90 @@ export class LabService {
 
     if (items.length === 0) return;
 
-    const seen = new Set<string>();
+    const seenStockIds = new Set<string>();
+    const stockIds: string[] = [];
     for (const item of items) {
-      if (seen.has(item.stockItemId)) {
-        throw new BadRequestException('Duplicate consumable item selected for this lab service');
+      const stockId = cleanOptional(item.stockItemId);
+      if (stockId) {
+        if (seenStockIds.has(stockId)) {
+          throw new BadRequestException('Duplicate consumable item selected for this lab service');
+        }
+        seenStockIds.add(stockId);
+        stockIds.push(stockId);
+      } else if (!cleanOptional(item.templateItemName)) {
+        throw new BadRequestException('Select a stock item or provide an item name');
       }
-      seen.add(item.stockItemId);
     }
 
-    const stockIds = items.map((i) => i.stockItemId);
-    const stockRes = await client.query<{
-      id: string;
-      name: string;
-      category: string;
-      buying_price: string;
-      active: boolean;
-    }>(
-      `SELECT id, name, category, buying_price, active
-       FROM ${ctx.quotedSchema}.stock_items
-       WHERE id = ANY($1::uuid[])`,
-      [stockIds],
-    );
+    const stockMap = new Map<
+      string,
+      { id: string; name: string; category: string; buying_price: string; active: boolean; measurement_type: string }
+    >();
+    if (stockIds.length > 0) {
+      const stockRes = await client.query<{
+        id: string;
+        name: string;
+        category: string;
+        buying_price: string;
+        active: boolean;
+        measurement_type: string;
+      }>(
+        `SELECT id, name, category, buying_price, active, measurement_type
+         FROM ${ctx.quotedSchema}.stock_items
+         WHERE id = ANY($1::uuid[])`,
+        [stockIds],
+      );
+      for (const r of stockRes.rows) {
+        stockMap.set(r.id, r);
+      }
+    }
 
-    const stockMap = new Map(stockRes.rows.map((r) => [r.id, r]));
     for (const item of items) {
-      const stock = stockMap.get(item.stockItemId);
-      if (!stock) {
-        throw new BadRequestException('One or more selected stock items do not exist');
-      }
-      if (!stock.active) {
-        throw new BadRequestException(`Stock item "${stock.name}" is inactive`);
-      }
-      if (stock.category !== 'LAB_CONSUMABLE') {
-        throw new BadRequestException(
-          `Stock item "${stock.name}" must be categorized as LAB_CONSUMABLE`,
+      const stockId = cleanOptional(item.stockItemId);
+      const templateName = cleanOptional(item.templateItemName);
+
+      if (stockId) {
+        const stock = stockMap.get(stockId);
+        if (!stock) {
+          throw new BadRequestException('One or more selected stock items do not exist');
+        }
+        if (!stock.active) {
+          throw new BadRequestException(`Stock item "${stock.name}" is inactive`);
+        }
+        if (stock.category !== 'LAB_CONSUMABLE') {
+          throw new BadRequestException(
+            `Stock item "${stock.name}" must be categorized as LAB_CONSUMABLE`,
+          );
+        }
+
+        await client.query(
+          `INSERT INTO ${ctx.quotedSchema}.lab_service_items
+             (id, lab_service_id, stock_item_id, template_item_name, measurement_type, quantity, unit_cost_snapshot)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            randomUUID(),
+            labServiceId,
+            stockId,
+            templateName,
+            stock.measurement_type,
+            item.quantity.toFixed(2),
+            Number(stock.buying_price).toFixed(2),
+          ],
+        );
+      } else {
+        await client.query(
+          `INSERT INTO ${ctx.quotedSchema}.lab_service_items
+             (id, lab_service_id, stock_item_id, template_item_name, measurement_type, quantity, unit_cost_snapshot)
+           VALUES ($1, $2, NULL, $3, $4, $5, '0.00')`,
+          [
+            randomUUID(),
+            labServiceId,
+            templateName!,
+            cleanOptional(item.measurementType)?.toUpperCase() ?? 'PCS',
+            item.quantity.toFixed(2),
+          ],
         );
       }
-
-      await client.query(
-        `INSERT INTO ${ctx.quotedSchema}.lab_service_items
-           (id, lab_service_id, stock_item_id, quantity, unit_cost_snapshot)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [
-          randomUUID(),
-          labServiceId,
-          item.stockItemId,
-          item.quantity.toFixed(2),
-          Number(stock.buying_price).toFixed(2),
-        ],
-      );
     }
   }
 
@@ -1022,17 +1233,27 @@ export class LabService {
       `SELECT lsi.id,
               lsi.lab_service_id,
               lsi.stock_item_id,
-              si.name AS item_name,
+              lsi.template_item_name,
+              COALESCE(si.name, lsi.template_item_name, 'Unnamed item') AS item_name,
               sb.name AS brand_name,
-              si.measurement_type,
+              COALESCE(si.measurement_type, lsi.measurement_type, 'PCS') AS measurement_type,
               lsi.quantity,
               lsi.unit_cost_snapshot,
-              si.buying_price AS current_buying_price
+              si.buying_price AS current_buying_price,
+              si.active AS stock_active,
+              COALESCE((
+                SELECT SUM(sb.remaining_qty)
+                FROM ${ctx.quotedSchema}.stock_batches sb
+                WHERE sb.stock_item_id = lsi.stock_item_id
+                  AND sb.active = TRUE
+                  AND sb.remaining_qty > 0
+                  AND (sb.expiry_date IS NULL OR sb.expiry_date >= CURRENT_DATE)
+              ), 0)::text AS sellable_stock
        FROM ${ctx.quotedSchema}.lab_service_items lsi
-       JOIN ${ctx.quotedSchema}.stock_items si ON si.id = lsi.stock_item_id
-       JOIN ${ctx.quotedSchema}.stock_brands sb ON sb.id = si.brand_id
+       LEFT JOIN ${ctx.quotedSchema}.stock_items si ON si.id = lsi.stock_item_id
+       LEFT JOIN ${ctx.quotedSchema}.stock_brands sb ON sb.id = si.brand_id
        WHERE lsi.lab_service_id = $1
-       ORDER BY si.name ASC`,
+       ORDER BY COALESCE(si.name, lsi.template_item_name) ASC`,
       [svc.id],
     );
     const costsRes = await client.query<LabServiceAdditionalCostRow>(
@@ -1053,18 +1274,45 @@ export class LabService {
   ) {
     const mappedItems = items.map((i) => {
       const qty = Number(i.quantity);
-      const unitBuyingPrice = Number(i.current_buying_price ?? i.unit_cost_snapshot);
+      const isLinked = Boolean(i.stock_item_id);
+      const unitBuyingPrice = isLinked
+        ? Number(i.current_buying_price ?? i.unit_cost_snapshot)
+        : 0;
+      const sellableStock = isLinked
+        ? i.stock_active === false
+          ? 0
+          : Math.round(Number(i.sellable_stock ?? 0) * 100) / 100
+        : null;
       return {
         id: i.id,
         stockItemId: i.stock_item_id,
+        templateItemName: i.template_item_name,
+        isLinked,
         itemName: i.item_name,
-        brandName: i.brand_name,
+        brandName: i.brand_name ?? '',
         measurementType: i.measurement_type,
         quantity: qty,
+        sellableStock,
         unitBuyingPrice: unitBuyingPrice.toFixed(2),
         lineCost: (qty * unitBuyingPrice).toFixed(2),
       };
     });
+
+    const insufficientConsumables = mappedItems
+      .filter(
+        (i) =>
+          i.isLinked &&
+          i.stockItemId &&
+          i.quantity > 0 &&
+          (i.sellableStock ?? 0) < i.quantity,
+      )
+      .map((i) => ({
+        stockItemId: i.stockItemId as string,
+        itemName: i.itemName,
+        available: i.sellableStock ?? 0,
+        required: i.quantity,
+        measurementType: i.measurementType,
+      }));
 
     const mappedCosts = additionalCosts.map((c) => ({
       id: c.id,
@@ -1085,6 +1333,11 @@ export class LabService {
       name: row.name,
       sellingPrice: sellingPrice.toFixed(2),
       active: row.active,
+      sourceTemplateId: row.source_template_id ?? null,
+      isCustomized: Boolean(row.is_customized),
+      unlinkedItemsCount: mappedItems.filter((i) => !i.isLinked).length,
+      consumablesInStock: insufficientConsumables.length === 0,
+      insufficientConsumables,
       items: mappedItems,
       additionalCosts: mappedCosts,
       itemsCost: itemsCost.toFixed(2),

@@ -16,6 +16,7 @@ import {
 import { PrismaPlatformService } from '../platform/prisma-platform.service.js';
 import { SessionService } from '../auth/session.service.js';
 import { TenantMigrationService } from '../tenant-migrations/tenant-migration.service.js';
+import { syncPlatformLabTemplatesToSchema } from './lab-template-sync.js';
 import { TenantSqlClient } from './tenant-sql.client.js';
 
 @Injectable()
@@ -202,6 +203,8 @@ export class TenantProvisioningService {
       ) {
         throw new Error('Provisioning verification failed');
       }
+
+      await syncPlatformLabTemplatesToSchema(this.prisma, client, quoted, input.adminUserId);
     });
 
     const latestVersion =

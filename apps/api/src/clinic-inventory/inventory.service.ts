@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { ClinicContext } from '../clinic-context/clinic-context.service.js';
+import { FinanceLedgerService } from '../clinic-finance/finance-ledger.service.js';
 import { TenantSqlClient } from '../tenant-provisioning/tenant-sql.client.js';
 import type {
   CreateBrandDto,
@@ -16,6 +17,7 @@ import type {
   ListStockLedgerQueryDto,
   RecordSupplierPaymentDto,
   StockItemCategory,
+  SupplierCashbookQueryDto,
   UpdateStockItemDto,
   UpdateSupplierDto,
   WriteOffBatchDto,
@@ -45,6 +47,15 @@ type BrandRow = {
   items_count?: string;
 };
 
+type StockItemUnitRow = {
+  id: string;
+  stock_item_id: string;
+  unit_name: string;
+  conversion_factor: string;
+  selling_price: string | null;
+  sort_order: number;
+};
+
 type StockItemRow = {
   id: string;
   brand_id: string;
@@ -52,6 +63,8 @@ type StockItemRow = {
   category: StockItemCategory;
   name: string;
   measurement_type: string;
+  pack_unit?: string | null;
+  units_per_pack?: string;
   buying_price: string;
   selling_price: string;
   current_stock: string;
@@ -59,6 +72,9 @@ type StockItemRow = {
   sellable_stock?: string;
   expired_stock?: string;
   nearest_expiry_date?: string | null;
+  nearest_batch_number?: string | null;
+  nearest_batch_qty?: string | null;
+  units?: StockItemUnitRow[];
   active: boolean;
   created_at: Date;
   updated_at: Date;
@@ -71,12 +87,14 @@ type StockBatchRow = {
   grn_id?: string | null;
   grn_number?: string | null;
   batch_number: string;
+  manufacture_date: string | null;
   expiry_date: string | null;
   initial_qty: string;
   remaining_qty: string;
   buying_price: string;
   selling_price: string;
-  status?: 'ACTIVE' | 'DEPLETED' | 'EXPIRED';
+  active?: boolean;
+  status?: 'ACTIVE' | 'INACTIVE' | 'DEPLETED' | 'EXPIRED';
   created_at: Date;
 };
 
@@ -86,14 +104,14 @@ function cleanOptional(value?: string | null): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function parseIsoDateOnly(value: string): string {
+function parseIsoDateOnly(value: string, label = 'Date'): string {
   const trimmed = value.trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    throw new BadRequestException('Expiry date must be in YYYY-MM-DD format');
+    throw new BadRequestException(`${label} must be in YYYY-MM-DD format`);
   }
   const parsed = new Date(`${trimmed}T00:00:00.000Z`);
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== trimmed) {
-    throw new BadRequestException('Expiry date is not a valid calendar date');
+    throw new BadRequestException(`${label} is not a valid calendar date`);
   }
   return trimmed;
 }
@@ -141,6 +159,14 @@ function serializeStockItem(row: StockItemRow) {
     category: row.category ?? 'MEDICINE',
     name: row.name,
     measurementType: row.measurement_type,
+    packUnit: row.pack_unit ?? null,
+    unitsPerPack: Number(row.units_per_pack ?? 1),
+    units: (row.units ?? []).map((u) => ({
+      id: u.id,
+      unitName: u.unit_name,
+      conversionFactor: Number(u.conversion_factor),
+      sellingPrice: u.selling_price !== null && u.selling_price !== undefined ? Number(u.selling_price).toFixed(2) : null,
+    })),
     buyingPrice: Number(row.buying_price).toFixed(2),
     sellingPrice: Number(row.selling_price).toFixed(2),
     currentStock: Number(row.current_stock),
@@ -149,6 +175,8 @@ function serializeStockItem(row: StockItemRow) {
     sellableStock,
     expiredStock: row.expired_stock !== undefined ? Number(row.expired_stock) : 0,
     nearestExpiryDate: row.nearest_expiry_date ?? null,
+    nearestBatchNumber: row.nearest_batch_number ?? null,
+    nearestBatchQty: row.nearest_batch_qty !== undefined && row.nearest_batch_qty !== null ? Number(row.nearest_batch_qty) : null,
     active: row.active,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
@@ -157,7 +185,10 @@ function serializeStockItem(row: StockItemRow) {
 
 @Injectable()
 export class InventoryService {
-  constructor(private readonly sql: TenantSqlClient) { }
+  constructor(
+    private readonly sql: TenantSqlClient,
+    private readonly financeLedger: FinanceLedgerService,
+  ) { }
 
   async listSuppliers(ctx: ClinicContext, query: ListInventoryQueryDto) {
     return this.sql.withClient(async (client) => {
@@ -189,6 +220,7 @@ export class InventoryService {
          LEFT JOIN (
            SELECT supplier_id, COALESCE(SUM(amount), 0) AS total_paid
            FROM ${ctx.quotedSchema}.supplier_payments
+           WHERE status <> 'BOUNCED'
            GROUP BY supplier_id
          ) p ON p.supplier_id = s.id
          ${where}
@@ -294,6 +326,7 @@ export class InventoryService {
         grn_number: string | null;
         amount: string;
         payment_method: string;
+        status: string;
         reference_no: string | null;
         paid_at: Date;
         created_by: string;
@@ -372,6 +405,7 @@ export class InventoryService {
           grnNumber: row.grn_number,
           amount: Number(row.amount).toFixed(2),
           paymentMethod: row.payment_method,
+          status: row.status ?? 'ACTIVE',
           referenceNo: row.reference_no,
           paidAt: row.paid_at.toISOString(),
           createdBy: row.created_by,
@@ -407,63 +441,710 @@ export class InventoryService {
     supplierId: string,
     dto: RecordSupplierPaymentDto,
   ) {
+    const rawLines =
+      dto.lines && dto.lines.length > 0
+        ? dto.lines
+        : dto.amount !== undefined && dto.paymentMethod
+          ? [
+            {
+              amount: dto.amount,
+              paymentMethod: dto.paymentMethod,
+              accountId: dto.accountId,
+              referenceNo: dto.referenceNo,
+              bankName: dto.bankName,
+              payableDate: dto.payableDate,
+            },
+          ]
+          : [];
+
+    if (rawLines.length === 0) {
+      throw new BadRequestException('Provide at least one payment line');
+    }
+
+    const totalSettling = rawLines.reduce((sum, l) => sum + Number(l.amount || 0), 0);
+    if (totalSettling <= 0) {
+      throw new BadRequestException('Total payment amount must be greater than 0');
+    }
+
     return this.sql.withClient(async (client) => {
-      const sup = await client.query<{ id: string }>(
-        `SELECT id FROM ${ctx.quotedSchema}.suppliers WHERE id = $1`,
-        [supplierId],
-      );
-      if (sup.rowCount === 0) {
-        throw new NotFoundException('Supplier not found');
+      await client.query('BEGIN');
+      try {
+        const sup = await client.query<{ id: string; name: string }>(
+          `SELECT id, name FROM ${ctx.quotedSchema}.suppliers WHERE id = $1`,
+          [supplierId],
+        );
+        if (sup.rowCount === 0) {
+          throw new NotFoundException('Supplier not found');
+        }
+        const supplierName = sup.rows[0].name;
+
+        const targetGrnIds =
+          dto.grnIds && dto.grnIds.length > 0
+            ? dto.grnIds
+            : dto.grnId
+              ? [dto.grnId]
+              : [];
+
+        const totalCreditRequested = rawLines
+          .filter((l) => l.paymentMethod.trim() === 'CREDIT_POOL')
+          .reduce((sum, l) => sum + Number(l.amount || 0), 0);
+
+        if (totalCreditRequested > 0 && targetGrnIds.length === 0) {
+          throw new BadRequestException(
+            'Available Credit can only be applied to settle specific GRNs',
+          );
+        }
+
+        const creditRows: Array<{
+          id: string;
+          amount: number;
+          payment_method: string;
+          reference_no: string | null;
+          notes: string | null;
+          payment_batch_id: string | null;
+          paid_at: Date;
+          created_by: string;
+        }> = [];
+
+        if (totalCreditRequested > 0) {
+          const creditRes = await client.query<{
+            id: string;
+            amount: string;
+            payment_method: string;
+            reference_no: string | null;
+            notes: string | null;
+            payment_batch_id: string | null;
+            paid_at: Date;
+            created_by: string;
+          }>(
+            `SELECT id, amount, payment_method, reference_no, notes, payment_batch_id, paid_at, created_by
+             FROM ${ctx.quotedSchema}.supplier_payments
+             WHERE supplier_id = $1 AND grn_id IS NULL AND status <> 'BOUNCED'
+             ORDER BY paid_at ASC
+             FOR UPDATE`,
+            [supplierId],
+          );
+          let availableCredit = 0;
+          for (const cr of creditRes.rows) {
+            const amt = Number(cr.amount || 0);
+            availableCredit += amt;
+            creditRows.push({
+              ...cr,
+              amount: amt,
+            });
+          }
+          if (totalCreditRequested > availableCredit + 0.01) {
+            throw new BadRequestException(
+              `Requested credit (LKR ${totalCreditRequested.toFixed(2)}) exceeds available supplier credit (LKR ${availableCredit.toFixed(2)})`,
+            );
+          }
+        }
+
+        const grnAllocations: Array<{ grnId: string | null; amount: number }> = [];
+
+        if (targetGrnIds.length === 1) {
+          const singleGrnId = targetGrnIds[0];
+          const lockRes = await client.query<{ id: string; total_amount: string }>(
+            `SELECT id, total_amount
+             FROM ${ctx.quotedSchema}.grns
+             WHERE id = $1 AND supplier_id = $2
+             FOR UPDATE`,
+            [singleGrnId, supplierId],
+          );
+          if (lockRes.rowCount === 0) {
+            throw new BadRequestException('Selected GRN does not belong to this supplier');
+          }
+          const paidRes = await client.query<{ paid_amount: string }>(
+            `SELECT COALESCE(SUM(amount), 0)::text AS paid_amount
+             FROM ${ctx.quotedSchema}.supplier_payments
+             WHERE grn_id = $1 AND status <> 'BOUNCED'`,
+            [singleGrnId],
+          );
+          const remaining = Math.max(
+            0,
+            Number(lockRes.rows[0].total_amount) - Number(paidRes.rows[0]?.paid_amount ?? 0),
+          );
+          if (totalSettling > remaining + 0.01) {
+            throw new BadRequestException(
+              `Payment total (LKR ${totalSettling.toFixed(2)}) exceeds remaining GRN balance (LKR ${remaining.toFixed(2)})`,
+            );
+          }
+          grnAllocations.push({ grnId: singleGrnId, amount: totalSettling });
+        } else if (targetGrnIds.length > 1) {
+          const lockedGrnsRes = await client.query<{ id: string; total_amount: string }>(
+            `SELECT id, total_amount
+             FROM ${ctx.quotedSchema}.grns
+             WHERE id = ANY($1::uuid[]) AND supplier_id = $2
+             ORDER BY created_at ASC
+             FOR UPDATE`,
+            [targetGrnIds, supplierId],
+          );
+          if (lockedGrnsRes.rowCount !== targetGrnIds.length) {
+            throw new BadRequestException('One or more selected GRNs do not belong to this supplier');
+          }
+          const paidMapRes = await client.query<{ grn_id: string; paid_amount: string }>(
+            `SELECT grn_id, COALESCE(SUM(amount), 0)::text AS paid_amount
+             FROM ${ctx.quotedSchema}.supplier_payments
+             WHERE grn_id = ANY($1::uuid[]) AND status <> 'BOUNCED'
+             GROUP BY grn_id`,
+            [targetGrnIds],
+          );
+          const paidByGrn = new Map<string, number>();
+          for (const p of paidMapRes.rows) {
+            paidByGrn.set(p.grn_id, Number(p.paid_amount || 0));
+          }
+
+          let leftToAllocate = totalSettling;
+          for (const g of lockedGrnsRes.rows) {
+            if (leftToAllocate <= 0.009) break;
+            const paidSoFar = paidByGrn.get(g.id) ?? 0;
+            const rem = Math.max(0, Number(g.total_amount) - paidSoFar);
+            if (rem <= 0) continue;
+            const alloc = Math.min(leftToAllocate, rem);
+            grnAllocations.push({ grnId: g.id, amount: Number(alloc.toFixed(2)) });
+            leftToAllocate = Number((leftToAllocate - alloc).toFixed(2));
+          }
+          if (leftToAllocate > 0.01) {
+            if (totalCreditRequested > 0) {
+              throw new BadRequestException(
+                'Total payment including Available Credit cannot exceed the remaining balance of selected GRNs',
+              );
+            }
+            grnAllocations.push({ grnId: null, amount: leftToAllocate });
+          }
+        } else {
+          grnAllocations.push({ grnId: null, amount: totalSettling });
+        }
+
+        const batchId = randomUUID();
+        const paidAt = dto.paidAt ? new Date(dto.paidAt) : new Date();
+        const notes = cleanOptional(dto.notes);
+
+        // Split payment lines across the GRN allocations cleanly.
+        const insertedRows: Array<{
+          id: string;
+          supplierId: string;
+          grnId: string | null;
+          amount: string;
+          paymentMethod: string;
+          referenceNo: string | null;
+          notes: string | null;
+          paymentBatchId: string | null;
+          paidAt: string;
+          createdBy: string;
+        }> = [];
+
+        let lineIdx = 0;
+        let lineRem = Number(rawLines[0].amount);
+        let creditIdx = 0;
+
+        for (const alloc of grnAllocations) {
+          let allocRem = alloc.amount;
+          while (allocRem > 0.009 && lineIdx < rawLines.length) {
+            const line = rawLines[lineIdx];
+            const take = Math.min(allocRem, lineRem);
+
+            if (line.paymentMethod.trim() === 'CREDIT_POOL') {
+              let creditToApply = take;
+              while (creditToApply > 0.009 && creditIdx < creditRows.length) {
+                const cr = creditRows[creditIdx];
+                if (cr.amount <= 0.009) {
+                  creditIdx += 1;
+                  continue;
+                }
+                const useAmt = Math.min(creditToApply, cr.amount);
+                if (useAmt >= cr.amount - 0.009 && alloc.grnId) {
+                  const upd = await client.query<{
+                    id: string;
+                    supplier_id: string;
+                    grn_id: string | null;
+                    amount: string;
+                    payment_method: string;
+                    reference_no: string | null;
+                    notes: string | null;
+                    payment_batch_id: string | null;
+                    paid_at: Date;
+                    created_by: string;
+                  }>(
+                    `UPDATE ${ctx.quotedSchema}.supplier_payments
+                     SET grn_id = $1
+                     WHERE id = $2
+                     RETURNING *`,
+                    [alloc.grnId, cr.id],
+                  );
+                  const row = upd.rows[0];
+                  insertedRows.push({
+                    id: row.id,
+                    supplierId: row.supplier_id,
+                    grnId: row.grn_id,
+                    amount: Number(row.amount).toFixed(2),
+                    paymentMethod: row.payment_method,
+                    referenceNo: row.reference_no,
+                    notes: row.notes,
+                    paymentBatchId: row.payment_batch_id,
+                    paidAt: row.paid_at.toISOString(),
+                    createdBy: row.created_by,
+                  });
+                  cr.amount = 0;
+                  creditIdx += 1;
+                } else {
+                  const newRem = Number((cr.amount - useAmt).toFixed(2));
+                  await client.query(
+                    `UPDATE ${ctx.quotedSchema}.supplier_payments
+                     SET amount = $1
+                     WHERE id = $2`,
+                    [newRem.toFixed(2), cr.id],
+                  );
+                  cr.amount = newRem;
+
+                  const splitId = randomUUID();
+                  const ins = await client.query<{
+                    id: string;
+                    supplier_id: string;
+                    grn_id: string | null;
+                    amount: string;
+                    payment_method: string;
+                    reference_no: string | null;
+                    notes: string | null;
+                    payment_batch_id: string | null;
+                    paid_at: Date;
+                    created_by: string;
+                  }>(
+                    `INSERT INTO ${ctx.quotedSchema}.supplier_payments
+                       (id, supplier_id, grn_id, amount, payment_method, reference_no, notes, payment_batch_id, paid_at, created_by)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                     RETURNING *`,
+                    [
+                      splitId,
+                      supplierId,
+                      alloc.grnId,
+                      useAmt.toFixed(2),
+                      cr.payment_method,
+                      cr.reference_no,
+                      cr.notes ?? notes,
+                      cr.payment_batch_id ?? batchId,
+                      cr.paid_at,
+                      cr.created_by,
+                    ],
+                  );
+                  const row = ins.rows[0];
+                  insertedRows.push({
+                    id: row.id,
+                    supplierId: row.supplier_id,
+                    grnId: row.grn_id,
+                    amount: Number(row.amount).toFixed(2),
+                    paymentMethod: row.payment_method,
+                    referenceNo: row.reference_no,
+                    notes: row.notes,
+                    paymentBatchId: row.payment_batch_id,
+                    paidAt: row.paid_at.toISOString(),
+                    createdBy: row.created_by,
+                  });
+                }
+                creditToApply = Number((creditToApply - useAmt).toFixed(2));
+              }
+            } else {
+              const id = randomUUID();
+              const methodUpper = line.paymentMethod.trim().toUpperCase();
+              const isCheque = methodUpper === 'CHEQUE';
+              const resolvedAccountId = isCheque
+                ? (line.accountId ?? null)
+                : await this.financeLedger.resolveAccountIdForMethod(
+                    client,
+                    ctx.quotedSchema,
+                    methodUpper,
+                    line.accountId,
+                  );
+
+              const result = await client.query<{
+                id: string;
+                supplier_id: string;
+                grn_id: string | null;
+                amount: string;
+                payment_method: string;
+                reference_no: string | null;
+                notes: string | null;
+                payment_batch_id: string | null;
+                paid_at: Date;
+                created_by: string;
+              }>(
+                `INSERT INTO ${ctx.quotedSchema}.supplier_payments
+                   (id, supplier_id, grn_id, amount, payment_method, account_id, reference_no, notes, payment_batch_id, paid_at, created_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                 RETURNING *`,
+                [
+                  id,
+                  supplierId,
+                  alloc.grnId,
+                  take.toFixed(2),
+                  line.paymentMethod.trim(),
+                  resolvedAccountId,
+                  cleanOptional(line.referenceNo),
+                  notes,
+                  batchId,
+                  paidAt,
+                  ctx.userId,
+                ],
+              );
+              const row = result.rows[0];
+
+              if (isCheque) {
+                const payableDate = (line.payableDate ?? paidAt.toISOString()).slice(0, 10);
+                await client.query(
+                  `INSERT INTO ${ctx.quotedSchema}.cheques (
+                    id, cheque_number, direction, party_type, party_id, party_name,
+                    bank_name, payable_date, amount, status, account_id,
+                    source_table, source_id, notes, created_by
+                  ) VALUES (
+                    $1, $2, 'OUTGOING', 'SUPPLIER', $3, $4,
+                    $5, $6::date, $7::numeric(14,2), 'IN_HAND', $8,
+                    'supplier_payments', $9, $10, $11
+                  )`,
+                  [
+                    randomUUID(),
+                    cleanOptional(line.referenceNo) ?? `CHQ-${row.id.slice(0, 8).toUpperCase()}`,
+                    supplierId,
+                    supplierName,
+                    cleanOptional(line.bankName) ?? 'Clinic Bank',
+                    payableDate,
+                    take.toFixed(2),
+                    resolvedAccountId,
+                    row.id,
+                    notes ?? `Supplier payment to ${supplierName}`,
+                    ctx.userId,
+                  ],
+                );
+              } else if (resolvedAccountId) {
+                await this.financeLedger.postTransaction(client, ctx.quotedSchema, {
+                  accountId: resolvedAccountId,
+                  txDate: paidAt,
+                  txCategory: 'SUPPLIER_PAYMENT',
+                  direction: 'DEBIT',
+                  amount: take,
+                  partyType: 'SUPPLIER',
+                  partyId: supplierId,
+                  partyName: supplierName,
+                  description: `Supplier payment to ${supplierName}${notes ? ` — ${notes}` : ''}`,
+                  externalReference: cleanOptional(line.referenceNo),
+                  sourceTable: 'supplier_payments',
+                  sourceId: row.id,
+                  createdBy: ctx.userId,
+                });
+              }
+
+              insertedRows.push({
+                id: row.id,
+                supplierId: row.supplier_id,
+                grnId: row.grn_id,
+                amount: Number(row.amount).toFixed(2),
+                paymentMethod: row.payment_method,
+                referenceNo: row.reference_no,
+                notes: row.notes,
+                paymentBatchId: row.payment_batch_id,
+                paidAt: row.paid_at.toISOString(),
+                createdBy: row.created_by,
+              });
+            }
+
+            allocRem = Number((allocRem - take).toFixed(2));
+            lineRem = Number((lineRem - take).toFixed(2));
+            if (lineRem <= 0.009) {
+              lineIdx += 1;
+              if (lineIdx < rawLines.length) {
+                lineRem = Number(rawLines[lineIdx].amount);
+              }
+            }
+          }
+        }
+
+        await client.query('COMMIT');
+        return {
+          ...insertedRows[0],
+          batchId,
+          items: insertedRows,
+        };
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      }
+    });
+  }
+
+  async getSupplierCashbookOutstanding(ctx: ClinicContext, query: SupplierCashbookQueryDto) {
+    return this.sql.withClient(async (client) => {
+      const search = query.search?.trim();
+      const params: unknown[] = [];
+      const conditions: string[] = [];
+
+      if (query.supplierId) {
+        params.push(query.supplierId);
+        conditions.push(`g.supplier_id = $${params.length}`);
+      }
+      if (search) {
+        params.push(`%${search}%`);
+        conditions.push(
+          `(g.grn_number ILIKE $${params.length} OR s.name ILIKE $${params.length} OR COALESCE(g.notes, '') ILIKE $${params.length})`,
+        );
       }
 
-      if (dto.grnId) {
-        const grn = await client.query<{ id: string }>(
-          `SELECT id FROM ${ctx.quotedSchema}.grns WHERE id = $1 AND supplier_id = $2`,
-          [dto.grnId, supplierId],
-        );
-        if (grn.rowCount === 0) {
-          throw new BadRequestException('Selected GRN does not belong to this supplier');
+      const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+      const grnsRes = await client.query<{
+        id: string;
+        grn_number: string;
+        supplier_id: string;
+        supplier_name: string;
+        total_amount: string;
+        paid_amount: string;
+        notes: string | null;
+        created_at: Date;
+      }>(
+        `SELECT g.id,
+                g.grn_number,
+                g.supplier_id,
+                s.name AS supplier_name,
+                g.total_amount,
+                COALESCE(SUM(sp.amount), 0)::text AS paid_amount,
+                g.notes,
+                g.created_at
+         FROM ${ctx.quotedSchema}.grns g
+         JOIN ${ctx.quotedSchema}.suppliers s ON s.id = g.supplier_id
+         LEFT JOIN ${ctx.quotedSchema}.supplier_payments sp
+           ON sp.grn_id = g.id AND sp.status <> 'BOUNCED'
+         ${where}
+         GROUP BY g.id, s.name
+         ORDER BY g.created_at DESC`,
+        params,
+      );
+
+      const creditRes = await client.query<{
+        supplier_id: string;
+        supplier_name: string;
+        mobile_number: string;
+        credit_amount: string;
+      }>(
+        `SELECT s.id AS supplier_id,
+                s.name AS supplier_name,
+                s.mobile_number,
+                COALESCE(SUM(sp.amount), 0)::text AS credit_amount
+         FROM ${ctx.quotedSchema}.suppliers s
+         LEFT JOIN ${ctx.quotedSchema}.supplier_payments sp
+           ON sp.supplier_id = s.id AND sp.grn_id IS NULL AND sp.status <> 'BOUNCED'
+         GROUP BY s.id`,
+      );
+
+      const creditBySupplier = new Map<
+        string,
+        { supplierName: string; mobileNumber: string; credit: number }
+      >();
+      let availableCreditPool = 0;
+      for (const row of creditRes.rows) {
+        const credit = Number(row.credit_amount || 0);
+        creditBySupplier.set(row.supplier_id, {
+          supplierName: row.supplier_name,
+          mobileNumber: row.mobile_number,
+          credit,
+        });
+        availableCreditPool += credit;
+      }
+
+      const supplierMap = new Map<
+        string,
+        {
+          supplierId: string;
+          supplierName: string;
+          mobileNumber: string;
+          totalBilled: number;
+          totalPaid: number;
+          outstanding: number;
+          availableCredit: number;
+          unpaidGrnsCount: number;
+        }
+      >();
+
+      const unpaidGrns: Array<{
+        id: string;
+        grnNumber: string;
+        supplierId: string;
+        supplierName: string;
+        totalAmount: string;
+        paidAmount: string;
+        outstandingAmount: string;
+        status: 'UNPAID' | 'PARTIAL';
+        notes: string | null;
+        createdAt: string;
+      }> = [];
+
+      let totalOutstanding = 0;
+
+      for (const row of grnsRes.rows) {
+        const total = Number(row.total_amount || 0);
+        const paid = Number(row.paid_amount || 0);
+        const remaining = Math.max(0, Number((total - paid).toFixed(2)));
+        const isPaid = remaining <= 0.009;
+
+        const supMeta = creditBySupplier.get(row.supplier_id);
+        let supEntry = supplierMap.get(row.supplier_id);
+        if (!supEntry) {
+          supEntry = {
+            supplierId: row.supplier_id,
+            supplierName: row.supplier_name,
+            mobileNumber: supMeta?.mobileNumber ?? '',
+            totalBilled: 0,
+            totalPaid: 0,
+            outstanding: 0,
+            availableCredit: supMeta?.credit ?? 0,
+            unpaidGrnsCount: 0,
+          };
+          supplierMap.set(row.supplier_id, supEntry);
+        }
+
+        supEntry.totalBilled += total;
+        supEntry.totalPaid += paid;
+        supEntry.outstanding += remaining;
+
+        if (!isPaid) {
+          totalOutstanding += remaining;
+          supEntry.unpaidGrnsCount += 1;
+          unpaidGrns.push({
+            id: row.id,
+            grnNumber: row.grn_number,
+            supplierId: row.supplier_id,
+            supplierName: row.supplier_name,
+            totalAmount: total.toFixed(2),
+            paidAmount: paid.toFixed(2),
+            outstandingAmount: remaining.toFixed(2),
+            status: paid > 0.009 ? 'PARTIAL' : 'UNPAID',
+            notes: row.notes,
+            createdAt: row.created_at.toISOString(),
+          });
         }
       }
 
-      const id = randomUUID();
-      const paidAt = dto.paidAt ? new Date(dto.paidAt) : new Date();
-      const result = await client.query<{
+      const bySupplier = Array.from(supplierMap.values())
+        .filter((s) => s.outstanding > 0.009 || s.availableCredit > 0.009)
+        .map((s) => ({
+          supplierId: s.supplierId,
+          supplierName: s.supplierName,
+          mobileNumber: s.mobileNumber,
+          totalBilled: s.totalBilled.toFixed(2),
+          totalPaid: s.totalPaid.toFixed(2),
+          outstanding: s.outstanding.toFixed(2),
+          availableCredit: s.availableCredit.toFixed(2),
+          unpaidGrnsCount: s.unpaidGrnsCount,
+        }))
+        .sort((a, b) => Number(b.outstanding) - Number(a.outstanding));
+
+      const suppliersWithOutstanding = bySupplier.filter(
+        (s) => Number(s.outstanding) > 0.009,
+      ).length;
+
+      return {
+        summary: {
+          totalOutstanding: totalOutstanding.toFixed(2),
+          suppliersWithOutstanding,
+          unpaidOrdersCount: unpaidGrns.length,
+          availableCreditPool: availableCreditPool.toFixed(2),
+        },
+        bySupplier,
+        unpaidGrns,
+      };
+    });
+  }
+
+  async listSupplierCashbookPayments(ctx: ClinicContext, query: SupplierCashbookQueryDto) {
+    return this.sql.withClient(async (client) => {
+      const params: unknown[] = [];
+      const conditions: string[] = [];
+
+      if (query.supplierId) {
+        params.push(query.supplierId);
+        conditions.push(`sp.supplier_id = $${params.length}`);
+      }
+      if (query.paymentMethod && query.paymentMethod !== 'ALL') {
+        params.push(query.paymentMethod);
+        conditions.push(`sp.payment_method = $${params.length}`);
+      }
+      if (query.from) {
+        params.push(query.from);
+        conditions.push(`(sp.paid_at AT TIME ZONE 'Asia/Colombo')::date >= $${params.length}::date`);
+      }
+      if (query.to) {
+        params.push(query.to);
+        conditions.push(`(sp.paid_at AT TIME ZONE 'Asia/Colombo')::date <= $${params.length}::date`);
+      }
+      if (query.search?.trim()) {
+        params.push(`%${query.search.trim()}%`);
+        conditions.push(
+          `(s.name ILIKE $${params.length} OR COALESCE(g.grn_number, '') ILIKE $${params.length} OR COALESCE(sp.reference_no, '') ILIKE $${params.length} OR COALESCE(sp.notes, '') ILIKE $${params.length})`,
+        );
+      }
+
+      const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+      const res = await client.query<{
         id: string;
         supplier_id: string;
+        supplier_name: string;
         grn_id: string | null;
+        grn_number: string | null;
         amount: string;
         payment_method: string;
+        status: string;
         reference_no: string | null;
+        notes: string | null;
+        payment_batch_id: string | null;
         paid_at: Date;
         created_by: string;
       }>(
-        `INSERT INTO ${ctx.quotedSchema}.supplier_payments
-           (id, supplier_id, grn_id, amount, payment_method, reference_no, paid_at, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         RETURNING *`,
-        [
-          id,
-          supplierId,
-          dto.grnId ?? null,
-          dto.amount.toFixed(2),
-          dto.paymentMethod.trim(),
-          cleanOptional(dto.referenceNo),
-          paidAt,
-          ctx.userId,
-        ],
+        `SELECT sp.id,
+                sp.supplier_id,
+                s.name AS supplier_name,
+                sp.grn_id,
+                g.grn_number,
+                sp.amount,
+                sp.payment_method,
+                sp.status,
+                sp.reference_no,
+                sp.notes,
+                sp.payment_batch_id,
+                sp.paid_at,
+                sp.created_by
+         FROM ${ctx.quotedSchema}.supplier_payments sp
+         JOIN ${ctx.quotedSchema}.suppliers s ON s.id = sp.supplier_id
+         LEFT JOIN ${ctx.quotedSchema}.grns g ON g.id = sp.grn_id
+         ${where}
+         ORDER BY sp.paid_at DESC`,
+        params,
       );
 
-      const row = result.rows[0];
+      let totalPaid = 0;
+      const items = res.rows.map((row) => {
+        const amt = Number(row.amount || 0);
+        const status = row.status ?? 'ACTIVE';
+        if (status !== 'BOUNCED') {
+          totalPaid += amt;
+        }
+        return {
+          id: row.id,
+          supplierId: row.supplier_id,
+          supplierName: row.supplier_name,
+          grnId: row.grn_id,
+          grnNumber: row.grn_number,
+          amount: amt.toFixed(2),
+          paymentMethod: row.payment_method,
+          status,
+          referenceNo: row.reference_no,
+          notes: row.notes,
+          paymentBatchId: row.payment_batch_id,
+          paidAt: row.paid_at.toISOString(),
+          createdBy: row.created_by,
+        };
+      });
+
       return {
-        id: row.id,
-        supplierId: row.supplier_id,
-        grnId: row.grn_id,
-        amount: Number(row.amount).toFixed(2),
-        paymentMethod: row.payment_method,
-        referenceNo: row.reference_no,
-        paidAt: row.paid_at.toISOString(),
-        createdBy: row.created_by,
+        items,
+        totalPaid: totalPaid.toFixed(2),
       };
     });
   }
@@ -575,25 +1256,140 @@ export class InventoryService {
                 sb.name AS brand_name,
                 COALESCE(batch_agg.sellable_stock, 0)::text AS sellable_stock,
                 COALESCE(batch_agg.expired_stock, 0)::text AS expired_stock,
-                batch_agg.nearest_expiry_date
+                COALESCE(fefo.expiry_date, batch_agg.nearest_expiry_date) AS nearest_expiry_date,
+                fefo.batch_number AS nearest_batch_number,
+                fefo.remaining_qty::text AS nearest_batch_qty
          FROM ${ctx.quotedSchema}.stock_items si
          JOIN ${ctx.quotedSchema}.stock_brands sb ON sb.id = si.brand_id
          LEFT JOIN (
            SELECT stock_item_id,
-                  COALESCE(SUM(remaining_qty) FILTER (WHERE expiry_date IS NULL OR expiry_date >= CURRENT_DATE), 0) AS sellable_stock,
+                  COALESCE(SUM(remaining_qty) FILTER (WHERE active = TRUE AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE)), 0) AS sellable_stock,
                   COALESCE(SUM(remaining_qty) FILTER (WHERE expiry_date IS NOT NULL AND expiry_date < CURRENT_DATE), 0) AS expired_stock,
-                  MIN(expiry_date) FILTER (WHERE remaining_qty > 0 AND expiry_date IS NOT NULL)::text AS nearest_expiry_date
+                  MIN(expiry_date) FILTER (WHERE active = TRUE AND remaining_qty > 0 AND expiry_date IS NOT NULL)::text AS nearest_expiry_date
            FROM ${ctx.quotedSchema}.stock_batches
            WHERE remaining_qty > 0
            GROUP BY stock_item_id
          ) batch_agg ON batch_agg.stock_item_id = si.id
+         LEFT JOIN (
+           SELECT DISTINCT ON (stock_item_id)
+                  stock_item_id,
+                  batch_number,
+                  expiry_date::text AS expiry_date,
+                  remaining_qty
+           FROM ${ctx.quotedSchema}.stock_batches
+           WHERE active = TRUE
+             AND remaining_qty > 0
+             AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE)
+           ORDER BY stock_item_id, expiry_date ASC NULLS LAST, created_at ASC
+         ) fefo ON fefo.stock_item_id = si.id
          ${where}
          ORDER BY si.created_at DESC`,
         params,
       );
 
-      return { items: result.rows.map(serializeStockItem) };
+      const unitsMap = await this.fetchStockItemUnitsMap(
+        client,
+        ctx.quotedSchema,
+        result.rows.map((r) => r.id),
+      );
+      return {
+        items: result.rows.map((row) =>
+          serializeStockItem({ ...row, units: unitsMap.get(row.id) ?? [] }),
+        ),
+      };
     });
+  }
+
+  private async fetchStockItemUnitsMap(
+    client: { query: <T>(sql: string, params?: unknown[]) => Promise<{ rows: T[] }> },
+    quotedSchema: string,
+    stockItemIds: string[],
+  ): Promise<Map<string, StockItemUnitRow[]>> {
+    const map = new Map<string, StockItemUnitRow[]>();
+    if (stockItemIds.length === 0) return map;
+    const res = await client.query<StockItemUnitRow>(
+      `SELECT id, stock_item_id, unit_name, conversion_factor::text, selling_price::text, sort_order
+       FROM ${quotedSchema}.stock_item_units
+       WHERE stock_item_id = ANY($1::uuid[])
+       ORDER BY sort_order ASC, conversion_factor ASC`,
+      [stockItemIds],
+    );
+    for (const row of res.rows) {
+      const list = map.get(row.stock_item_id) ?? [];
+      list.push(row);
+      map.set(row.stock_item_id, list);
+    }
+    return map;
+  }
+
+  private normalizeUnitsInput(
+    measurementType: string,
+    units?: Array<{ unitName: string; conversionFactor: number; sellingPrice?: number | null }>,
+    packUnit?: string | null,
+    unitsPerPack?: number,
+  ): Array<{ unitName: string; conversionFactor: number; sellingPrice: number | null }> {
+    const baseLower = measurementType.trim().toLowerCase();
+    if (units !== undefined) {
+      const seen = new Set<string>();
+      const cleaned: Array<{ unitName: string; conversionFactor: number; sellingPrice: number | null }> = [];
+      for (const u of units) {
+        const name = u.unitName.trim();
+        const key = name.toLowerCase();
+        if (!name || key === baseLower || seen.has(key)) continue;
+        seen.add(key);
+        cleaned.push({
+          unitName: name,
+          conversionFactor: Math.round(u.conversionFactor * 100) / 100,
+          sellingPrice:
+            u.sellingPrice !== undefined && u.sellingPrice !== null
+              ? Math.round(u.sellingPrice * 100) / 100
+              : null,
+        });
+      }
+      return cleaned;
+    }
+    const cleanPack = cleanOptional(packUnit);
+    if (cleanPack && cleanPack.toLowerCase() !== baseLower && (unitsPerPack ?? 1) > 1) {
+      return [
+        {
+          unitName: cleanPack,
+          conversionFactor: Math.round((unitsPerPack ?? 1) * 100) / 100,
+          sellingPrice: null,
+        },
+      ];
+    }
+    return [];
+  }
+
+  private async syncStockItemUnits(
+    client: { query: <T>(sql: string, params?: unknown[]) => Promise<{ rows: T[] }> },
+    quotedSchema: string,
+    stockItemId: string,
+    units: Array<{ unitName: string; conversionFactor: number; sellingPrice: number | null }>,
+  ): Promise<StockItemUnitRow[]> {
+    await client.query(`DELETE FROM ${quotedSchema}.stock_item_units WHERE stock_item_id = $1`, [
+      stockItemId,
+    ]);
+    const saved: StockItemUnitRow[] = [];
+    for (let i = 0; i < units.length; i += 1) {
+      const u = units[i]!;
+      const res = await client.query<StockItemUnitRow>(
+        `INSERT INTO ${quotedSchema}.stock_item_units
+           (id, stock_item_id, unit_name, conversion_factor, selling_price, sort_order)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id, stock_item_id, unit_name, conversion_factor::text, selling_price::text, sort_order`,
+        [
+          randomUUID(),
+          stockItemId,
+          u.unitName,
+          u.conversionFactor.toFixed(2),
+          u.sellingPrice !== null ? u.sellingPrice.toFixed(2) : null,
+          i,
+        ],
+      );
+      if (res.rows[0]) saved.push(res.rows[0]);
+    }
+    return saved;
   }
 
   async createStockItem(ctx: ClinicContext, dto: CreateStockItemDto) {
@@ -613,10 +1409,19 @@ export class InventoryService {
       const id = randomUUID();
       const category = dto.category ?? 'MEDICINE';
       const reorderLevel = dto.reorderLevel ?? 0;
+      const normalizedUnits = this.normalizeUnitsInput(
+        dto.measurementType,
+        dto.units,
+        dto.packUnit,
+        dto.unitsPerPack,
+      );
+      const primaryPack = normalizedUnits[0];
+      const packUnit = primaryPack?.unitName ?? cleanOptional(dto.packUnit);
+      const unitsPerPack = primaryPack?.conversionFactor ?? (packUnit ? (dto.unitsPerPack ?? 1) : 1);
       const result = await client.query<Omit<StockItemRow, 'brand_name'>>(
         `INSERT INTO ${ctx.quotedSchema}.stock_items
-           (id, brand_id, category, name, measurement_type, buying_price, selling_price, current_stock, reorder_level, active, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, TRUE, $9)
+           (id, brand_id, category, name, measurement_type, pack_unit, units_per_pack, buying_price, selling_price, current_stock, reorder_level, active, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10, TRUE, $11)
          RETURNING *`,
         [
           id,
@@ -624,6 +1429,8 @@ export class InventoryService {
           category,
           dto.name.trim(),
           dto.measurementType.trim(),
+          packUnit,
+          unitsPerPack.toFixed(2),
           dto.buyingPrice.toFixed(2),
           dto.sellingPrice.toFixed(2),
           reorderLevel.toFixed(2),
@@ -631,7 +1438,8 @@ export class InventoryService {
         ],
       );
 
-      return serializeStockItem({ ...result.rows[0], brand_name: brand.name });
+      const savedUnits = await this.syncStockItemUnits(client, ctx.quotedSchema, id, normalizedUnits);
+      return serializeStockItem({ ...result.rows[0], brand_name: brand.name, units: savedUnits });
     });
   }
 
@@ -659,16 +1467,40 @@ export class InventoryService {
         throw new BadRequestException('Selected brand is inactive');
       }
 
+      const nextMeasurementType =
+        dto.measurementType !== undefined ? dto.measurementType.trim() : current.measurement_type;
+      const shouldSyncUnits =
+        dto.units !== undefined || dto.packUnit !== undefined || dto.unitsPerPack !== undefined;
+      const normalizedUnits = shouldSyncUnits
+        ? this.normalizeUnitsInput(
+          nextMeasurementType,
+          dto.units,
+          dto.packUnit !== undefined ? dto.packUnit : current.pack_unit,
+          dto.unitsPerPack !== undefined ? dto.unitsPerPack : Number(current.units_per_pack ?? 1),
+        )
+        : undefined;
+
+      const nextPackUnit =
+        normalizedUnits !== undefined
+          ? (normalizedUnits[0]?.unitName ?? null)
+          : (current.pack_unit ?? null);
+      const nextUnitsPerPack =
+        normalizedUnits !== undefined
+          ? (normalizedUnits[0]?.conversionFactor.toFixed(2) ?? '1.00')
+          : (current.units_per_pack ?? '1.00');
+
       const result = await client.query<Omit<StockItemRow, 'brand_name'>>(
         `UPDATE ${ctx.quotedSchema}.stock_items
          SET brand_id = $2,
              category = $3,
              name = $4,
              measurement_type = $5,
-             buying_price = $6,
-             selling_price = $7,
-             reorder_level = $8,
-             active = $9,
+             pack_unit = $6,
+             units_per_pack = $7,
+             buying_price = $8,
+             selling_price = $9,
+             reorder_level = $10,
+             active = $11,
              updated_at = NOW()
          WHERE id = $1
          RETURNING *`,
@@ -677,9 +1509,9 @@ export class InventoryService {
           brandId,
           dto.category ?? current.category ?? 'MEDICINE',
           dto.name !== undefined ? dto.name.trim() : current.name,
-          dto.measurementType !== undefined
-            ? dto.measurementType.trim()
-            : current.measurement_type,
+          nextMeasurementType,
+          nextPackUnit,
+          nextUnitsPerPack,
           dto.buyingPrice !== undefined ? dto.buyingPrice.toFixed(2) : current.buying_price,
           dto.sellingPrice !== undefined ? dto.sellingPrice.toFixed(2) : current.selling_price,
           dto.reorderLevel !== undefined ? dto.reorderLevel.toFixed(2) : current.reorder_level ?? '0',
@@ -687,7 +1519,12 @@ export class InventoryService {
         ],
       );
 
-      return serializeStockItem({ ...result.rows[0], brand_name: brand.name });
+      const units =
+        normalizedUnits !== undefined
+          ? await this.syncStockItemUnits(client, ctx.quotedSchema, id, normalizedUnits)
+          : ((await this.fetchStockItemUnitsMap(client, ctx.quotedSchema, [id])).get(id) ?? []);
+
+      return serializeStockItem({ ...result.rows[0], brand_name: brand.name, units });
     });
   }
 
@@ -764,7 +1601,11 @@ export class InventoryService {
         selling_price: string;
         line_total: string;
         batch_number: string | null;
+        manufacture_date: string | null;
         expiry_date: string | null;
+        entered_unit: string | null;
+        entered_quantity: string | null;
+        conversion_factor: string;
       }>(
         `SELECT gi.id,
                 gi.stock_item_id,
@@ -776,7 +1617,11 @@ export class InventoryService {
                 gi.selling_price,
                 gi.line_total,
                 gi.batch_number,
-                gi.expiry_date::text AS expiry_date
+                gi.manufacture_date::text AS manufacture_date,
+                gi.expiry_date::text AS expiry_date,
+                gi.entered_unit,
+                gi.entered_quantity,
+                gi.conversion_factor
          FROM ${ctx.quotedSchema}.grn_items gi
          JOIN ${ctx.quotedSchema}.stock_items si ON si.id = gi.stock_item_id
          JOIN ${ctx.quotedSchema}.stock_brands sb ON sb.id = si.brand_id
@@ -807,7 +1652,11 @@ export class InventoryService {
           sellingPrice: Number(row.selling_price).toFixed(2),
           lineTotal: Number(row.line_total).toFixed(2),
           batchNumber: row.batch_number,
+          manufactureDate: row.manufacture_date,
           expiryDate: row.expiry_date,
+          enteredUnit: row.entered_unit ?? row.measurement_type,
+          enteredQuantity: row.entered_quantity !== null ? Number(row.entered_quantity) : Number(row.quantity),
+          conversionFactor: Number(row.conversion_factor ?? 1),
         })),
       };
     });
@@ -874,9 +1723,10 @@ export class InventoryService {
             id: string;
             name: string;
             category: StockItemCategory;
+            measurement_type: string;
             current_stock: string;
           }>(
-            `SELECT id, name, category, current_stock
+            `SELECT id, name, category, measurement_type, current_stock
              FROM ${ctx.quotedSchema}.stock_items
              WHERE id = $1
              FOR UPDATE`,
@@ -888,53 +1738,75 @@ export class InventoryService {
           }
 
           const rawBatch = cleanOptional(line.batchNumber);
+          const rawManufacture = cleanOptional(line.manufactureDate);
           const rawExpiry = cleanOptional(line.expiryDate);
-          const expiryDate = rawExpiry ? parseIsoDateOnly(rawExpiry) : null;
+          const manufactureDate = rawManufacture
+            ? parseIsoDateOnly(rawManufacture, 'Manufacture date')
+            : null;
+          const expiryDate = rawExpiry ? parseIsoDateOnly(rawExpiry, 'Expiry date') : null;
 
-          if (stockItem.category === 'MEDICINE') {
-            if (!rawBatch) {
-              throw new BadRequestException(`Batch number is required for ${stockItem.name}`);
-            }
-            if (!expiryDate) {
-              throw new BadRequestException(`Expiry date is required for ${stockItem.name}`);
-            }
+          if (!rawBatch) {
+            throw new BadRequestException(`Batch number is required for ${stockItem.name}`);
+          }
+          if (!manufactureDate) {
+            throw new BadRequestException(`Manufacture date is required for ${stockItem.name}`);
+          }
+          if (!expiryDate) {
+            throw new BadRequestException(`Expiry date is required for ${stockItem.name}`);
           }
 
+          if (manufactureDate && expiryDate && expiryDate <= manufactureDate) {
+            throw new BadRequestException(
+              `Expiry date must be after manufacture date for ${stockItem.name}`,
+            );
+          }
+
+          const conversionFactor = line.conversionFactor ?? 1;
+          const enteredQuantity = line.quantity;
+          const enteredUnit = cleanOptional(line.enteredUnit) ?? stockItem.measurement_type;
+          const baseQuantity = Math.round(enteredQuantity * conversionFactor * 100) / 100;
+          const baseBuyingPrice = Math.round((line.buyingPrice / conversionFactor) * 100) / 100;
+
           const batchNumber = rawBatch ?? grnNumber;
-          const newStock = Math.round((Number(stockItem.current_stock) + line.quantity) * 100) / 100;
+          const newStock = Math.round((Number(stockItem.current_stock) + baseQuantity) * 100) / 100;
           const grnItemId = randomUUID();
           const batchId = randomUUID();
 
           await client.query(
             `INSERT INTO ${ctx.quotedSchema}.grn_items
-               (id, grn_id, stock_item_id, quantity, buying_price, selling_price, line_total, batch_number, expiry_date)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::date)`,
+               (id, grn_id, stock_item_id, quantity, buying_price, selling_price, line_total, batch_number, manufacture_date, expiry_date, entered_unit, entered_quantity, conversion_factor)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10::date, $11, $12, $13)`,
             [
               grnItemId,
               grnId,
               line.stockItemId,
-              line.quantity,
-              line.buyingPrice.toFixed(2),
+              baseQuantity,
+              baseBuyingPrice.toFixed(2),
               line.sellingPrice.toFixed(2),
               line.lineTotal.toFixed(2),
               batchNumber,
+              manufactureDate,
               expiryDate,
+              enteredUnit,
+              enteredQuantity,
+              conversionFactor,
             ],
           );
 
           await client.query(
             `INSERT INTO ${ctx.quotedSchema}.stock_batches
-               (id, stock_item_id, grn_item_id, batch_number, expiry_date, initial_qty, remaining_qty, buying_price, selling_price)
-             VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8, $9)`,
+               (id, stock_item_id, grn_item_id, batch_number, manufacture_date, expiry_date, initial_qty, remaining_qty, buying_price, selling_price)
+             VALUES ($1, $2, $3, $4, $5::date, $6::date, $7, $8, $9, $10)`,
             [
               batchId,
               line.stockItemId,
               grnItemId,
               batchNumber,
+              manufactureDate,
               expiryDate,
-              line.quantity,
-              line.quantity,
-              line.buyingPrice.toFixed(2),
+              baseQuantity,
+              baseQuantity,
+              baseBuyingPrice.toFixed(2),
               line.sellingPrice.toFixed(2),
             ],
           );
@@ -949,7 +1821,7 @@ export class InventoryService {
             [
               line.stockItemId,
               newStock,
-              line.buyingPrice.toFixed(2),
+              baseBuyingPrice.toFixed(2),
               line.sellingPrice.toFixed(2),
             ],
           );
@@ -958,26 +1830,56 @@ export class InventoryService {
             `INSERT INTO ${ctx.quotedSchema}.stock_ledger
                (id, stock_item_id, batch_id, transaction_date, in_out_type, credit_qty, debit_qty, balance_after, reference_id, reference_number)
              VALUES ($1, $2, $3, $4, 'GRN', $5, 0, $6, $7, $8)`,
-            [randomUUID(), line.stockItemId, batchId, grnDate, line.quantity, newStock, grnId, grnNumber],
+            [randomUUID(), line.stockItemId, batchId, grnDate, baseQuantity, newStock, grnId, grnNumber],
           );
         }
 
         if (dto.payment && dto.payment.amount > 0) {
+          if (dto.payment.paymentMethod.trim().toUpperCase() === 'CHEQUE') {
+            throw new BadRequestException(
+              'Cheque payments must be recorded via Supplier Cash Book so cheque clearance is tracked properly',
+            );
+          }
+          const spId = randomUUID();
+          const resolvedAccountId = await this.financeLedger.resolveAccountIdForMethod(
+            client,
+            ctx.quotedSchema,
+            dto.payment.paymentMethod,
+            dto.payment.accountId,
+          );
           await client.query(
             `INSERT INTO ${ctx.quotedSchema}.supplier_payments
-               (id, supplier_id, grn_id, amount, payment_method, reference_no, paid_at, created_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+               (id, supplier_id, grn_id, amount, payment_method, account_id, reference_no, paid_at, created_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
             [
-              randomUUID(),
+              spId,
               dto.supplierId,
               grnId,
               dto.payment.amount.toFixed(2),
               dto.payment.paymentMethod,
+              resolvedAccountId,
               cleanOptional(dto.payment.referenceNo),
               grnDate,
               ctx.userId,
             ],
           );
+          if (resolvedAccountId) {
+            await this.financeLedger.postTransaction(client, ctx.quotedSchema, {
+              accountId: resolvedAccountId,
+              txDate: grnDate,
+              txCategory: 'SUPPLIER_PAYMENT',
+              direction: 'DEBIT',
+              amount: Number(dto.payment.amount),
+              partyType: 'SUPPLIER',
+              partyId: dto.supplierId,
+              partyName: supplier.name,
+              description: `GRN payment (${grnNumber}) to ${supplier.name}`,
+              externalReference: cleanOptional(dto.payment.referenceNo) ?? grnNumber,
+              sourceTable: 'supplier_payments',
+              sourceId: spId,
+              createdBy: ctx.userId,
+            });
+          }
         }
 
         await client.query('COMMIT');
@@ -1002,27 +1904,84 @@ export class InventoryService {
 
   async listStockLedger(ctx: ClinicContext, query: ListStockLedgerQueryDto) {
     return this.sql.withClient(async (client) => {
-      const conditions: string[] = [];
-      const params: unknown[] = [];
+      const baseConditions: string[] = [];
+      const baseParams: unknown[] = [];
 
       if (query.stockItemId) {
-        params.push(query.stockItemId);
-        conditions.push(`sl.stock_item_id = $${params.length}`);
+        baseParams.push(query.stockItemId);
+        baseConditions.push(`sl.stock_item_id = $${baseParams.length}`);
       }
+      if (query.from) {
+        baseParams.push(query.from);
+        baseConditions.push(`sl.transaction_date >= $${baseParams.length}::timestamptz`);
+      }
+      if (query.to) {
+        baseParams.push(query.to);
+        baseConditions.push(`sl.transaction_date < ($${baseParams.length}::date + INTERVAL '1 day')`);
+      }
+
+      const conditions = [...baseConditions];
+      const params = [...baseParams];
+
       if (query.inOutType) {
         params.push(query.inOutType);
         conditions.push(`sl.in_out_type = $${params.length}`);
       }
-      if (query.from) {
-        params.push(query.from);
-        conditions.push(`sl.transaction_date >= $${params.length}::timestamptz`);
-      }
-      if (query.to) {
-        params.push(query.to);
-        conditions.push(`sl.transaction_date <= ($${params.length}::date + INTERVAL '1 day')`);
+
+      const isRangeMode = Boolean(query.stockItemId && query.from && query.to);
+      const baseWhere = baseConditions.length > 0 ? `WHERE ${baseConditions.join(' AND ')}` : '';
+      const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+      const orderBy = isRangeMode
+        ? 'ORDER BY sl.transaction_date ASC, sl.created_at ASC, sl.id ASC'
+        : 'ORDER BY sl.created_at DESC, sl.reference_number DESC, sl.id DESC';
+
+      const countsRes = await client.query<{
+        in_out_type: 'GRN' | 'SELL' | 'EXPIRED_WRITEOFF' | 'ADJUSTMENT';
+        cnt: string;
+        net_qty: string;
+      }>(
+        `SELECT sl.in_out_type,
+                COUNT(*)::text AS cnt,
+                COALESCE(SUM(sl.credit_qty - sl.debit_qty), 0)::text AS net_qty
+         FROM ${ctx.quotedSchema}.stock_ledger sl
+         ${baseWhere}
+         GROUP BY sl.in_out_type`,
+        baseParams,
+      );
+
+      const counts = {
+        ALL: 0,
+        GRN: 0,
+        SELL: 0,
+        EXPIRED_WRITEOFF: 0,
+        ADJUSTMENT: 0,
+      };
+      let netQtyInRange = 0;
+      for (const row of countsRes.rows) {
+        const cnt = Number(row.cnt);
+        counts.ALL += cnt;
+        if (row.in_out_type in counts) {
+          counts[row.in_out_type] = cnt;
+        }
+        netQtyInRange += Number(row.net_qty);
       }
 
-      const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+      let openingBalance: number | undefined;
+      let closingBalance: number | undefined;
+      if (isRangeMode) {
+        const openRes = await client.query<{ balance_after: string }>(
+          `SELECT sl.balance_after
+           FROM ${ctx.quotedSchema}.stock_ledger sl
+           WHERE sl.stock_item_id = $1
+             AND sl.transaction_date < $2::timestamptz
+           ORDER BY sl.transaction_date DESC, sl.created_at DESC, sl.id DESC
+           LIMIT 1`,
+          [query.stockItemId, query.from],
+        );
+        openingBalance = openRes.rows[0] ? Number(openRes.rows[0].balance_after) : 0;
+        closingBalance = openingBalance + netQtyInRange;
+      }
+
       const result = await client.query<{
         id: string;
         stock_item_id: string;
@@ -1051,12 +2010,14 @@ export class InventoryService {
          JOIN ${ctx.quotedSchema}.stock_brands sb ON sb.id = si.brand_id
          LEFT JOIN ${ctx.quotedSchema}.stock_batches sbatch ON sbatch.id = sl.batch_id
          ${where}
-         ORDER BY sl.created_at DESC, sl.reference_number DESC, sl.id DESC
+         ${orderBy}
          LIMIT 500`,
         params,
       );
 
       return {
+        ...(isRangeMode ? { openingBalance, closingBalance } : {}),
+        counts,
         items: result.rows.map((row) => ({
           id: row.id,
           stockItemId: row.stock_item_id,
@@ -1106,15 +2067,18 @@ export class InventoryService {
                 gi.grn_id,
                 g.grn_number,
                 sb.batch_number,
+                sb.manufacture_date::text AS manufacture_date,
                 sb.expiry_date::text AS expiry_date,
                 sb.initial_qty,
                 sb.remaining_qty,
                 sb.buying_price,
                 sb.selling_price,
+                sb.active,
                 sb.created_at,
                 CASE
                   WHEN sb.remaining_qty <= 0 THEN 'DEPLETED'
                   WHEN sb.expiry_date IS NOT NULL AND sb.expiry_date < CURRENT_DATE THEN 'EXPIRED'
+                  WHEN sb.active = FALSE THEN 'INACTIVE'
                   ELSE 'ACTIVE'
                 END AS status
          FROM ${ctx.quotedSchema}.stock_batches sb
@@ -1141,14 +2105,36 @@ export class InventoryService {
           grnId: row.grn_id ?? null,
           grnNumber: row.grn_number ?? null,
           batchNumber: row.batch_number,
+          manufactureDate: row.manufacture_date,
           expiryDate: row.expiry_date,
           initialQty: Number(row.initial_qty),
           remainingQty: Number(row.remaining_qty),
           buyingPrice: Number(row.buying_price).toFixed(2),
           sellingPrice: Number(row.selling_price).toFixed(2),
+          active: row.active ?? true,
           status: row.status ?? 'ACTIVE',
           createdAt: row.created_at.toISOString(),
         })),
+      };
+    });
+  }
+
+  async setBatchActive(ctx: ClinicContext, batchId: string, active: boolean) {
+    return this.sql.withClient(async (client) => {
+      const res = await client.query<{ id: string; batch_number: string; active: boolean }>(
+        `UPDATE ${ctx.quotedSchema}.stock_batches
+         SET active = $2
+         WHERE id = $1
+         RETURNING id, batch_number, active`,
+        [batchId, active],
+      );
+      if ((res.rowCount ?? 0) === 0) {
+        throw new NotFoundException('Stock batch not found');
+      }
+      return {
+        id: res.rows[0]!.id,
+        batchNumber: res.rows[0]!.batch_number,
+        active: res.rows[0]!.active,
       };
     });
   }
@@ -1165,9 +2151,9 @@ export class InventoryService {
          JOIN ${ctx.quotedSchema}.stock_brands sb ON sb.id = si.brand_id
          LEFT JOIN (
            SELECT stock_item_id,
-                  COALESCE(SUM(remaining_qty) FILTER (WHERE expiry_date IS NULL OR expiry_date >= CURRENT_DATE), 0) AS sellable_stock,
+                  COALESCE(SUM(remaining_qty) FILTER (WHERE active = TRUE AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE)), 0) AS sellable_stock,
                   COALESCE(SUM(remaining_qty) FILTER (WHERE expiry_date IS NOT NULL AND expiry_date < CURRENT_DATE), 0) AS expired_stock,
-                  MIN(expiry_date) FILTER (WHERE remaining_qty > 0 AND expiry_date IS NOT NULL)::text AS nearest_expiry_date
+                  MIN(expiry_date) FILTER (WHERE active = TRUE AND remaining_qty > 0 AND expiry_date IS NOT NULL)::text AS nearest_expiry_date
            FROM ${ctx.quotedSchema}.stock_batches
            WHERE remaining_qty > 0
            GROUP BY stock_item_id
@@ -1207,6 +2193,7 @@ export class InventoryService {
                 si.category,
                 si.measurement_type,
                 sb.batch_number,
+                sb.manufacture_date::text AS manufacture_date,
                 sb.expiry_date::text AS expiry_date,
                 sb.remaining_qty,
                 sb.buying_price,

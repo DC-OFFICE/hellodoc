@@ -1,7 +1,9 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
+  Activity,
   Building2,
   ChevronsUpDown,
+  FlaskConical,
   GraduationCap,
   HeartPulse,
   LogOut,
@@ -40,6 +42,8 @@ const navItems = [
   { title: 'Qualifications', to: '/platform-admin/qualifications', icon: GraduationCap },
   { title: 'Relationships', to: '/platform-admin/relationships', icon: Users },
   { title: 'Pause Reasons', to: '/platform-admin/pause-reasons', icon: PauseCircle },
+  { title: 'Clinical Catalogs', to: '/platform-admin/conditions', icon: Activity },
+  { title: 'Lab Templates', to: '/platform-admin/lab-templates', icon: FlaskConical },
 ] as const;
 
 function initials(email: string) {

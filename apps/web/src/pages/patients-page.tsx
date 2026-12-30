@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { TableActionButton } from '@/components/action-buttons';
+import { HelloDocPatternOverlay } from '@/components/hellodoc-pattern-overlay';
 import { PatientFormDialog } from '@/components/patient-form-dialog';
 import { PatientAvatar } from '@/components/patient-avatar';
 import { useClinicAuth } from '@/lib/auth';
@@ -47,6 +48,11 @@ import {
   displayPatientAge,
   formatRegisteredDate,
 } from '@/features/patients/utils/patient-display';
+import {
+  GLASS_ICON_CIRCLE,
+  LIQUID_GLASS_CARD,
+  LIQUID_GLASS_SUBCARD,
+} from '@/features/dashboard/glass';
 import { cn } from '@/lib/utils';
 import { api, ApiError } from '@/lib/api';
 import type { Patient } from '@/lib/clinic-types';
@@ -243,32 +249,36 @@ function PatientsDirectory() {
   const kpiCards = [
     {
       icon: Users,
-      iconBg: 'bg-primary/10 text-primary',
-      cardClass: 'border-primary/25 bg-linear-to-br from-primary/10 via-card to-card',
+      hero: true,
+      filterStatus: 'ALL' as const,
+      iconClass: 'border border-white/25 bg-white/15 text-white backdrop-blur-md',
       label: 'Total Patients',
       value: counts?.all,
       hint: 'All registered records',
     },
     {
       icon: CheckCircle2,
-      iconBg: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-      cardClass: 'border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card',
+      hero: false,
+      filterStatus: 'ACTIVE' as const,
+      iconClass: 'text-emerald-600 dark:text-emerald-400',
       label: 'Active Patients',
       value: counts?.active,
       hint: 'Available for booking',
     },
     {
       icon: UserX,
-      iconBg: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-      cardClass: 'border-amber-500/25 bg-linear-to-br from-amber-500/10 via-card to-card',
+      hero: false,
+      filterStatus: 'INACTIVE' as const,
+      iconClass: 'text-amber-600 dark:text-amber-400',
       label: 'Inactive Patients',
       value: counts?.inactive,
       hint: 'Deactivated profiles',
     },
     {
       icon: CalendarDays,
-      iconBg: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-      cardClass: 'border-sky-500/25 bg-linear-to-br from-sky-500/10 via-card to-card',
+      hero: false,
+      filterStatus: null,
+      iconClass: 'text-sky-600 dark:text-sky-400',
       label: 'Registered This Month',
       value: counts?.thisMonth,
       hint: `New in ${monthLabel}`,
@@ -286,37 +296,97 @@ function PatientsDirectory() {
             Register, search and manage your clinic&apos;s patient records.
           </p>
         </div>
-        <Button type="button" onClick={openCreate} className="cursor-pointer gap-1.5">
+        <Button
+          type="button"
+          onClick={openCreate}
+          className="h-9 cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1D4ED8]"
+        >
           <Plus className="size-4" />
           Register Patient
         </Button>
       </div>
 
       {/* Summary KPI Cards */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {kpiCards.map((card) => {
           const Icon = card.icon;
+          const isClickable = card.filterStatus !== null;
+          const isActive = isClickable && status === card.filterStatus;
           return (
-            <Card key={card.label} className={cn('shadow-none', card.cardClass)}>
-              <CardContent className="flex items-center gap-3.5 p-4">
+            <Card
+              key={card.label}
+              role={isClickable ? 'button' : undefined}
+              tabIndex={isClickable ? 0 : undefined}
+              aria-pressed={isClickable ? isActive : undefined}
+              title={isClickable ? 'Click to filter' : undefined}
+              onClick={
+                isClickable
+                  ? () => {
+                      setStatus(card.filterStatus);
+                      setOffset(0);
+                    }
+                  : undefined
+              }
+              onKeyDown={
+                isClickable
+                  ? (e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setStatus(card.filterStatus);
+                        setOffset(0);
+                      }
+                    }
+                  : undefined
+              }
+              className={cn(
+                card.hero
+                  ? 'rounded-3xl border border-white/30 bg-gradient-to-br from-[#2563EB] via-[#2563EB] to-[#0EA5E9] text-white shadow-[0_14px_34px_rgba(37,99,235,0.25)] ring-1 ring-white/20 backdrop-blur-xl transition-all duration-200'
+                  : LIQUID_GLASS_CARD,
+                isClickable && 'cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
+                isActive && !card.hero && 'border-[#2563EB]/45 ring-2 ring-[#2563EB]/25',
+                isActive && card.hero && 'ring-2 ring-white/50',
+              )}
+            >
+              <CardContent className="flex items-center gap-3.5 p-4 sm:p-5">
                 <div
                   className={cn(
-                    'flex size-10 shrink-0 items-center justify-center rounded-xl',
-                    card.iconBg,
+                    card.hero
+                      ? 'flex size-10 shrink-0 items-center justify-center rounded-full'
+                      : cn(GLASS_ICON_CIRCLE, 'size-10'),
+                    card.iconClass,
                   )}
                 >
                   <Icon className="size-5" />
                 </div>
                 <div className="min-w-0">
-                  <p className="truncate text-xs font-medium text-muted-foreground">{card.label}</p>
+                  <p
+                    className={cn(
+                      'truncate text-[11px] font-semibold uppercase tracking-wider sm:text-xs',
+                      card.hero ? 'text-white/85' : 'text-muted-foreground',
+                    )}
+                  >
+                    {card.label}
+                  </p>
                   {typeof card.value === 'number' ? (
-                    <p className="mt-0.5 text-2xl font-bold tracking-tight text-foreground tabular-nums">
+                    <p
+                      className={cn(
+                        'mt-0.5 text-2xl font-bold tracking-tight tabular-nums',
+                        card.hero ? 'text-white' : 'text-foreground',
+                      )}
+                    >
                       {card.value.toLocaleString()}
                     </p>
                   ) : (
-                    <Skeleton className="mt-1 h-7 w-14" />
+                    <Skeleton className={cn('mt-1 h-7 w-14', card.hero && 'bg-white/25')} />
                   )}
-                  <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{card.hint}</p>
+                  <p
+                    className={cn(
+                      'mt-0.5 truncate text-[11px]',
+                      card.hero ? 'text-white/80' : 'text-muted-foreground',
+                    )}
+                  >
+                    {card.hint}
+                  </p>
                 </div>
               </CardContent>
             </Card>
@@ -324,11 +394,11 @@ function PatientsDirectory() {
         })}
       </div>
 
-      <Card className="overflow-hidden shadow-none">
-        <CardHeader className="gap-4 border-b border-border/70 pb-4">
+      <Card className={cn(LIQUID_GLASS_CARD, 'overflow-hidden')}>
+        <CardHeader className="gap-4 border-b border-white/60 pb-4 dark:border-white/10">
           <div className="flex items-center gap-3">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <Users className="size-4" />
+            <div className={GLASS_ICON_CIRCLE}>
+              <Users className="size-4 text-[#2563EB] dark:text-sky-400" />
             </div>
             <div>
               <CardTitle className="text-base font-semibold">Patient directory</CardTitle>
@@ -341,17 +411,17 @@ function PatientsDirectory() {
           <div className="flex flex-col gap-2.5 lg:flex-row lg:items-start lg:justify-between">
             <div className="flex flex-1 flex-wrap items-start gap-2.5">
               <div className="relative min-w-[14rem] flex-1 sm:max-w-xs">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   placeholder="Search by name or patient ID..."
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
-                  className="h-9 pl-8"
+                  className="h-9 rounded-full border-white/80 bg-white/70 pl-9 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                 />
               </div>
               <div className="min-w-[12rem] sm:max-w-[13rem]">
                 <div className="relative">
-                  <Phone className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Phone className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     type="tel"
                     inputMode="tel"
@@ -363,7 +433,7 @@ function PatientsDirectory() {
                       if (phoneError) setPhoneError(null);
                     }}
                     className={cn(
-                      'h-9 pl-8',
+                      'h-9 rounded-full border-white/80 bg-white/70 pl-9 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55',
                       phoneError && 'border-destructive focus-visible:ring-destructive',
                     )}
                   />
@@ -376,13 +446,13 @@ function PatientsDirectory() {
                 value={status}
                 onValueChange={(value) => setStatus(value as typeof status)}
               >
-                <SelectTrigger className="h-9 w-36">
+                <SelectTrigger className="h-9 w-36 rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ACTIVE">Active</SelectItem>
-                  <SelectItem value="INACTIVE">Inactive</SelectItem>
-                  <SelectItem value="ALL">All Statuses</SelectItem>
+                <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
+                  <SelectItem value="ACTIVE" className="rounded-xl">Active</SelectItem>
+                  <SelectItem value="INACTIVE" className="rounded-xl">Inactive</SelectItem>
+                  <SelectItem value="ALL" className="rounded-xl">All Statuses</SelectItem>
                 </SelectContent>
               </Select>
               <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}>
@@ -392,7 +462,7 @@ function PatientsDirectory() {
                     variant="outline"
                     size="sm"
                     className={cn(
-                      'h-9 w-full shrink-0 cursor-pointer justify-between gap-2 px-3 font-normal sm:w-44',
+                      'h-9 w-full shrink-0 cursor-pointer justify-between gap-2 rounded-full border-white/80 bg-white/70 px-3 font-normal shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55 sm:w-44',
                       !registeredDate && 'text-muted-foreground',
                     )}
                   >
@@ -408,7 +478,7 @@ function PatientsDirectory() {
                       <span
                         role="button"
                         aria-label="Clear registered date"
-                        className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+                        className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
                         onClick={(e) => {
                           e.stopPropagation();
                           setRegisteredDate('');
@@ -424,7 +494,10 @@ function PatientsDirectory() {
                     )}
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent className="w-auto p-0" align="start">
+                <PopoverContent
+                  className="w-auto rounded-2xl border-white/80 bg-white/90 p-0 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90"
+                  align="start"
+                >
                   <Calendar
                     mode="single"
                     captionLayout="dropdown"
@@ -480,7 +553,7 @@ function PatientsDirectory() {
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-9 cursor-pointer gap-1.5"
+                className="h-9 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/65 px-3.5 backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
                 onClick={() => {
                   setQ('');
                   setPhone('');
@@ -492,12 +565,12 @@ function PatientsDirectory() {
                 }}
               >
                 <RotateCcw className="size-3.5 text-muted-foreground" />
-                Clear
+                Reset
               </Button>
             </div>
 
             <div
-              className="inline-flex w-fit items-center rounded-lg border border-border bg-muted/40 p-0.5"
+              className="inline-flex w-fit items-center gap-1 rounded-full border border-white/75 bg-white/55 p-1 backdrop-blur-sm dark:border-white/12 dark:bg-white/[0.06]"
               role="group"
               aria-label="View mode"
             >
@@ -505,7 +578,10 @@ function PatientsDirectory() {
                 type="button"
                 size="icon"
                 variant={viewMode === 'list' ? 'default' : 'ghost'}
-                className="size-8 cursor-pointer"
+                className={cn(
+                  'size-7 cursor-pointer rounded-full',
+                  viewMode === 'list' && 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]',
+                )}
                 aria-label="List view"
                 aria-pressed={viewMode === 'list'}
                 onClick={() => setViewMode('list')}
@@ -516,7 +592,10 @@ function PatientsDirectory() {
                 type="button"
                 size="icon"
                 variant={viewMode === 'grid' ? 'default' : 'ghost'}
-                className="size-8 cursor-pointer"
+                className={cn(
+                  'size-7 cursor-pointer rounded-full',
+                  viewMode === 'grid' && 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]',
+                )}
                 aria-label="Grid view"
                 aria-pressed={viewMode === 'grid'}
                 onClick={() => setViewMode('grid')}
@@ -528,10 +607,19 @@ function PatientsDirectory() {
         </CardHeader>
         <CardContent className="p-0">
           {loading && items.length === 0 ? (
-            <div className="space-y-2 p-6">
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
+            <div className="space-y-3 p-6">
+              {Array.from({ length: 4 }).map((_, idx) => (
+                <div key={idx} className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <Skeleton className="size-9 rounded-full" />
+                    <div className="space-y-1.5">
+                      <Skeleton className="h-4 w-36" />
+                      <Skeleton className="h-3 w-24" />
+                    </div>
+                  </div>
+                  <Skeleton className="h-6 w-20 rounded-full" />
+                </div>
+              ))}
             </div>
           ) : null}
           {error ? (
@@ -543,12 +631,46 @@ function PatientsDirectory() {
             </div>
           ) : null}
           {!loading && !error && items.length === 0 ? (
-            <div className="py-12 text-center">
-              <p className="text-sm text-muted-foreground">No patients found.</p>
-              <div className="mt-3">
-                <Button type="button" variant="secondary" onClick={openCreate}>
-                  Register first patient
-                </Button>
+            <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+              <div className={GLASS_ICON_CIRCLE}>
+                <Users className="size-4 text-muted-foreground" />
+              </div>
+              <p className="text-sm font-medium text-foreground">No patients found</p>
+              <p className="text-xs text-muted-foreground">
+                {q || phone || registeredDate || status !== 'ACTIVE'
+                  ? 'Try adjusting your search or filter criteria.'
+                  : 'Register your first patient to get started.'}
+              </p>
+              <div className="mt-1 flex items-center gap-2">
+                {q || phone || registeredDate || status !== 'ACTIVE' ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-3.5 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+                    onClick={() => {
+                      setQ('');
+                      setPhone('');
+                      setPhoneError(null);
+                      setStatus('ACTIVE');
+                      setRegisteredDate('');
+                      setOffset(0);
+                      setApplied({ q: '', phone: '', status: 'ACTIVE', from: '', to: '' });
+                    }}
+                  >
+                    <RotateCcw className="size-3.5" />
+                    Reset filters
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8 cursor-pointer rounded-full bg-[#2563EB] px-3.5 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
+                    onClick={openCreate}
+                  >
+                    Register first patient
+                  </Button>
+                )}
               </div>
             </div>
           ) : null}
@@ -562,7 +684,7 @@ function PatientsDirectory() {
               {viewMode === 'list' ? (
                 <Table>
                   <TableHeader>
-                    <TableRow className="bg-muted/30 hover:bg-muted/30">
+                    <TableRow className="border-white/50 bg-white/40 hover:bg-white/40 dark:border-white/10 dark:bg-white/[0.03] dark:hover:bg-white/[0.03]">
                       <TableHead className="h-10 py-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                         Patient ID
                       </TableHead>
@@ -592,7 +714,10 @@ function PatientsDirectory() {
                       const displayName = patient.preferredName || patient.fullName;
 
                       return (
-                        <TableRow key={patient.id}>
+                        <TableRow
+                          key={patient.id}
+                          className="border-white/50 transition-colors hover:bg-white/55 dark:border-white/10 dark:hover:bg-white/[0.05]"
+                        >
                           <TableCell className="py-2.5 font-mono text-xs tracking-wide text-muted-foreground">
                             {patient.patientNumber}
                           </TableCell>
@@ -631,7 +756,7 @@ function PatientsDirectory() {
                           <TableCell className="py-2.5">
                             <Badge
                               tone={patient.status === 'ACTIVE' ? 'active' : 'suspended'}
-                              className="gap-1.5 font-medium"
+                              className="gap-1.5 rounded-full px-2.5 py-0.5 font-medium"
                             >
                               <span
                                 className={
@@ -648,13 +773,14 @@ function PatientsDirectory() {
                           </TableCell>
                           <TableCell className="py-2.5 text-right">
                             <div className="flex items-center justify-end gap-1.5">
-                              <TableActionButton asChild label={`View ${displayName}`}>
+                              <TableActionButton asChild label={`View ${displayName}`} className="rounded-full">
                                 <Link to={`/patients/${patient.id}`}>
                                   <Eye className="size-3.5" />
                                 </Link>
                               </TableActionButton>
                               <TableActionButton
                                 label={`Edit ${displayName}`}
+                                className="rounded-full"
                                 onClick={() => openEdit(patient.id)}
                               >
                                 <Pencil className="size-3.5" />
@@ -674,9 +800,10 @@ function PatientsDirectory() {
                     return (
                       <div
                         key={patient.id}
-                        className="flex flex-col justify-between gap-3 rounded-xl border border-border/80 bg-card p-4 transition-colors hover:bg-muted/20"
+                        className={cn(LIQUID_GLASS_SUBCARD, 'relative flex flex-col justify-between gap-3 overflow-hidden p-4')}
                       >
-                        <div className="flex items-start justify-between gap-2">
+                        <HelloDocPatternOverlay className="opacity-40" />
+                        <div className="relative z-10 flex items-start justify-between gap-2">
                           <div className="flex min-w-0 items-center gap-3">
                             <PatientAvatar
                               patientId={patient.id}
@@ -701,7 +828,7 @@ function PatientsDirectory() {
                           </div>
                           <Badge
                             tone={patient.status === 'ACTIVE' ? 'active' : 'suspended'}
-                            className="shrink-0 gap-1.5 font-medium"
+                            className="shrink-0 gap-1.5 rounded-full px-2.5 py-0.5 font-medium"
                           >
                             <span
                               className={
@@ -714,19 +841,20 @@ function PatientsDirectory() {
                           </Badge>
                         </div>
 
-                        <div className="flex items-center justify-between border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
+                        <div className="relative z-10 flex items-center justify-between border-t border-white/50 pt-2.5 text-xs text-muted-foreground dark:border-white/10">
                           <span className="inline-flex items-center gap-1.5">
                             <Phone className="size-3.5" />
                             {patient.primaryContact?.displayValue ?? '—'}
                           </span>
                           <div className="flex items-center gap-1">
-                            <TableActionButton asChild label={`View ${displayName}`}>
+                            <TableActionButton asChild label={`View ${displayName}`} className="rounded-full">
                               <Link to={`/patients/${patient.id}`}>
                                 <Eye className="size-3.5" />
                               </Link>
                             </TableActionButton>
                             <TableActionButton
                               label={`Edit ${displayName}`}
+                              className="rounded-full"
                               onClick={() => openEdit(patient.id)}
                             >
                               <Pencil className="size-3.5" />
@@ -738,8 +866,9 @@ function PatientsDirectory() {
                   })}
                 </div>
               )}
-              <div className="border-t border-border/70 bg-muted/20 px-4 py-3">
+              <div className="border-t border-white/50 bg-white/30 px-4 py-3 dark:border-white/10 dark:bg-white/[0.02]">
                 <TablePagination
+                  variant="compact"
                   total={total}
                   limit={limit}
                   offset={offset}

@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, BellRing, CheckCircle2, Loader2, MessageSquare, ShieldCheck } from 'lucide-react';
+import { ArrowRight, BellRing, CheckCircle2, Loader2, MessageSquare, Minus, Plus, ShieldCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
+import { GLASS_ICON_CIRCLE, LIQUID_GLASS_CARD } from '@/features/dashboard/glass';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
 import { cn } from '@/lib/utils';
@@ -20,6 +21,7 @@ type Settings = {
   rescheduleEnabled: boolean;
   approachingTurnEnabled: boolean;
   delayAlertEnabled: boolean;
+  invoiceCompletedEnabled: boolean;
   approachingThreshold: number;
   approvedSenderId: string | null;
   language: string;
@@ -96,6 +98,7 @@ export function NotificationSettingsPage() {
     settings.rescheduleEnabled !== savedSettings.rescheduleEnabled ||
     settings.approachingTurnEnabled !== savedSettings.approachingTurnEnabled ||
     settings.delayAlertEnabled !== savedSettings.delayAlertEnabled ||
+    settings.invoiceCompletedEnabled !== savedSettings.invoiceCompletedEnabled ||
     settings.approachingThreshold !== savedSettings.approachingThreshold;
 
   const activeEventsCount = [
@@ -104,6 +107,7 @@ export function NotificationSettingsPage() {
     settings.rescheduleEnabled,
     settings.approachingTurnEnabled,
     settings.delayAlertEnabled,
+    settings.invoiceCompletedEnabled,
   ].filter(Boolean).length;
 
   const setField = <K extends keyof Settings>(key: K, value: Settings[K]) => {
@@ -123,6 +127,7 @@ export function NotificationSettingsPage() {
           rescheduleEnabled: settings.rescheduleEnabled,
           approachingTurnEnabled: settings.approachingTurnEnabled,
           delayAlertEnabled: settings.delayAlertEnabled,
+          invoiceCompletedEnabled: settings.invoiceCompletedEnabled,
           approachingThreshold: settings.approachingThreshold,
         },
       });
@@ -138,37 +143,56 @@ export function NotificationSettingsPage() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="flex items-center gap-2.5 text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">
-            <MessageSquare className="size-6 text-primary" />
+          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">
             SMS notifications
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-0.5 hidden text-sm text-muted-foreground sm:block">
             Control which appointment events send SMS. Gateway credentials are managed by the platform.
           </p>
         </div>
         {isDirty ? (
-          <Badge tone="pending">Unsaved changes</Badge>
+          <Badge tone="pending" className="gap-1.5 rounded-full px-3 py-1 font-medium">
+            <span className="size-1.5 rounded-full bg-amber-500" />
+            Unsaved changes
+          </Badge>
         ) : (
-          <Badge tone={settings.enabled ? 'active' : 'suspended'}>
+          <Badge
+            tone={settings.enabled ? 'active' : 'suspended'}
+            className="gap-1.5 rounded-full px-3 py-1 font-medium"
+          >
+            <span
+              className={
+                settings.enabled
+                  ? 'size-1.5 rounded-full bg-emerald-500'
+                  : 'size-1.5 rounded-full bg-slate-400'
+              }
+            />
             {settings.enabled ? 'SMS Active' : 'SMS Paused'}
           </Badge>
         )}
       </div>
 
       <div className="grid items-start gap-5 lg:grid-cols-[1.3fr_1fr]">
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle>Appointment events</CardTitle>
-            <CardDescription>
-              Choose which appointment lifecycle events trigger an SMS to the patient.
-            </CardDescription>
+        <Card className={cn(LIQUID_GLASS_CARD, 'overflow-hidden')}>
+          <CardHeader className="border-b border-white/60 pb-4 dark:border-white/10">
+            <div className="flex items-center gap-3">
+              <div className={GLASS_ICON_CIRCLE}>
+                <MessageSquare className="size-4 text-[#2563EB] dark:text-sky-400" />
+              </div>
+              <div>
+                <CardTitle className="text-base font-semibold">Appointment events</CardTitle>
+                <CardDescription className="text-xs">
+                  Choose which appointment lifecycle events trigger an SMS to the patient.
+                </CardDescription>
+              </div>
+            </div>
           </CardHeader>
           <CardContent
             className={cn(
-              'divide-y divide-border/60 pt-0 transition-opacity',
+              'divide-y divide-white/50 pt-5 transition-opacity dark:divide-white/10',
               !settings.enabled && 'opacity-60',
             )}
           >
@@ -200,24 +224,57 @@ export function NotificationSettingsPage() {
               checked={settings.approachingTurnEnabled}
               onCheckedChange={(checked) => setField('approachingTurnEnabled', checked)}
             >
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/30 px-3.5 py-2.5">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#2563EB]/[0.05] px-4 py-3 dark:bg-sky-400/[0.06]">
                 <div className="space-y-0.5">
-                  <Label htmlFor="threshold" className="text-xs font-medium text-foreground">
+                  <Label htmlFor="threshold" className="text-xs font-semibold text-foreground">
                     Approaching threshold (patients ahead)
                   </Label>
                   <p className="text-[11px] text-muted-foreground">
                     Trigger alert when this many patients remain ahead (1–20).
                   </p>
                 </div>
-                <Input
-                  id="threshold"
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={settings.approachingThreshold}
-                  onChange={(e) => setField('approachingThreshold', Number(e.target.value))}
-                  className="h-8 w-24 bg-background text-center font-medium"
-                />
+                <div className="inline-flex items-center gap-1 rounded-full border border-white/80 bg-white/80 p-1 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-950/60">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Decrease threshold"
+                    disabled={settings.approachingThreshold <= 1}
+                    onClick={() =>
+                      setField('approachingThreshold', Math.max(1, settings.approachingThreshold - 1))
+                    }
+                    className="size-7 cursor-pointer rounded-full text-muted-foreground hover:bg-[#2563EB]/10 hover:text-[#2563EB]"
+                  >
+                    <Minus className="size-3.5" />
+                  </Button>
+                  <input
+                    id="threshold"
+                    type="text"
+                    inputMode="numeric"
+                    aria-label="Approaching threshold"
+                    value={settings.approachingThreshold}
+                    onChange={(e) => {
+                      const num = Number(e.target.value.replace(/\D/g, ''));
+                      if (!Number.isNaN(num)) {
+                        setField('approachingThreshold', Math.min(20, Math.max(1, num || 1)));
+                      }
+                    }}
+                    className="w-8 bg-transparent text-center text-sm font-semibold text-foreground tabular-nums focus:outline-hidden"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Increase threshold"
+                    disabled={settings.approachingThreshold >= 20}
+                    onClick={() =>
+                      setField('approachingThreshold', Math.min(20, settings.approachingThreshold + 1))
+                    }
+                    className="size-7 cursor-pointer rounded-full text-muted-foreground hover:bg-[#2563EB]/10 hover:text-[#2563EB]"
+                  >
+                    <Plus className="size-3.5" />
+                  </Button>
+                </div>
               </div>
             </SettingSwitchRow>
             <SettingSwitchRow
@@ -227,11 +284,16 @@ export function NotificationSettingsPage() {
               checked={settings.delayAlertEnabled}
               onCheckedChange={(checked) => setField('delayAlertEnabled', checked)}
             />
+            <SettingSwitchRow
+              id="invoice-completed"
+              title="Invoice completed"
+              description="Send an SMS when a patient invoice is paid in full (skipped for walk-in customers)."
+              checked={settings.invoiceCompletedEnabled}
+              onCheckedChange={(checked) => setField('invoiceCompletedEnabled', checked)}
+            />
           </CardContent>
 
-          <Separator />
-
-          <CardFooter className="flex flex-wrap items-center justify-between gap-3 bg-muted/20 py-3.5">
+          <CardFooter className="flex flex-wrap items-center justify-between gap-3 border-t border-white/60 bg-white/40 py-3.5 dark:border-white/10 dark:bg-white/[0.02]">
             <div className="text-xs">
               {error ? (
                 <p className="font-medium text-destructive">{error}</p>
@@ -252,8 +314,9 @@ export function NotificationSettingsPage() {
               {isDirty ? (
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
+                  className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 dark:border-white/15 dark:bg-white/[0.06]"
                   disabled={busy}
                   onClick={() => {
                     setSettings(savedSettings);
@@ -263,7 +326,12 @@ export function NotificationSettingsPage() {
                   Discard
                 </Button>
               ) : null}
-              <Button type="button" disabled={busy || !isDirty} onClick={handleSave}>
+              <Button
+                type="button"
+                disabled={busy || !isDirty}
+                onClick={handleSave}
+                className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-5 font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
+              >
                 {busy ? (
                   <>
                     <Loader2 className="mr-1.5 size-4 animate-spin" />
@@ -278,12 +346,21 @@ export function NotificationSettingsPage() {
         </Card>
 
         <div className="space-y-5">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle>Delivery</CardTitle>
-              <CardDescription>Master switch and platform-managed sender identity.</CardDescription>
+          <Card className={LIQUID_GLASS_CARD}>
+            <CardHeader className="border-b border-white/60 pb-4 dark:border-white/10">
+              <div className="flex items-center gap-3">
+                <div className={GLASS_ICON_CIRCLE}>
+                  <ShieldCheck className="size-4 text-[#2563EB] dark:text-sky-400" />
+                </div>
+                <div>
+                  <CardTitle className="text-base font-semibold">Delivery</CardTitle>
+                  <CardDescription className="text-xs">
+                    Master switch and platform-managed sender identity.
+                  </CardDescription>
+                </div>
+              </div>
             </CardHeader>
-            <CardContent className="space-y-4 pt-0">
+            <CardContent className="space-y-4 pt-5">
               <SettingSwitchRow
                 id="sms-enabled"
                 title="SMS notifications enabled"
@@ -291,17 +368,16 @@ export function NotificationSettingsPage() {
                 checked={settings.enabled}
                 onCheckedChange={(checked) => setField('enabled', checked)}
               />
-              <Separator />
+              <Separator className="bg-white/50 dark:bg-white/10" />
               <div className="space-y-2">
-                <Label htmlFor="sender-id" className="flex items-center gap-1.5 text-sm font-medium">
-                  <ShieldCheck className="size-3.5 text-muted-foreground" />
+                <Label htmlFor="sender-id" className="flex items-center gap-1.5 text-xs font-semibold">
                   Approved sender ID
                 </Label>
                 <Input
                   id="sender-id"
                   value={settings.approvedSenderId ?? 'Platform managed'}
                   disabled
-                  className="bg-muted/50"
+                  className="h-9 rounded-full border-white/80 bg-white/55 dark:border-white/15 dark:bg-white/[0.04]"
                 />
                 <p className="text-xs text-muted-foreground">
                   Provisioned and verified by the platform gateway.
@@ -310,36 +386,45 @@ export function NotificationSettingsPage() {
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between pb-3">
-              <div className="space-y-1">
-                <CardTitle className="flex items-center gap-2">
-                  <BellRing className="size-4 text-primary" />
-                  Delivery overview
-                </CardTitle>
-                <CardDescription>Current clinic SMS configuration summary.</CardDescription>
+          <Card className={LIQUID_GLASS_CARD}>
+            <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-white/60 pb-4 dark:border-white/10">
+              <div className="flex items-center gap-3">
+                <div className={GLASS_ICON_CIRCLE}>
+                  <BellRing className="size-4 text-[#2563EB] dark:text-sky-400" />
+                </div>
+                <div>
+                  <CardTitle className="text-base font-semibold">Delivery overview</CardTitle>
+                  <CardDescription className="text-xs">
+                    Current clinic SMS configuration summary.
+                  </CardDescription>
+                </div>
               </div>
-              <Button variant="outline" size="sm" asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                asChild
+                className="h-8 shrink-0 cursor-pointer rounded-full border-white/80 bg-white/70 px-3 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+              >
                 <Link to="/notifications" className="gap-1.5">
                   SMS History
                   <ArrowRight className="size-3.5" />
                 </Link>
               </Button>
             </CardHeader>
-            <CardContent className="space-y-2.5 pt-0 text-sm">
-              <div className="flex items-center justify-between border-b border-border/60 py-1.5">
+            <CardContent className="space-y-1 pt-4 text-sm">
+              <div className="flex items-center justify-between border-b border-white/50 py-2 dark:border-white/10">
                 <span className="text-muted-foreground">Gateway status</span>
                 <span className="font-medium text-foreground">
                   {settings.enabled ? 'Enabled' : 'Paused'}
                 </span>
               </div>
-              <div className="flex items-center justify-between border-b border-border/60 py-1.5">
+              <div className="flex items-center justify-between border-b border-white/50 py-2 dark:border-white/10">
                 <span className="text-muted-foreground">Active event triggers</span>
-                <span className="font-medium text-foreground">{activeEventsCount} of 5</span>
+                <span className="font-medium text-foreground tabular-nums">{activeEventsCount} of 6</span>
               </div>
-              <div className="flex items-center justify-between py-1.5">
+              <div className="flex items-center justify-between py-2">
                 <span className="text-muted-foreground">Queue alert threshold</span>
-                <span className="font-medium text-foreground">
+                <span className="font-medium text-foreground tabular-nums">
                   {settings.approachingThreshold} patient{settings.approachingThreshold === 1 ? '' : 's'} ahead
                 </span>
               </div>

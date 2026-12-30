@@ -4,8 +4,11 @@ import {
   CheckCircle2,
   Eye,
   Filter,
+  LayoutGrid,
+  List,
   Plus,
   Power,
+  RotateCcw,
   Search,
   UserRound,
   XCircle,
@@ -16,6 +19,7 @@ import { DoctorDeactivateDialog } from '@/components/doctor-deactivate-dialog';
 import { DoctorFormDialog } from '@/components/doctor-form-dialog';
 import { DoctorAvatar } from '@/components/doctor-avatar';
 import { DoctorsSummaryCards } from '@/components/doctors-summary-cards';
+import { HelloDocPatternOverlay } from '@/components/hellodoc-pattern-overlay';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -33,6 +37,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
   TableBody,
@@ -42,6 +47,11 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { TablePagination } from '@/components/ui/table-pagination';
+import {
+  GLASS_ICON_CIRCLE,
+  LIQUID_GLASS_CARD,
+  LIQUID_GLASS_SUBCARD,
+} from '@/features/dashboard/glass';
 import { api, ApiError } from '@/lib/api';
 import type { Doctor } from '@/lib/clinic-types';
 import { notify } from '@/lib/notify';
@@ -59,6 +69,7 @@ export function DoctorsPage() {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<DoctorStatusFilter>('ACTIVE');
   const [specializationFilter, setSpecializationFilter] = useState<string>('ALL');
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -165,7 +176,11 @@ export function DoctorsPage() {
             Manage clinic doctor profiles and availability.
           </p>
         </div>
-        <Button type="button" onClick={openCreate} className="cursor-pointer">
+        <Button
+          type="button"
+          onClick={openCreate}
+          className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1D4ED8]"
+        >
           <Plus className="size-4" />
           Add Doctor
         </Button>
@@ -175,11 +190,11 @@ export function DoctorsPage() {
       <DoctorsSummaryCards refreshKey={summaryKey} />
 
       {/* Doctor Directory Card */}
-      <Card className="overflow-hidden shadow-none">
-        <CardHeader className="gap-4 border-b border-border/70 pb-0">
+      <Card className={cn(LIQUID_GLASS_CARD, 'overflow-hidden')}>
+        <CardHeader className="gap-4 border-b border-white/60 pb-0 dark:border-white/10">
           <div className="flex items-center gap-3">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <UserRound className="size-4" />
+            <div className={GLASS_ICON_CIRCLE}>
+              <UserRound className="size-4 text-[#2563EB] dark:text-sky-400" />
             </div>
             <div>
               <CardTitle className="text-base font-semibold">Doctor directory</CardTitle>
@@ -190,8 +205,8 @@ export function DoctorsPage() {
           </div>
 
           {/* Status Tabs + Search & Specialization Filter */}
-          <div className="flex flex-col gap-3 pb-3 pt-1 lg:flex-row lg:items-center lg:justify-between">
-            <div className="grid w-full grid-cols-3 items-center overflow-hidden rounded-lg border border-border bg-background sm:inline-flex sm:w-fit">
+          <div className="flex flex-col gap-3 pb-4 pt-1 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-1.5">
               {statusTabs.map((tab) => {
                 const active = status === tab.value;
                 return (
@@ -204,10 +219,10 @@ export function DoctorsPage() {
                       setOffset(0);
                     }}
                     className={cn(
-                      'cursor-pointer truncate whitespace-nowrap border-b-2 px-2 py-2 text-center text-xs font-medium transition-colors sm:px-3.5 sm:text-sm',
+                      'cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all',
                       active
-                        ? 'border-primary bg-primary/10 font-semibold text-primary'
-                        : 'border-transparent text-muted-foreground hover:bg-muted/40 hover:text-foreground',
+                        ? 'bg-[#2563EB] text-white shadow-xs'
+                        : 'border border-white/75 bg-white/65 text-slate-700 hover:bg-white dark:border-white/12 dark:bg-white/[0.06] dark:text-slate-200 dark:hover:bg-white/[0.1]',
                     )}
                   >
                     {tab.label}
@@ -217,9 +232,9 @@ export function DoctorsPage() {
               })}
             </div>
 
-            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-row sm:items-center">
-              <div className="relative min-w-0 sm:w-64">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-[12rem] flex-1 sm:w-64 sm:flex-none">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   placeholder="Search doctors..."
                   value={q}
@@ -230,7 +245,7 @@ export function DoctorsPage() {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') void load();
                   }}
-                  className="h-9 pl-8"
+                  className="h-9 rounded-full border-white/80 bg-white/70 pl-9 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                 />
               </div>
 
@@ -238,34 +253,125 @@ export function DoctorsPage() {
                 value={specializationFilter}
                 onValueChange={setSpecializationFilter}
               >
-                <SelectTrigger className="h-9 w-full sm:w-52">
+                <SelectTrigger className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55 sm:w-48">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <Filter className="size-3.5 shrink-0 text-muted-foreground" />
                     <SelectValue placeholder="Specialization" />
                   </div>
                 </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All specializations</SelectItem>
+                <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
+                  <SelectItem value="ALL" className="rounded-xl">All specializations</SelectItem>
                   {specializationOptions.map((spec) => (
-                    <SelectItem key={spec} value={spec}>
+                    <SelectItem key={spec} value={spec} className="rounded-xl">
                       {spec}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+
+              {q || specializationFilter !== 'ALL' || status !== 'ACTIVE' ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-9 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/65 px-3.5 backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+                  onClick={() => {
+                    setQ('');
+                    setSpecializationFilter('ALL');
+                    setStatus('ACTIVE');
+                    setOffset(0);
+                  }}
+                >
+                  <RotateCcw className="size-3.5 text-muted-foreground" />
+                  Reset
+                </Button>
+              ) : null}
+
+              <div
+                className="inline-flex w-fit items-center gap-1 rounded-full border border-white/75 bg-white/55 p-1 backdrop-blur-sm dark:border-white/12 dark:bg-white/[0.06]"
+                role="group"
+                aria-label="View mode"
+              >
+                <Button
+                  type="button"
+                  size="icon"
+                  variant={viewMode === 'list' ? 'default' : 'ghost'}
+                  className={cn(
+                    'size-7 cursor-pointer rounded-full',
+                    viewMode === 'list' && 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]',
+                  )}
+                  aria-label="List view"
+                  aria-pressed={viewMode === 'list'}
+                  onClick={() => setViewMode('list')}
+                >
+                  <List className="size-4" />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant={viewMode === 'grid' ? 'default' : 'ghost'}
+                  className={cn(
+                    'size-7 cursor-pointer rounded-full',
+                    viewMode === 'grid' && 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]',
+                  )}
+                  aria-label="Grid view"
+                  aria-pressed={viewMode === 'grid'}
+                  onClick={() => setViewMode('grid')}
+                >
+                  <LayoutGrid className="size-4" />
+                </Button>
+              </div>
             </div>
           </div>
         </CardHeader>
 
         <CardContent className="px-0 pt-0 pb-0">
           {loading && visibleItems.length === 0 ? (
-            <p className="px-6 py-10 text-sm text-muted-foreground">Loading…</p>
+            <div className="space-y-3 p-6">
+              {Array.from({ length: 4 }).map((_, idx) => (
+                <div key={idx} className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <Skeleton className="size-9 rounded-full" />
+                    <div className="space-y-1.5">
+                      <Skeleton className="h-4 w-36" />
+                      <Skeleton className="h-3 w-24" />
+                    </div>
+                  </div>
+                  <Skeleton className="h-6 w-20 rounded-full" />
+                </div>
+              ))}
+            </div>
           ) : null}
           {error ? <p className="px-6 py-4 text-sm text-destructive">{error}</p> : null}
           {!loading && !error && visibleItems.length === 0 ? (
-            <p className="px-6 py-10 text-center text-sm text-muted-foreground">
-              No doctors found.
-            </p>
+            <div className="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center">
+              <div className={GLASS_ICON_CIRCLE}>
+                <UserRound className="size-4 text-muted-foreground" />
+              </div>
+              <p className="text-sm font-medium text-foreground">No doctors found</p>
+              <p className="text-xs text-muted-foreground">
+                {q || specializationFilter !== 'ALL' || status !== 'ACTIVE'
+                  ? 'Try adjusting your search or filter criteria.'
+                  : 'Register your first doctor to get started.'}
+              </p>
+              {q || specializationFilter !== 'ALL' || status !== 'ACTIVE' ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-1 h-8 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-3.5 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+                  onClick={() => {
+                    setQ('');
+                    setSpecializationFilter('ALL');
+                    setStatus('ACTIVE');
+                    setOffset(0);
+                  }}
+                >
+                  <RotateCcw className="size-3.5" />
+                  Reset filters
+                </Button>
+              ) : null}
+            </div>
           ) : null}
 
           {visibleItems.length > 0 ? (
@@ -275,8 +381,80 @@ export function DoctorsPage() {
                 loading && 'pointer-events-none opacity-60',
               )}
             >
-              {/* Mobile list view (no horizontal scroll) */}
-              <div className="divide-y divide-border/70 border-t border-border/70 md:hidden">
+              {viewMode === 'grid' ? (
+                <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {visibleItems.map((doctor) => (
+                    <div
+                      key={doctor.id}
+                      className={cn(LIQUID_GLASS_SUBCARD, 'relative flex flex-col justify-between gap-3 overflow-hidden p-4')}
+                    >
+                      <HelloDocPatternOverlay className="opacity-40" />
+                      <div className="relative z-10 flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <DoctorAvatar
+                            doctorId={doctor.id}
+                            displayName={doctor.displayName}
+                            status={doctor.status}
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-foreground">
+                              {doctor.displayName}
+                            </p>
+                            <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                              {doctor.specialization ?? 'General'}
+                            </p>
+                          </div>
+                        </div>
+                        <Badge
+                          tone={doctor.status === 'ACTIVE' ? 'active' : 'suspended'}
+                          className="shrink-0 gap-1 rounded-full px-2.5 py-0.5 font-medium"
+                        >
+                          {doctor.status === 'ACTIVE' ? (
+                            <CheckCircle2 className="size-3" />
+                          ) : (
+                            <XCircle className="size-3" />
+                          )}
+                          {doctor.status === 'ACTIVE' ? 'Active' : 'Inactive'}
+                        </Badge>
+                      </div>
+
+                      <div className="relative z-10 flex items-center justify-between border-t border-white/50 pt-2.5 text-xs text-muted-foreground dark:border-white/10">
+                        <span className="font-mono tracking-wide">{doctor.registrationNumber}</span>
+                        <div className="flex items-center gap-1">
+                          <TableActionButton asChild label={`View ${doctor.displayName}`} className="rounded-full">
+                            <Link to={`/doctors/${doctor.id}`}>
+                              <Eye className="size-3.5" />
+                            </Link>
+                          </TableActionButton>
+                          <TableActionButton
+                            label={
+                              doctor.status === 'ACTIVE'
+                                ? `Deactivate ${doctor.displayName}`
+                                : `Reactivate ${doctor.displayName}`
+                            }
+                            tone={doctor.status === 'ACTIVE' ? 'destructive' : 'success'}
+                            disabled={busyId === doctor.id}
+                            className="rounded-full"
+                            onClick={() => {
+                              setError(null);
+                              if (doctor.status === 'ACTIVE') {
+                                setDeactivating(doctor);
+                                return;
+                              }
+                              setReactivating(doctor);
+                            }}
+                          >
+                            <Power className="size-3.5" />
+                          </TableActionButton>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <>
+                  {/* Mobile list view (no horizontal scroll) */}
+                  <div className="divide-y divide-border/70 border-t border-border/70 md:hidden">
                 {visibleItems.map((doctor) => (
                   <div key={doctor.id} className="flex items-center justify-between gap-3 px-4 py-3">
                     <div className="flex min-w-0 items-center gap-3">
@@ -338,7 +516,7 @@ export function DoctorsPage() {
               <div className="hidden md:block">
                 <Table>
                 <TableHeader>
-                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                  <TableRow className="border-white/50 bg-white/40 hover:bg-white/40 dark:border-white/10 dark:bg-white/[0.03] dark:hover:bg-white/[0.03]">
                     <TableHead className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                       Doctor
                     </TableHead>
@@ -358,7 +536,10 @@ export function DoctorsPage() {
                 </TableHeader>
                 <TableBody>
                   {visibleItems.map((doctor) => (
-                    <TableRow key={doctor.id}>
+                    <TableRow
+                      key={doctor.id}
+                      className="border-white/50 transition-colors hover:bg-white/55 dark:border-white/10 dark:hover:bg-white/[0.05]"
+                    >
                       <TableCell>
                         <div className="flex items-center gap-3">
                           <DoctorAvatar
@@ -380,7 +561,7 @@ export function DoctorsPage() {
                       <TableCell>
                         <Badge
                           tone={doctor.status === 'ACTIVE' ? 'active' : 'suspended'}
-                          className="gap-1 font-medium"
+                          className="gap-1 rounded-full px-2.5 py-0.5 font-medium"
                         >
                           {doctor.status === 'ACTIVE' ? (
                             <CheckCircle2 className="size-3" />
@@ -392,7 +573,7 @@ export function DoctorsPage() {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          <TableActionButton asChild label={`View ${doctor.displayName}`}>
+                          <TableActionButton asChild label={`View ${doctor.displayName}`} className="rounded-full">
                             <Link to={`/doctors/${doctor.id}`}>
                               <Eye className="size-3.5" />
                             </Link>
@@ -405,6 +586,7 @@ export function DoctorsPage() {
                             }
                             tone={doctor.status === 'ACTIVE' ? 'destructive' : 'success'}
                             disabled={busyId === doctor.id}
+                            className="rounded-full"
                             onClick={() => {
                               setError(null);
                               if (doctor.status === 'ACTIVE') {
@@ -423,8 +605,11 @@ export function DoctorsPage() {
                   </TableBody>
                 </Table>
               </div>
-              <div className="border-t border-border/70 bg-muted/20 px-4 py-3">
+                </>
+              )}
+              <div className="border-t border-white/50 bg-white/30 px-4 py-3 dark:border-white/10 dark:bg-white/[0.02]">
                 <TablePagination
+                  variant="compact"
                   total={total}
                   limit={limit}
                   offset={offset}

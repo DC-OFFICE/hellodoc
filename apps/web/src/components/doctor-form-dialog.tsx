@@ -337,6 +337,7 @@ export function DoctorFormDialog({
             <Label htmlFor="doctor-fullName">Full name</Label>
             <Input
               id="doctor-fullName"
+              className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
               aria-invalid={Boolean(form.formState.errors.fullName)}
               {...form.register('fullName', {
                 onChange: (e) => {
@@ -356,6 +357,7 @@ export function DoctorFormDialog({
             <Input
               id="doctor-displayName"
               placeholder="e.g. Dr. Kasun Perera"
+              className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
               aria-invalid={Boolean(form.formState.errors.displayName)}
               {...form.register('displayName', {
                 onChange: (e) => {
@@ -380,10 +382,10 @@ export function DoctorFormDialog({
                           setDisplayNameEdited(true);
                           form.setValue('displayName', suggestion, { shouldValidate: true });
                         }}
-                        className={`cursor-pointer rounded-full border px-2 py-0.5 text-[11px] transition-colors ${
+                        className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] transition-colors ${
                           selected
-                            ? 'border-primary bg-primary/10 font-medium text-primary'
-                            : 'border-border bg-muted/40 text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                            ? 'border-[#2563EB]/40 bg-[#2563EB]/12 font-semibold text-[#2563EB] dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
+                            : 'border-white/80 bg-white/60 text-muted-foreground hover:border-[#2563EB]/40 hover:text-foreground dark:border-white/12 dark:bg-white/[0.05]'
                         }`}
                       >
                         {suggestion}
@@ -400,7 +402,12 @@ export function DoctorFormDialog({
           {isEdit ? (
             <div className="space-y-1.5">
               <Label>Registration number</Label>
-              <Input value={registrationNumber ?? ''} readOnly disabled />
+              <Input
+                value={registrationNumber ?? ''}
+                readOnly
+                disabled
+                className="h-9 rounded-full border-white/80 bg-white/50 px-3.5 dark:border-white/15 dark:bg-slate-900/40"
+              />
             </div>
           ) : null}
           <div className="grid items-start gap-4 sm:grid-cols-2">
@@ -438,6 +445,7 @@ export function DoctorFormDialog({
                 inputMode="numeric"
                 maxLength={10}
                 placeholder={SRI_LANKA_MOBILE_HINT}
+                className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                 aria-invalid={Boolean(form.formState.errors.contactNumber)}
                 {...form.register('contactNumber', {
                   onChange: (e) => {
@@ -459,7 +467,11 @@ export function DoctorFormDialog({
                 readOnly={emailLocked}
                 disabled={emailLocked}
                 aria-invalid={Boolean(form.formState.errors.email)}
-                className={emailLocked ? 'bg-muted/50 cursor-not-allowed' : undefined}
+                className={
+                  emailLocked
+                    ? 'h-9 cursor-not-allowed rounded-full border-white/80 bg-white/50 px-3.5 dark:border-white/15 dark:bg-slate-900/40'
+                    : 'h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55'
+                }
                 {...form.register('email')}
               />
               {form.formState.errors.email ? (
@@ -468,10 +480,10 @@ export function DoctorFormDialog({
             </div>
           </div>
           {!isEdit || !hasLogin ? (
-            <div className="rounded-lg border border-border bg-muted/30 p-3.5 space-y-3">
+            <div className="space-y-3 rounded-2xl border border-white/70 bg-white/50 p-3.5 backdrop-blur-sm dark:border-white/12 dark:bg-white/[0.04]">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
-                  <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                  <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#2563EB]/12 text-[#2563EB] dark:bg-sky-400/15 dark:text-sky-300">
                     <KeyRound className="size-4" />
                   </div>
                   <div>
@@ -519,13 +531,13 @@ export function DoctorFormDialog({
               ) : null}
             </div>
           ) : (
-            <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+            <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
               <KeyRound className="size-3.5 shrink-0" />
               <span>Doctor portal login is already active for this account.</span>
             </div>
           )}
           {duplicatePrompt ? (
-            <p className="rounded-lg border border-amber-200/80 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+            <p className="rounded-2xl border border-amber-200/80 bg-amber-50/90 px-3.5 py-2.5 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
               A similar doctor may already exist. Click Save again to confirm creating another
               record.
             </p>
@@ -538,12 +550,18 @@ export function DoctorFormDialog({
 
   const actions = (
     <>
-      <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+      <Button
+        type="button"
+        variant="outline"
+        className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+        onClick={() => onOpenChange(false)}
+      >
         Cancel
       </Button>
       <Button
         type="submit"
         form="doctor-form-dialog"
+        className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1D4ED8]"
         disabled={form.formState.isSubmitting || loadingDoctor}
       >
         {form.formState.isSubmitting ? 'Saving…' : 'Save Doctor'}

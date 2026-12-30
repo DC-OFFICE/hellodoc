@@ -2,7 +2,13 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from 
 import { CurrentSession, Roles } from '../auth/decorators.js';
 import type { AuthenticatedSession } from '../auth/session.service.js';
 import { CatalogsService } from './catalogs.service.js';
-import { CreateCatalogItemDto, ListCatalogQueryDto, UpdateCatalogItemDto } from './dto/catalog.dto.js';
+import {
+  CreateCatalogItemDto,
+  CreateLabTemplateDto,
+  ListCatalogQueryDto,
+  UpdateCatalogItemDto,
+  UpdateLabTemplateDto,
+} from './dto/catalog.dto.js';
 
 @Controller('platform')
 export class PlatformCatalogsController {
@@ -106,5 +112,105 @@ export class PlatformCatalogsController {
     @Body() dto: UpdateCatalogItemDto,
   ) {
     return this.catalogs.update('pause-reason', id, dto, session.userId);
+  }
+
+  @Roles('platform_admin')
+  @Get('conditions')
+  listConditions(@Query() query: ListCatalogQueryDto) {
+    return this.catalogs.listAdmin('condition', query);
+  }
+
+  @Roles('platform_admin')
+  @Post('conditions')
+  createCondition(
+    @CurrentSession() session: AuthenticatedSession,
+    @Body() dto: CreateCatalogItemDto,
+  ) {
+    return this.catalogs.create('condition', dto, session.userId);
+  }
+
+  @Roles('platform_admin')
+  @Patch('conditions/:id')
+  updateCondition(
+    @CurrentSession() session: AuthenticatedSession,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCatalogItemDto,
+  ) {
+    return this.catalogs.update('condition', id, dto, session.userId);
+  }
+
+  @Roles('platform_admin')
+  @Get('chief-complaints')
+  listChiefComplaints(@Query() query: ListCatalogQueryDto) {
+    return this.catalogs.listAdmin('chief-complaint', query);
+  }
+
+  @Roles('platform_admin')
+  @Post('chief-complaints')
+  createChiefComplaint(
+    @CurrentSession() session: AuthenticatedSession,
+    @Body() dto: CreateCatalogItemDto,
+  ) {
+    return this.catalogs.create('chief-complaint', dto, session.userId);
+  }
+
+  @Roles('platform_admin')
+  @Patch('chief-complaints/:id')
+  updateChiefComplaint(
+    @CurrentSession() session: AuthenticatedSession,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCatalogItemDto,
+  ) {
+    return this.catalogs.update('chief-complaint', id, dto, session.userId);
+  }
+
+  @Roles('platform_admin')
+  @Get('exam-findings')
+  listExamFindings(@Query() query: ListCatalogQueryDto) {
+    return this.catalogs.listAdmin('exam-finding', query);
+  }
+
+  @Roles('platform_admin')
+  @Post('exam-findings')
+  createExamFinding(
+    @CurrentSession() session: AuthenticatedSession,
+    @Body() dto: CreateCatalogItemDto,
+  ) {
+    return this.catalogs.create('exam-finding', dto, session.userId);
+  }
+
+  @Roles('platform_admin')
+  @Patch('exam-findings/:id')
+  updateExamFinding(
+    @CurrentSession() session: AuthenticatedSession,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCatalogItemDto,
+  ) {
+    return this.catalogs.update('exam-finding', id, dto, session.userId);
+  }
+
+  @Roles('platform_admin')
+  @Get('lab-templates')
+  listLabTemplates(@Query() query: ListCatalogQueryDto) {
+    return this.catalogs.listLabTemplates(query);
+  }
+
+  @Roles('platform_admin')
+  @Post('lab-templates')
+  createLabTemplate(
+    @CurrentSession() session: AuthenticatedSession,
+    @Body() dto: CreateLabTemplateDto,
+  ) {
+    return this.catalogs.createLabTemplate(dto, session.userId);
+  }
+
+  @Roles('platform_admin')
+  @Patch('lab-templates/:id')
+  updateLabTemplate(
+    @CurrentSession() session: AuthenticatedSession,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateLabTemplateDto,
+  ) {
+    return this.catalogs.updateLabTemplate(id, dto, session.userId);
   }
 }

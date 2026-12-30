@@ -16,6 +16,13 @@ import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, X } from 'lucide-r
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 
 export interface DateRangeValue {
@@ -30,8 +37,10 @@ export interface DateRangePickerProps {
   title?: string;
   placeholder?: string;
   className?: string;
+  triggerClassName?: string;
   align?: 'start' | 'center' | 'end';
   allowClear?: boolean;
+  single?: boolean;
   id?: string;
 }
 
@@ -106,8 +115,10 @@ export function DateRangePicker({
   title,
   placeholder = 'Select date range',
   className,
+  triggerClassName,
   align = 'end',
   allowClear = false,
+  single = false,
   id,
 }: DateRangePickerProps) {
   const [open, setOpen] = React.useState(false);
@@ -236,6 +247,14 @@ export function DateRangePicker({
   const handleDayClick = (iso: string) => {
     if (suppressClickRef.current) return;
 
+    if (single) {
+      setPendingFrom(null);
+      setHoverIso(null);
+      onChange({ from: iso, to: iso });
+      setOpen(false);
+      return;
+    }
+
     if (pendingFrom !== null) {
       setPendingFrom(null);
       setHoverIso(null);
@@ -329,10 +348,11 @@ export function DateRangePicker({
               'h-9 w-full justify-between gap-2 px-3 text-left text-xs font-normal shadow-xs',
               !hasValue && 'text-muted-foreground',
               allowClear && hasValue && !disabled && 'pr-8',
+              triggerClassName,
             )}
           >
             <span className="truncate tabular-nums">{triggerText}</span>
-            <CalendarIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            <CalendarIcon className={cn('size-3.5 shrink-0', triggerClassName ? 'opacity-85' : 'text-muted-foreground')} />
           </Button>
         </PopoverTrigger>
         {allowClear && hasValue && !disabled ? (
@@ -353,17 +373,18 @@ export function DateRangePicker({
       <PopoverContent
         side="bottom"
         align={align}
-        avoidCollisions={false}
+        sticky="always"
+        collisionPadding={12}
         onOpenAutoFocus={(e) => e.preventDefault()}
-        className="w-[312px] p-0 shadow-lg"
+        className="max-h-[calc(100vh-24px)] w-[312px] overflow-y-auto rounded-2xl border-white/80 bg-white/95 p-0 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/95"
       >
         {/* Manual date inputs */}
-        <div className="grid grid-cols-2 gap-2 border-b border-border p-3">
+        <div className={cn('grid gap-2 border-b border-border p-2.5', single ? 'grid-cols-1' : 'grid-cols-2')}>
           <Input
             type="text"
             value={fromDraft}
             placeholder="MMM d, yyyy"
-            aria-label="Start date"
+            aria-label={single ? 'Date' : 'Start date'}
             onFocus={() => setActiveField('from')}
             onChange={(e) => setFromDraft(e.target.value)}
             onBlur={() => commitManualField('from')}
@@ -374,75 +395,89 @@ export function DateRangePicker({
               }
             }}
             className={cn(
-              'h-8 text-center text-xs tabular-nums',
+              'h-8 rounded-full text-center text-xs tabular-nums',
               activeField === 'from' && 'border-primary ring-1 ring-primary',
             )}
           />
-          <Input
-            type="text"
-            value={toDraft}
-            placeholder="MMM d, yyyy"
-            aria-label="End date"
-            onFocus={() => setActiveField('to')}
-            onChange={(e) => setToDraft(e.target.value)}
-            onBlur={() => commitManualField('to')}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                commitManualField('to');
-              }
-            }}
-            className={cn(
-              'h-8 text-center text-xs tabular-nums',
-              activeField === 'to' && 'border-primary ring-1 ring-primary',
-            )}
-          />
+          {!single ? (
+            <Input
+              type="text"
+              value={toDraft}
+              placeholder="MMM d, yyyy"
+              aria-label="End date"
+              onFocus={() => setActiveField('to')}
+              onChange={(e) => setToDraft(e.target.value)}
+              onBlur={() => commitManualField('to')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  commitManualField('to');
+                }
+              }}
+              className={cn(
+                'h-8 rounded-full text-center text-xs tabular-nums',
+                activeField === 'to' && 'border-primary ring-1 ring-primary',
+              )}
+            />
+          ) : null}
         </div>
 
         {/* Month / Year navigation */}
-        <div className="px-3 pt-3 pb-2">
-          <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="px-3 pt-2.5 pb-1.5">
+          <div className="mb-2 flex items-center justify-between gap-2">
             <Button
               type="button"
               variant="outline"
               size="icon-xs"
               aria-label="Previous month"
               onClick={() => setViewMonth((prev) => subMonths(prev, 1))}
-              className="size-7 shrink-0"
+              className="size-7 shrink-0 rounded-full"
             >
               <ChevronLeft className="size-3.5" />
             </Button>
 
-            <div className="flex items-center gap-1">
-              <select
-                aria-label="Month"
-                value={viewMonth.getMonth()}
-                onChange={(e) =>
-                  setViewMonth(new Date(viewMonth.getFullYear(), Number(e.target.value), 1))
+            <div className="flex items-center gap-1.5">
+              <Select
+                value={String(viewMonth.getMonth())}
+                onValueChange={(val) =>
+                  setViewMonth(new Date(viewMonth.getFullYear(), Number(val), 1))
                 }
-                className="h-7 cursor-pointer rounded-md bg-transparent px-1.5 text-xs font-semibold text-foreground hover:bg-accent focus:outline-hidden focus:ring-1 focus:ring-ring"
               >
-                {MONTHS.map((label, idx) => (
-                  <option key={label} value={idx} className="bg-popover text-popover-foreground">
-                    {label}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  aria-label="Month"
+                  className="h-7 w-auto gap-1 rounded-full border-white/80 bg-white/70 px-2.5 text-xs font-semibold text-foreground shadow-none backdrop-blur-sm hover:bg-white dark:border-white/15 dark:bg-slate-900/55"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl border-white/80 bg-white/95 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/95">
+                  {MONTHS.map((label, idx) => (
+                    <SelectItem key={label} value={String(idx)} className="rounded-xl text-xs">
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
-              <select
-                aria-label="Year"
-                value={viewMonth.getFullYear()}
-                onChange={(e) =>
-                  setViewMonth(new Date(Number(e.target.value), viewMonth.getMonth(), 1))
+              <Select
+                value={String(viewMonth.getFullYear())}
+                onValueChange={(val) =>
+                  setViewMonth(new Date(Number(val), viewMonth.getMonth(), 1))
                 }
-                className="h-7 cursor-pointer rounded-md bg-transparent px-1.5 text-xs font-semibold text-foreground hover:bg-accent focus:outline-hidden focus:ring-1 focus:ring-ring"
               >
-                {YEARS.map((yr) => (
-                  <option key={yr} value={yr} className="bg-popover text-popover-foreground">
-                    {yr}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  aria-label="Year"
+                  className="h-7 w-auto gap-1 rounded-full border-white/80 bg-white/70 px-2.5 text-xs font-semibold text-foreground shadow-none backdrop-blur-sm hover:bg-white dark:border-white/15 dark:bg-slate-900/55"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl border-white/80 bg-white/95 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/95">
+                  {YEARS.map((yr) => (
+                    <SelectItem key={yr} value={String(yr)} className="rounded-xl text-xs">
+                      {yr}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <Button
@@ -451,7 +486,7 @@ export function DateRangePicker({
               size="icon-xs"
               aria-label="Next month"
               onClick={() => setViewMonth((prev) => addMonths(prev, 1))}
-              className="size-7 shrink-0"
+              className="size-7 shrink-0 rounded-full"
             >
               <ChevronRight className="size-3.5" />
             </Button>
@@ -471,7 +506,7 @@ export function DateRangePicker({
 
           {/* 7-column day grid with continuous pill range & smooth pointer swipe */}
           <div
-            className="mt-1 grid grid-cols-7 gap-y-1 select-none"
+            className="mt-0.5 grid grid-cols-7 gap-y-0.5 select-none"
             onPointerMove={handleGridPointerMove}
             onPointerLeave={() => setHoverIso(null)}
           >
@@ -494,7 +529,7 @@ export function DateRangePicker({
                   onPointerEnter={() => handleDayPointerEnter(iso)}
                   onClick={() => handleDayClick(iso)}
                   className={cn(
-                    'relative flex h-8 w-full cursor-pointer items-center justify-center text-xs tabular-nums transition-colors select-none touch-none focus:outline-hidden focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring',
+                    'relative flex h-7 w-full cursor-pointer items-center justify-center text-xs tabular-nums transition-colors select-none touch-none focus:outline-hidden focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring',
                     !inCurrentMonth && !isInRange && 'text-muted-foreground/45',
                     inCurrentMonth && !isInRange && 'text-foreground hover:rounded-full hover:bg-accent',
                     isToday && !isInRange && 'font-semibold underline decoration-primary underline-offset-4',
@@ -526,36 +561,40 @@ export function DateRangePicker({
             >
               Today
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="h-6 px-2 text-[11px]"
-              onClick={() => applyPreset(subDays(today, 6), today)}
-            >
-              Last 7d
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="h-6 px-2 text-[11px]"
-              onClick={() => applyPreset(startOfMonth(today), endOfMonth(today))}
-            >
-              This month
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="h-6 px-2 text-[11px]"
-              onClick={() => {
-                const prev = subMonths(today, 1);
-                applyPreset(startOfMonth(prev), endOfMonth(prev));
-              }}
-            >
-              Last month
-            </Button>
+            {!single ? (
+              <>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => applyPreset(subDays(today, 6), today)}
+                >
+                  Last 7d
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => applyPreset(startOfMonth(today), endOfMonth(today))}
+                >
+                  This month
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => {
+                    const prev = subMonths(today, 1);
+                    applyPreset(startOfMonth(prev), endOfMonth(prev));
+                  }}
+                >
+                  Last month
+                </Button>
+              </>
+            ) : null}
           </div>
           {allowClear && hasValue ? (
             <Button

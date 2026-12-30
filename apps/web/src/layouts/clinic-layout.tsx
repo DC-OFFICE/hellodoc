@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react';
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { AppSidebar } from '@/components/app-sidebar';
@@ -18,6 +18,7 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from '@/components/ui/sidebar';
+import { useDoctorTheme } from '@/features/doctor/doctor-theme';
 import { api } from '@/lib/api';
 import { useClinicAuth } from '@/lib/auth';
 
@@ -127,6 +128,9 @@ function buildBreadcrumbs(pathname: string, title?: string): Crumb[] {
     return [{ label: 'Doctor', to: '/doctor/worklist' }, { label: 'Consultation' }];
   }
 
+  if (pathname.startsWith('/pos')) {
+    return [{ label: 'Clinic', to: '/dashboard' }, { label: 'Pharmacy & Lab POS' }];
+  }
   if (pathname.startsWith('/billing/invoices/new')) {
     return [
       { label: 'Clinic', to: '/dashboard' },
@@ -153,6 +157,21 @@ function buildBreadcrumbs(pathname: string, title?: string): Crumb[] {
   if (pathname.startsWith('/billing/reports')) {
     return [{ label: 'Clinic', to: '/dashboard' }, { label: 'Billing reports' }];
   }
+  if (pathname.startsWith('/finance/cash-drawer')) {
+    return [{ label: 'Finance', to: '/finance/cash-drawer' }, { label: 'Cash Drawer' }];
+  }
+  if (pathname.startsWith('/finance/banks')) {
+    return [{ label: 'Finance', to: '/finance/cash-drawer' }, { label: 'Banks' }];
+  }
+  if (pathname.startsWith('/finance/ledger')) {
+    return [{ label: 'Finance', to: '/finance/cash-drawer' }, { label: 'Money Ledger' }];
+  }
+  if (pathname.startsWith('/finance/cheques')) {
+    return [{ label: 'Finance', to: '/finance/cash-drawer' }, { label: 'Cheques' }];
+  }
+  if (pathname.startsWith('/finance/outstanding')) {
+    return [{ label: 'Finance', to: '/finance/cash-drawer' }, { label: 'Outstanding' }];
+  }
   if (pathname.startsWith('/settings/billing')) {
     return [{ label: 'Settings', to: '/settings/notifications' }, { label: 'Billing' }];
   }
@@ -169,15 +188,22 @@ function buildBreadcrumbs(pathname: string, title?: string): Crumb[] {
     return [{ label: 'Clinic' }, { label: 'Dashboard' }];
   }
 
+  if (pathname.startsWith('/suppliers/cashbook')) {
+    return [
+      { label: 'Clinic', to: '/dashboard' },
+      { label: 'Supplier Management', to: '/suppliers' },
+      { label: 'Cash Book' },
+    ];
+  }
   if (/^\/suppliers\/[^/]+/.test(pathname)) {
     return [
       { label: 'Clinic', to: '/dashboard' },
-      { label: 'Suppliers', to: '/suppliers' },
+      { label: 'Supplier Management', to: '/suppliers' },
       { label: 'Profile' },
     ];
   }
   if (pathname.startsWith('/suppliers')) {
-    return [{ label: 'Clinic', to: '/dashboard' }, { label: 'Suppliers' }];
+    return [{ label: 'Clinic', to: '/dashboard' }, { label: 'Supplier Management' }];
   }
   if (pathname.startsWith('/inventory/stock-master')) {
     return [{ label: 'Clinic', to: '/dashboard' }, { label: 'Stock Master' }];
@@ -203,6 +229,8 @@ function buildBreadcrumbs(pathname: string, title?: string): Crumb[] {
 
 export function ClinicLayout({ title }: { title?: string }) {
   const { user, loading } = useClinicAuth();
+  const { theme: doctorTheme } = useDoctorTheme();
+  const isDoctor = user?.role === 'clinic_doctor';
   const location = useLocation();
   const navigate = useNavigate();
   const [clinicName, setClinicName] = useState<string | null>(null);
@@ -253,12 +281,78 @@ export function ClinicLayout({ title }: { title?: string }) {
     return <Navigate to="/change-password" replace />;
   }
 
+  const doctorStyle: CSSProperties | undefined = isDoctor
+    ? ({
+        '--doctor-accent': doctorTheme.accent,
+        '--doctor-accent-hover': doctorTheme.accentHover,
+        '--doctor-accent-fg': doctorTheme.accentForeground,
+        '--doctor-accent-soft': doctorTheme.accentSoft,
+        '--doctor-hero-bg': doctorTheme.heroGradient,
+        '--doctor-hero-fg': doctorTheme.heroForeground,
+        '--doctor-hero-shadow': doctorTheme.heroShadow,
+      } as CSSProperties)
+    : undefined;
+
   return (
+    <div style={doctorStyle} className="contents">
     <SidebarProvider>
       <AppSidebar clinicName={clinicName} />
       {/* min-w-0: wide tables scroll inside their own container instead of widening the page on tablets. */}
-      <SidebarInset className="min-w-0 bg-background">
-        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:px-6">
+      <SidebarInset className="relative min-w-0 bg-background">
+        {location.pathname === '/dashboard' ||
+        location.pathname === '/doctors' ||
+        location.pathname.startsWith('/doctors/') ||
+        location.pathname === '/sessions' ||
+        location.pathname.startsWith('/sessions/') ||
+        location.pathname === '/patients' ||
+        location.pathname.startsWith('/patients/') ||
+        location.pathname === '/appointments' ||
+        location.pathname.startsWith('/appointments/') ||
+        location.pathname === '/notifications' ||
+        location.pathname === '/billing/services' ||
+        location.pathname === '/billing/reports' ||
+        location.pathname.startsWith('/lab/') ||
+        location.pathname.startsWith('/settings') ||
+        location.pathname === '/doctor/worklist' ||
+        location.pathname === '/doctor/calendar' ||
+        location.pathname.startsWith('/consultations/') ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+          >
+            <div
+              className="absolute -top-20 -right-20 h-[540px] w-[540px] rounded-full blur-3xl transition-colors duration-300"
+              style={{
+                backgroundColor: isDoctor ? doctorTheme.glowTopRight : 'rgba(125, 211, 252, 0.35)',
+              }}
+            />
+            <div
+              className="absolute -right-16 -bottom-24 h-[620px] w-[660px] rounded-full blur-3xl transition-colors duration-300"
+              style={{
+                backgroundColor: isDoctor ? doctorTheme.glowBottomRight : 'rgba(59, 130, 246, 0.25)',
+              }}
+            />
+            <div
+              className="absolute top-1/3 right-[12%] h-[420px] w-[420px] rounded-full blur-3xl transition-colors duration-300"
+              style={{
+                backgroundColor: isDoctor ? doctorTheme.glowMid : 'rgba(147, 197, 253, 0.25)',
+              }}
+            />
+            <div
+              className="absolute -bottom-24 -left-20 h-[360px] w-[380px] rounded-full blur-3xl transition-colors duration-300"
+              style={{
+                backgroundColor: isDoctor ? doctorTheme.glowBottomLeft : 'rgba(59, 130, 246, 0.20)',
+              }}
+            />
+          </div>
+        ) : null}
+        <header
+          className={
+            user?.role === 'clinic_doctor'
+              ? 'sticky top-3 z-20 mx-4 mt-2.5 flex h-13 shrink-0 items-center gap-2 rounded-full border border-white/80 bg-white/60 px-4 shadow-[0_8px_28px_rgba(15,23,42,0.05)] backdrop-blur-xl md:mx-6 lg:mx-8 dark:border-white/15 dark:bg-slate-900/55'
+              : 'sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b border-white/75 bg-white/52 px-4 backdrop-blur-xl md:px-6 dark:border-white/12 dark:bg-slate-900/45'
+          }
+        >
           <SidebarTrigger className="-ml-1" />
           {showBack ? (
             <Button
@@ -273,7 +367,9 @@ export function ClinicLayout({ title }: { title?: string }) {
               <ArrowLeft className="size-4" />
             </Button>
           ) : null}
-          <Separator orientation="vertical" className="mr-1 h-4" />
+          {user?.role !== 'clinic_doctor' ? (
+            <Separator orientation="vertical" className="mr-1 h-4" />
+          ) : null}
           <Breadcrumb className="min-w-0">
             <BreadcrumbList className="flex-nowrap">
               {crumbs.map((crumb, idx) => {
@@ -311,7 +407,7 @@ export function ClinicLayout({ title }: { title?: string }) {
             <ModeToggle />
           </div>
         </header>
-        <main className="flex flex-1 flex-col bg-background px-4 py-3 md:px-6 md:py-4 lg:px-8 lg:py-4">
+        <main className="relative z-10 flex flex-1 flex-col bg-transparent px-4 py-3 md:px-6 md:py-4 lg:px-8 lg:py-4">
           <div
             key={location.pathname}
             className="animate-page-enter mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6"
@@ -321,5 +417,6 @@ export function ClinicLayout({ title }: { title?: string }) {
         </main>
       </SidebarInset>
     </SidebarProvider>
+    </div>
   );
 }

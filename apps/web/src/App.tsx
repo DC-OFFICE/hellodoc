@@ -14,7 +14,9 @@ import { LoginPage } from '@/pages/login-page';
 import { PlatformAdminPage } from '@/pages/platform-admin-page';
 import { PlatformClinicDetailPage } from '@/pages/platform-clinic-detail-page';
 import { PlatformSmsGatewayPage } from '@/pages/platform-sms-gateway-page';
+import { PlatformLabTemplatesPage } from '@/pages/platform-lab-templates-page';
 import {
+  PlatformConditionsPage,
   PlatformPauseReasonsPage,
   PlatformQualificationsPage,
   PlatformRelationshipsPage,
@@ -23,11 +25,17 @@ import {
 import { RegisterPage } from '@/pages/register-page';
 import { BillingReportsPage } from '@/pages/billing-reports-page';
 import { BillingSettingsPage } from '@/pages/billing-settings-page';
+import { FinanceBanksPage } from '@/pages/finance-banks-page';
+import { FinanceCashDrawerPage } from '@/pages/finance-cash-drawer-page';
+import { FinanceChequesPage } from '@/pages/finance-cheques-page';
+import { FinanceLedgerPage } from '@/pages/finance-ledger-page';
+import { FinanceOutstandingPage } from '@/pages/finance-outstanding-page';
 import { CashierAcceptPage } from '@/pages/cashier-accept-page';
 import { ChangePasswordPage } from '@/pages/change-password-page';
 import { InvoiceDetailPage } from '@/pages/invoice-detail-page';
 import { InvoiceFormPage } from '@/pages/invoice-form-page';
 import { InvoicesPage } from '@/pages/invoices-page';
+import { PosPage } from '@/pages/pos-page';
 import { PaymentsPage } from '@/pages/payments-page';
 import { ServicesPage } from '@/pages/services-page';
 import { GrnsPage } from '@/pages/grns-page';
@@ -37,8 +45,8 @@ import { LabServicesPage } from '@/pages/lab-services-page';
 import { StockLedgerPage } from '@/pages/stock-ledger-page';
 import { StockItemBatchesPage } from '@/pages/stock-item-batches-page';
 import { StockMasterPage } from '@/pages/stock-master-page';
+import { SupplierCashbookPage } from '@/pages/supplier-cashbook-page';
 import { SupplierProfilePage } from '@/pages/supplier-profile-page';
-import { SuppliersPage } from '@/pages/suppliers-page';
 import { AppointmentDetailPage } from '@/pages/appointment-detail-page';
 import { AppointmentFormPage } from '@/pages/appointment-form-page';
 import { AppointmentsPage } from '@/pages/appointments-page';
@@ -108,6 +116,14 @@ export default function App() {
                     path="/platform-admin/pause-reasons"
                     element={<PlatformPauseReasonsPage />}
                   />
+                  <Route
+                    path="/platform-admin/conditions"
+                    element={<PlatformConditionsPage />}
+                  />
+                  <Route
+                    path="/platform-admin/lab-templates"
+                    element={<PlatformLabTemplatesPage />}
+                  />
                 </Route>
 
                   <Route element={<ClinicLayout />}>
@@ -131,13 +147,21 @@ export default function App() {
                     <Route path="/doctor/worklist" element={<DoctorWorklistPage />} />
                     <Route path="/doctor/calendar" element={<DoctorCalendarPage />} />
                     <Route path="/consultations/:id" element={<ConsultationPage />} />
+                    <Route path="/pos" element={<PosPage />} />
                     <Route path="/billing/invoices" element={<InvoicesPage />} />
                     <Route path="/billing/invoices/new" element={<InvoiceFormPage />} />
                     <Route path="/billing/invoices/:id" element={<InvoiceDetailPage />} />
                     <Route path="/billing/services" element={<ServicesPage />} />
                     <Route path="/billing/payments" element={<PaymentsPage />} />
                     <Route path="/billing/reports" element={<BillingReportsPage />} />
-                    <Route path="/suppliers" element={<SuppliersPage />} />
+                    <Route path="/finance" element={<Navigate to="/finance/cash-drawer" replace />} />
+                    <Route path="/finance/cash-drawer" element={<FinanceCashDrawerPage />} />
+                    <Route path="/finance/banks" element={<FinanceBanksPage />} />
+                    <Route path="/finance/ledger" element={<FinanceLedgerPage />} />
+                    <Route path="/finance/cheques" element={<FinanceChequesPage />} />
+                    <Route path="/finance/outstanding" element={<FinanceOutstandingPage />} />
+                    <Route path="/suppliers" element={<SupplierCashbookPage defaultTab="suppliers" />} />
+                    <Route path="/suppliers/cashbook" element={<SupplierCashbookPage defaultTab="outstanding" />} />
                     <Route path="/suppliers/:id" element={<SupplierProfilePage />} />
                     <Route path="/inventory/stock-master" element={<StockMasterPage />} />
               <Route path="/inventory/stock-master/:id/batches" element={<StockItemBatchesPage />} />

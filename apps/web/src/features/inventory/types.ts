@@ -20,6 +20,7 @@ export type SupplierPayment = {
   grnNumber: string | null;
   amount: string;
   paymentMethod: string;
+  status?: 'ACTIVE' | 'BOUNCED';
   referenceNo: string | null;
   paidAt: string;
   createdBy: string;
@@ -72,6 +73,13 @@ export const STOCK_ITEM_CATEGORIES: { value: StockItemCategory; label: string }[
   { value: 'LAB_CONSUMABLE', label: 'Lab Consumable' },
 ];
 
+export type StockItemUnit = {
+  id?: string;
+  unitName: string;
+  conversionFactor: number;
+  sellingPrice?: string | null;
+};
+
 export type StockItem = {
   id: string;
   brandId: string;
@@ -79,6 +87,9 @@ export type StockItem = {
   category: StockItemCategory;
   name: string;
   measurementType: string;
+  packUnit?: string | null;
+  unitsPerPack?: number;
+  units?: StockItemUnit[];
   buyingPrice: string;
   sellingPrice: string;
   currentStock: number;
@@ -99,12 +110,14 @@ export type StockBatch = {
   grnId: string | null;
   grnNumber: string | null;
   batchNumber: string;
+  manufactureDate: string | null;
   expiryDate: string | null;
   initialQty: number;
   remainingQty: number;
   buyingPrice: string;
   sellingPrice: string;
-  status: 'ACTIVE' | 'DEPLETED' | 'EXPIRED';
+  active?: boolean;
+  status: 'ACTIVE' | 'INACTIVE' | 'DEPLETED' | 'EXPIRED';
   createdAt: string;
 };
 
@@ -157,9 +170,24 @@ export const MEDICINE_MEASUREMENT_TYPES = [
   'Tablets',
   'Capsules',
   'Bottles',
+  'Tubes',
+  'Vials',
+  'Ampoules',
+  'Sachets',
+  'Syringes',
+  'Drops',
+  'Inhalers',
+  'Sprays',
+  'Patches',
+  'Suppositories',
+  'Pessaries',
   'ml',
+  'mg',
+  'g',
   'Strips',
+  'Packs',
   'Boxes',
+  'Pieces',
   'Units',
 ] as const;
 
@@ -168,6 +196,11 @@ export const LAB_CONSUMABLE_MEASUREMENT_TYPES = [
   'Kits',
   'Tests',
   'Pairs',
+  'Tubes',
+  'Vials',
+  'Syringes',
+  'Swabs',
+  'Slides',
   'ml',
   'Bottles',
   'Boxes',
@@ -178,10 +211,24 @@ export const LAB_CONSUMABLE_MEASUREMENT_TYPES = [
 
 export const MEASUREMENT_TYPES = MEDICINE_MEASUREMENT_TYPES;
 
+export const PACK_UNIT_TYPES = [
+  'Card',
+  'Strip',
+  'Blister',
+  'Box',
+  'Pack',
+  'Carton',
+  'Case',
+  'Bottle',
+  'Tube',
+  'Jar',
+  'Tray',
+  'Sachet',
+] as const;
+
 export const SUPPLIER_PAYMENT_METHODS = [
   { value: 'CASH', label: 'Cash' },
   { value: 'BANK_TRANSFER', label: 'Bank Transfer' },
-  { value: 'CARD_EXTERNAL', label: 'Card' },
   { value: 'CHEQUE', label: 'Cheque' },
 ] as const;
 
@@ -208,7 +255,11 @@ export type GrnItemDetail = {
   sellingPrice: string;
   lineTotal: string;
   batchNumber?: string | null;
+  manufactureDate?: string | null;
   expiryDate?: string | null;
+  enteredUnit?: string;
+  enteredQuantity?: number;
+  conversionFactor?: number;
 };
 
 export type GrnDetailResponse = {
@@ -221,6 +272,7 @@ export type StockLedgerEntry = {
   stockItemId: string;
   batchId?: string | null;
   batchNumber?: string | null;
+  manufactureDate?: string | null;
   expiryDate?: string | null;
   itemName: string;
   brandName: string;
@@ -232,4 +284,75 @@ export type StockLedgerEntry = {
   balanceAfter: number;
   referenceId: string;
   referenceNumber: string;
+};
+
+export type StockLedgerCounts = {
+  ALL: number;
+  GRN: number;
+  SELL: number;
+  EXPIRED_WRITEOFF: number;
+  ADJUSTMENT: number;
+};
+
+export type StockLedgerResponse = {
+  openingBalance?: number;
+  closingBalance?: number;
+  counts?: StockLedgerCounts;
+  items: StockLedgerEntry[];
+};
+
+export type SupplierOutstandingRow = {
+  supplierId: string;
+  supplierName: string;
+  mobileNumber: string;
+  totalBilled: string;
+  totalPaid: string;
+  outstanding: string;
+  availableCredit: string;
+  unpaidGrnsCount: number;
+};
+
+export type UnpaidGrnItem = {
+  id: string;
+  grnNumber: string;
+  supplierId: string;
+  supplierName: string;
+  totalAmount: string;
+  paidAmount: string;
+  outstandingAmount: string;
+  status: 'UNPAID' | 'PARTIAL';
+  notes: string | null;
+  createdAt: string;
+};
+
+export type SupplierCashbookOutstandingResponse = {
+  summary: {
+    totalOutstanding: string;
+    suppliersWithOutstanding: number;
+    unpaidOrdersCount: number;
+    availableCreditPool: string;
+  };
+  bySupplier: SupplierOutstandingRow[];
+  unpaidGrns: UnpaidGrnItem[];
+};
+
+export type SupplierCashbookPaymentItem = {
+  id: string;
+  supplierId: string;
+  supplierName: string;
+  grnId: string | null;
+  grnNumber: string | null;
+  amount: string;
+  paymentMethod: string;
+  status?: 'ACTIVE' | 'BOUNCED';
+  referenceNo: string | null;
+  notes: string | null;
+  paymentBatchId: string | null;
+  paidAt: string;
+  createdBy: string;
+};
+
+export type SupplierCashbookPaymentsResponse = {
+  items: SupplierCashbookPaymentItem[];
+  totalPaid: string;
 };

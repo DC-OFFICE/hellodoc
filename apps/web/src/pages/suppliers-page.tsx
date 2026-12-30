@@ -30,7 +30,7 @@ import type { Supplier } from '@/features/inventory/types';
 import { api, ApiError } from '@/lib/api';
 import { notify } from '@/lib/notify';
 
-export function SuppliersPage() {
+export function SuppliersPage({ embedded = false }: { embedded?: boolean }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
@@ -80,18 +80,20 @@ export function SuppliersPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Suppliers</h1>
-          <p className="text-sm text-muted-foreground">
-            Manage medicine &amp; stock suppliers, view purchase history, and track payments.
-          </p>
+      {!embedded && (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">Suppliers</h1>
+            <p className="text-sm text-muted-foreground">
+              Manage medicine &amp; stock suppliers, view purchase history, and track payments.
+            </p>
+          </div>
+          <Button onClick={() => setAddOpen(true)}>
+            <Plus className="mr-2 h-4 w-4" />
+            Add Supplier
+          </Button>
         </div>
-        <Button onClick={() => setAddOpen(true)}>
-          <Plus className="mr-2 h-4 w-4" />
-          Add Supplier
-        </Button>
-      </div>
+      )}
 
       {error && (
         <Alert variant="destructive">
@@ -144,6 +146,12 @@ export function SuppliersPage() {
               <RotateCcw className="h-3.5 w-3.5" />
               Reset
             </Button>
+            {embedded && (
+              <Button size="sm" onClick={() => setAddOpen(true)} className="h-9">
+                <Plus className="mr-1.5 h-4 w-4" />
+                Add Supplier
+              </Button>
+            )}
           </div>
         </CardHeader>
 
@@ -158,6 +166,7 @@ export function SuppliersPage() {
                 <TableHead className="text-right">GRNs</TableHead>
                 <TableHead className="text-right">Total Billed (LKR)</TableHead>
                 <TableHead className="text-right">Total Paid (LKR)</TableHead>
+                <TableHead className="text-right">Outstanding (LKR)</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -165,20 +174,25 @@ export function SuppliersPage() {
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={9} className="h-24 text-center text-muted-foreground">
+                  <TableCell colSpan={10} className="h-24 text-center text-muted-foreground">
                     Loading suppliers...
                   </TableCell>
                 </TableRow>
               ) : filteredSuppliers.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={9} className="h-24 text-center text-muted-foreground">
+                  <TableCell colSpan={10} className="h-24 text-center text-muted-foreground">
                     {suppliers.length === 0
                       ? 'No suppliers found. Click “Add Supplier” to register one.'
                       : 'No suppliers match your search or status filter.'}
                   </TableCell>
                 </TableRow>
               ) : (
-                suppliersPager.pagedItems.map((s) => (
+                suppliersPager.pagedItems.map((s) => {
+                  const outstanding = Math.max(
+                    0,
+                    Number(s.totalBilled ?? 0) - Number(s.totalPaid ?? 0),
+                  );
+                  return (
                   <TableRow
                     key={s.id}
                     className={`cursor-pointer hover:bg-muted/50 ${
@@ -220,6 +234,13 @@ export function SuppliersPage() {
                     <TableCell className="text-right font-mono">
                       {s.totalPaid ?? '0.00'}
                     </TableCell>
+                    <TableCell
+                      className={`text-right font-mono font-semibold ${
+                        outstanding > 0 ? 'text-destructive' : 'text-muted-foreground'
+                      }`}
+                    >
+                      {outstanding.toFixed(2)}
+                    </TableCell>
                     <TableCell>
                       <Badge tone={s.active ? 'active' : 'suspended'}>
                         {s.active ? 'Active' : 'Inactive'}
@@ -245,7 +266,8 @@ export function SuppliersPage() {
                       </Button>
                     </TableCell>
                   </TableRow>
-                ))
+                  );
+                })
               )}
             </TableBody>
           </Table>

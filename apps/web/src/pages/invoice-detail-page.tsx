@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { FinanceAccountSelect } from '@/features/finance/finance-account-select';
 import { api, ApiError } from '@/lib/api';
 
 type Invoice = {
@@ -89,6 +90,7 @@ export function InvoiceDetailPage() {
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState('CASH');
+  const [accountId, setAccountId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const payKey = useRef(crypto.randomUUID());
@@ -442,6 +444,18 @@ export function InvoiceDetailPage() {
                   <option value="BANK_TRANSFER">Bank transfer</option>
                 </select>
               </div>
+              <div>
+                <Label htmlFor="payment-account" className="text-xs">
+                  {method === 'CASH' ? 'Cash Drawer' : 'Bank Account'}
+                </Label>
+                <FinanceAccountSelect
+                  id="payment-account"
+                  method={method}
+                  value={accountId}
+                  onChange={setAccountId}
+                  className="mt-1 h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+                />
+              </div>
               <Button
                 type="button"
                 className="w-full cursor-pointer"
@@ -450,7 +464,12 @@ export function InvoiceDetailPage() {
                   try {
                     const paid = await api<Invoice>(`/clinic/invoices/${id}/payments`, {
                       method: 'POST',
-                      json: { amount, method, idempotencyKey: payKey.current },
+                      json: {
+                        amount,
+                        method,
+                        accountId: accountId || undefined,
+                        idempotencyKey: payKey.current,
+                      },
                     });
                     payKey.current = crypto.randomUUID();
                     showInvoice(paid);

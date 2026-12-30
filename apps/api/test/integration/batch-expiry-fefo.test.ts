@@ -64,9 +64,10 @@ describe('batch expiry & FEFO integration', () => {
       .filter((f) => /^\d{3}_.+\.sql$/.test(f))
       .sort();
 
-    // Apply 001..019 first so we can test 020 legacy backfill
+    // Apply 001..019 and 021 first so we can test 020 legacy backfill, then apply 020, 022, and 023+
     for (const file of files) {
-      if (file.startsWith('020_')) continue;
+      const seq = Number(file.slice(0, 3));
+      if (seq === 20 || seq >= 22) continue;
       const sql = readFileSync(join(migrationsDir, file), 'utf8').replaceAll(
         '__SCHEMA__',
         QUOTED_SCHEMA,
@@ -103,12 +104,16 @@ describe('batch expiry & FEFO integration', () => {
       [legacyItemId, brandId, actorId],
     );
 
-    // Now apply 020_stock_batches_expiry.sql
-    const m020 = readFileSync(join(migrationsDir, '020_stock_batches_expiry.sql'), 'utf8').replaceAll(
-      '__SCHEMA__',
-      QUOTED_SCHEMA,
-    );
-    await pool.query(m020);
+    // Now apply 020_stock_batches_expiry.sql, 022_stock_batch_manufacture_date.sql, and 023+
+    for (const file of files) {
+      const seq = Number(file.slice(0, 3));
+      if (seq !== 20 && seq < 22) continue;
+      const sql = readFileSync(join(migrationsDir, file), 'utf8').replaceAll(
+        '__SCHEMA__',
+        QUOTED_SCHEMA,
+      );
+      await pool.query(sql);
+    }
 
     sqlClient = new TenantSqlClient();
     inventory = new InventoryService(sqlClient);
@@ -183,6 +188,7 @@ describe('batch expiry & FEFO integration', () => {
           buyingPrice: 12,
           sellingPrice: 20,
           batchNumber: 'BATCH-LATE',
+          manufactureDate: '2026-01-15',
           expiryDate: '2028-01-15',
         },
       ],
@@ -198,6 +204,7 @@ describe('batch expiry & FEFO integration', () => {
           buyingPrice: 12,
           sellingPrice: 20,
           batchNumber: 'BATCH-EARLY',
+          manufactureDate: '2025-06-30',
           expiryDate: '2027-06-30',
         },
       ],
@@ -215,8 +222,10 @@ describe('batch expiry & FEFO integration', () => {
 
     assert.equal(earlyBatch.remainingQty, 0);
     assert.equal(earlyBatch.status, 'DEPLETED');
+    assert.equal(earlyBatch.manufactureDate, '2025-06-30');
     assert.equal(lateBatch.remainingQty, 7);
     assert.equal(lateBatch.status, 'ACTIVE');
+    assert.equal(lateBatch.manufactureDate, '2026-01-15');
     assert.equal(batchesRes.stockItem.currentStock, 7);
 
     const ledgerRes = await inventory.listStockLedger(ctx, {
@@ -256,6 +265,7 @@ describe('batch expiry & FEFO integration', () => {
           buyingPrice: 100,
           sellingPrice: 150,
           batchNumber: 'BATCH-EXP',
+          manufactureDate: '2018-01-01',
           expiryDate: '2020-01-01',
         },
       ],

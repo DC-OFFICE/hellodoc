@@ -36,6 +36,10 @@ export class UpdateNotificationSettingsDto {
   delayAlertEnabled?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  invoiceCompletedEnabled?: boolean;
+
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)

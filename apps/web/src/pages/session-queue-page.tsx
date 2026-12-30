@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import {
-  ArrowRight,
   Calendar,
   CheckCircle2,
+  ChevronRight,
   Info,
   Pause,
   PauseCircle,
@@ -34,8 +34,17 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { GLASS_ICON_CIRCLE, LIQUID_GLASS_CARD } from '@/features/dashboard/glass';
 import { api, ApiError } from '@/lib/api';
+import { cn } from '@/lib/utils';
 
 type QueueEntry = {
   id: string;
@@ -259,10 +268,10 @@ export function SessionQueuePage() {
     index?: number;
     actions?: ReactNode;
   }) => (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/80 bg-card px-3.5 py-2.5 transition-colors hover:bg-muted/20">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#2563EB]/[0.045] px-4 py-3 transition-colors hover:bg-[#2563EB]/[0.075] dark:bg-white/[0.05] dark:hover:bg-white/[0.08]">
       <div className="flex min-w-0 items-center gap-3">
         {typeof index === 'number' ? (
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-xs font-semibold text-primary tabular-nums">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[#2563EB]/12 text-xs font-semibold text-[#2563EB] tabular-nums dark:bg-sky-400/15 dark:text-sky-300">
             {index + 1}
           </span>
         ) : null}
@@ -301,6 +310,16 @@ export function SessionQueuePage() {
 
   const nowPrimary = board.currentInService ?? board.currentCalled;
   const nowPrimaryLabel = board.currentInService ? 'IN SERVICE' : board.currentCalled ? 'CALLED' : null;
+  const currentStage = board.inService.length > 0
+    ? 'In Service'
+    : board.called.length > 0
+      ? 'Called'
+      : board.waiting.length > 0
+        ? 'Waiting'
+        : null;
+  const otherActiveEntries = [...board.called, ...board.inService].filter(
+    (entry) => entry.id !== nowPrimary?.id,
+  );
   const secondaryList =
     secondaryTab === 'booked'
       ? board.reserved
@@ -331,7 +350,7 @@ export function SessionQueuePage() {
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <Badge
                 tone={board.session.status === 'OPEN' ? 'active' : 'pending'}
-                className="gap-1.5 font-semibold"
+                className="gap-1.5 rounded-full px-2.5 py-0.5 font-semibold"
               >
                 <span
                   className={
@@ -342,7 +361,7 @@ export function SessionQueuePage() {
                 />
                 {board.session.status}
               </Badge>
-              <Badge tone="default" className="gap-1.5 font-semibold">
+              <Badge tone="default" className="gap-1.5 rounded-full px-2.5 py-0.5 font-semibold">
                 <Radio className="size-3" />
                 {connection.toUpperCase()}
               </Badge>
@@ -354,7 +373,7 @@ export function SessionQueuePage() {
           <Button
             type="button"
             variant="outline"
-            className="gap-1.5"
+            className="h-9 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm hover:bg-white dark:border-white/15 dark:bg-white/[0.06]"
             onClick={() => setDetailOpen(true)}
           >
             <Info className="size-4 text-muted-foreground" />
@@ -364,7 +383,7 @@ export function SessionQueuePage() {
             <Button
               type="button"
               disabled={busy}
-              className="gap-1.5"
+              className="h-9 cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
               onClick={() => void run(() => api(`/clinic/sessions/${id}/open`, { method: 'POST', json: {} }))}
             >
               <Play className="size-4" />
@@ -376,7 +395,7 @@ export function SessionQueuePage() {
               type="button"
               variant="outline"
               disabled={busy}
-              className="gap-1.5"
+              className="h-9 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm hover:bg-white dark:border-white/15 dark:bg-white/[0.06]"
               onClick={() => {
                 setPauseReasonChoice(pauseReasons[0] ?? 'OTHER');
                 setPauseCustomReason('');
@@ -391,7 +410,7 @@ export function SessionQueuePage() {
             <Button
               type="button"
               disabled={busy}
-              className="gap-1.5"
+              className="h-9 cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
               onClick={() => void run(() => api(`/clinic/sessions/${id}/resume`, { method: 'POST', json: {} }))}
             >
               <Play className="size-4" />
@@ -401,7 +420,7 @@ export function SessionQueuePage() {
           <Button
             type="button"
             disabled={busy || board.session.status !== 'OPEN'}
-            className="gap-1.5"
+            className="h-9 cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
             onClick={() =>
               void run(() => api(`/clinic/sessions/${id}/queue/call-next`, { method: 'POST', json: {} }))
             }
@@ -415,76 +434,112 @@ export function SessionQueuePage() {
               variant="outline"
               disabled={busy || patientWithDoctor}
               title={patientWithDoctor ? 'Finish the current consultation first' : undefined}
-              className="gap-1.5"
+              className="h-9 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm hover:bg-white dark:border-white/15 dark:bg-white/[0.06]"
               onClick={() => setConfirmComplete(true)}
             >
-              <CheckCircle2 className="size-4 text-primary" />
+              <CheckCircle2 className="size-4 text-[#2563EB] dark:text-sky-400" />
               Complete session
             </Button>
           ) : null}
         </div>
       </div>
 
-      {/* Patient Flow Strip */}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/80 bg-card px-4 py-2.5 text-xs">
-        <span className="mr-1 flex items-center gap-1.5 font-medium text-muted-foreground">
-          <Users className="size-3.5" />
-          Patient Flow:
-        </span>
-        <span
-          className={
-            board.reserved.length > 0
-              ? 'inline-flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 font-medium text-foreground'
-              : 'inline-flex items-center gap-1.5 rounded-md bg-muted/50 px-2.5 py-1 text-muted-foreground'
-          }
-        >
-          <Calendar className="size-3.5" />
-          Booked ({board.reserved.length})
-        </span>
-        <ArrowRight className="size-3.5 text-muted-foreground" />
-        <span
-          className={
-            board.waiting.length > 0
-              ? 'inline-flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 font-medium text-foreground'
-              : 'inline-flex items-center gap-1.5 rounded-md bg-muted/50 px-2.5 py-1 text-muted-foreground'
-          }
-        >
-          <Users className="size-3.5" />
-          Waiting ({board.waiting.length})
-        </span>
-        <ArrowRight className="size-3.5 text-muted-foreground" />
-        <span
-          className={
-            board.called.length > 0
-              ? 'inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2.5 py-1 font-semibold text-primary'
-              : 'inline-flex items-center gap-1.5 rounded-md bg-muted/50 px-2.5 py-1 text-muted-foreground'
-          }
-        >
-          <PhoneCall className="size-3.5" />
-          Called ({board.called.length})
-        </span>
-        <ArrowRight className="size-3.5 text-muted-foreground" />
-        <span
-          className={
-            board.inService.length > 0
-              ? 'inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2.5 py-1 font-semibold text-primary'
-              : 'inline-flex items-center gap-1.5 rounded-md bg-muted/50 px-2.5 py-1 text-muted-foreground'
-          }
-        >
-          <Stethoscope className="size-3.5" />
-          In service ({board.inService.length})
-        </span>
-        <ArrowRight className="size-3.5 text-muted-foreground" />
-        <span
-          className={
-            board.completed.length > 0
-              ? 'inline-flex items-center gap-1.5 rounded-md bg-emerald-500/10 px-2.5 py-1 font-semibold text-emerald-700 dark:text-emerald-300'
-              : 'inline-flex items-center gap-1.5 rounded-md bg-muted/50 px-2.5 py-1 text-muted-foreground'
-          }
-        >
-          <CheckCircle2 className="size-3.5" />
-          Completed ({board.completed.length})
-        </span>
+      {/* Session Pipeline Status Card */}
+      <div className="flex flex-col gap-2 border-b border-white/50 pb-4 sm:flex-row sm:items-center dark:border-white/10">
+        {(
+          [
+            {
+              label: 'Booked',
+              count: board.reserved.length,
+              icon: Calendar,
+              activeClass: 'border-indigo-500/25 bg-indigo-500/6 text-indigo-700 dark:text-indigo-300',
+              currentClass:
+                'border-indigo-500/60 bg-indigo-500/12 text-indigo-800 ring-2 ring-indigo-500/25 shadow-xs dark:text-indigo-200',
+              dotClass: 'bg-indigo-500',
+              iconClass: 'text-indigo-600 dark:text-indigo-400',
+            },
+            {
+              label: 'Waiting',
+              count: board.waiting.length,
+              icon: Users,
+              activeClass: 'border-sky-500/25 bg-sky-500/6 text-sky-700 dark:text-sky-300',
+              currentClass:
+                'border-sky-500/60 bg-sky-500/12 text-sky-800 ring-2 ring-sky-500/25 shadow-xs dark:text-sky-200',
+              dotClass: 'bg-sky-500',
+              iconClass: 'text-sky-600 dark:text-sky-400',
+            },
+            {
+              label: 'Called',
+              count: board.called.length,
+              icon: PhoneCall,
+              activeClass: 'border-amber-500/30 bg-amber-500/8 text-amber-700 dark:text-amber-300',
+              currentClass:
+                'border-amber-500/70 bg-amber-500/14 text-amber-900 ring-2 ring-amber-500/30 shadow-xs dark:text-amber-200',
+              dotClass: 'bg-amber-500',
+              iconClass: 'text-amber-600 dark:text-amber-400',
+            },
+            {
+              label: 'In Service',
+              count: board.inService.length,
+              icon: Stethoscope,
+              activeClass: 'border-emerald-500/30 bg-emerald-500/8 text-emerald-700 dark:text-emerald-300',
+              currentClass:
+                'border-emerald-500/70 bg-emerald-500/14 text-emerald-900 ring-2 ring-emerald-500/30 shadow-xs dark:text-emerald-200',
+              dotClass: 'bg-emerald-500',
+              iconClass: 'text-emerald-600 dark:text-emerald-400',
+            },
+            {
+              label: 'Completed',
+              count: board.completed.length,
+              icon: CheckCircle2,
+              activeClass: 'border-teal-500/25 bg-teal-500/6 text-teal-700 dark:text-teal-300',
+              currentClass:
+                'border-teal-500/60 bg-teal-500/12 text-teal-800 ring-2 ring-teal-500/25 shadow-xs dark:text-teal-200',
+              dotClass: 'bg-teal-500',
+              iconClass: 'text-teal-600 dark:text-teal-400',
+            },
+          ] as const
+        ).map(({ label, count, icon: StageIcon, activeClass, currentClass, dotClass, iconClass }, idx) => {
+          const isCurrent = currentStage === label;
+          return (
+            <div key={label} className="flex flex-1 items-center gap-2">
+              {idx > 0 ? (
+                <ChevronRight className="hidden size-4 shrink-0 text-muted-foreground/50 sm:block" />
+              ) : null}
+              <div
+                className={`flex flex-1 items-center justify-between rounded-2xl border px-3.5 py-2.5 backdrop-blur-md transition-all ${
+                  isCurrent
+                    ? currentClass
+                    : count > 0
+                      ? activeClass
+                      : 'border-white/75 bg-white/50 text-muted-foreground dark:border-white/12 dark:bg-white/[0.04]'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <StageIcon
+                    className={`size-4 shrink-0 ${
+                      isCurrent || count > 0 ? iconClass : 'text-muted-foreground/70'
+                    }`}
+                  />
+                  <div className="flex items-center gap-1.5">
+                    <span className={`text-xs ${isCurrent ? 'font-bold' : 'font-medium'}`}>
+                      {label}
+                    </span>
+                    {isCurrent ? (
+                      <span className="relative flex size-2" title="Current stage">
+                        <span
+                          className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${dotClass}`}
+                        />
+                        <span className={`relative inline-flex size-2 rounded-full ${dotClass}`} />
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+                <span className="font-mono text-lg font-bold tabular-nums">{count}</span>
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       <Dialog open={confirmComplete && canComplete} onOpenChange={setConfirmComplete}>
@@ -502,6 +557,7 @@ export function SessionQueuePage() {
             <Button
               type="button"
               variant="outline"
+              className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
               disabled={busy}
               onClick={() => setConfirmComplete(false)}
             >
@@ -509,6 +565,7 @@ export function SessionQueuePage() {
             </Button>
             <Button
               type="button"
+              className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
               disabled={busy}
               onClick={() => {
                 setConfirmComplete(false);
@@ -528,189 +585,62 @@ export function SessionQueuePage() {
 
       {error ? <p className="text-sm text-red-700">{error}</p> : null}
 
-      <div className="grid gap-4 lg:grid-cols-12">
-        <Card className="shadow-none lg:col-span-5 lg:h-[240px]">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 px-5 pt-4 pb-2.5">
-            <h2 className="flex items-center gap-2 text-base font-semibold">
-              <PhoneCall className="size-4 text-primary" />
-              Now
-            </h2>
-            {board.currentInService ? (
-              <Badge tone="active" className="gap-1.5 font-medium">
-                <span className="size-1.5 rounded-full bg-emerald-500" />
-                In Service
-              </Badge>
-            ) : board.currentCalled ? (
-              <Badge tone="pending" className="gap-1.5 font-medium">
-                <span className="size-1.5 rounded-full bg-amber-500" />
-                Called
-              </Badge>
-            ) : (
-              <Badge tone="default">Idle</Badge>
-            )}
-          </CardHeader>
-          <CardContent className="space-y-2.5 px-5 pt-0 pb-4">
-            <div className="rounded-xl border border-primary/15 bg-primary/5 px-4 py-3">
-              {nowPrimary ? (
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <p className="text-[11px] font-semibold tracking-wider text-primary uppercase">
-                      {nowPrimaryLabel}
-                    </p>
-                    <p className="mt-0.5 font-mono text-3xl font-bold tracking-tight text-primary tabular-nums">
-                      #{nowPrimary.queueDisplay}
-                    </p>
-                  </div>
-                  <div className="min-w-0 text-left sm:text-right">
-                    <p className="truncate text-base font-semibold text-foreground">
-                      {nowPrimary.patientFullName ?? 'Patient'}
-                    </p>
-                    <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground sm:justify-end">
-                      {formatPatientDetails(nowPrimary).map((part, idx) => (
-                        <span
-                          key={part}
-                          className={idx === 0 && nowPrimary.patientNumber ? 'font-mono' : undefined}
-                        >
-                          {idx > 0 ? <span className="mr-1.5 text-border">|</span> : null}
-                          {part}
-                        </span>
-                      ))}
-                    </p>
-                  </div>
+      <div className="grid grid-cols-1 gap-4 pt-1 lg:grid-cols-12">
+        {/* LEFT COLUMN: Waiting Queue + Booked / Held / Skipped */}
+        <div className="min-w-0 space-y-5 lg:col-span-7">
+          <Card className={cn(LIQUID_GLASS_CARD, 'flex flex-col border-sky-500/25')}>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 px-6 pt-5 pb-2">
+              <div className="flex items-center gap-3">
+                <div className={GLASS_ICON_CIRCLE}>
+                  <Users className="size-4 text-sky-600 dark:text-sky-400" />
                 </div>
+                <div className="flex items-center gap-2.5">
+                  <h2 className="text-base font-semibold">
+                    Waiting ({board.waiting.length})
+                  </h2>
+                  <span className="rounded-full bg-sky-500/12 px-2.5 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                    Checked in
+                  </span>
+                </div>
+              </div>
+              {board.waiting[0] ? (
+                <Badge tone="default" className="rounded-full px-2.5 py-0.5 font-mono">
+                  Next: #{board.waiting[0].queueDisplay}
+                </Badge>
+              ) : null}
+            </CardHeader>
+            <CardContent className="max-h-[300px] space-y-2 overflow-y-auto px-6 pt-3 pb-5">
+              {board.waiting.length === 0 ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  No checked-in patients waiting.
+                </p>
               ) : (
-                <div className="py-2 text-center">
-                  <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                    No active patient
-                  </p>
-                  <p className="mt-0.5 font-mono text-2xl font-semibold text-muted-foreground">—</p>
-                </div>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 divide-x divide-border rounded-lg border border-border/80 bg-muted/20">
-              <div className="px-3 py-2 text-center">
-                <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                  Called
-                </p>
-                <p className="mt-0.5 font-mono text-base font-semibold text-primary tabular-nums">
-                  {board.currentCalled ? `#${board.currentCalled.queueDisplay}` : '—'}
-                </p>
-              </div>
-              <div className="px-3 py-2 text-center">
-                <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                  In service
-                </p>
-                <p className="mt-0.5 font-mono text-base font-semibold text-foreground tabular-nums">
-                  {board.currentInService ? `#${board.currentInService.queueDisplay}` : '—'}
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-none lg:col-span-7 lg:h-[240px]">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 px-5 pt-4 pb-2.5">
-            <h2 className="flex items-center gap-2 text-base font-semibold">
-              <Users className="size-4 text-primary" />
-              Waiting ({board.waiting.length})
-            </h2>
-            {board.waiting[0] ? (
-              <Badge tone="default" className="font-mono">
-                Next: #{board.waiting[0].queueDisplay}
-              </Badge>
-            ) : null}
-          </CardHeader>
-          <CardContent className="flex-1 space-y-2 overflow-y-auto px-5 pt-0 pb-4">
-            {board.waiting.length === 0 ? (
-              <p className="py-3 text-center text-sm text-muted-foreground">
-                No checked-in patients waiting.
-              </p>
-            ) : (
-              board.waiting.map((entry, index) => (
-                <EntryRow
-                  key={entry.id}
-                  entry={entry}
-                  index={index}
-                  actions={
-                    <>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busy}
-                        className="gap-1.5"
-                        onClick={() => {
-                          setHoldReasonChoice(HOLD_REASONS[0]);
-                          setHoldCustomReason('');
-                          setHoldTarget(entry);
-                        }}
-                      >
-                        <Pause className="size-3.5 text-muted-foreground" />
-                        Hold
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busy}
-                        className="gap-1.5"
-                        onClick={() => {
-                          setSkipReasonChoice(SKIP_REASONS[0]);
-                          setSkipCustomReason('');
-                          setSkipTarget(entry);
-                        }}
-                      >
-                        <SkipForward className="size-3.5 text-muted-foreground" />
-                        Skip
-                      </Button>
-                    </>
-                  }
-                />
-              ))
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-12">
-        <Card className="shadow-none lg:col-span-5 lg:h-[270px]">
-          <CardHeader className="px-5 pt-4 pb-2.5">
-            <h2 className="flex items-center gap-2 text-base font-semibold">
-              <Stethoscope className="size-4 text-primary" />
-              Called / In service
-              <span className="text-sm font-normal text-muted-foreground">(Current session)</span>
-            </h2>
-          </CardHeader>
-          <CardContent className="flex-1 space-y-2 overflow-y-auto px-5 pt-0 pb-4">
-            {[...board.called, ...board.inService].length === 0 ? (
-              <p className="py-3 text-center text-sm text-muted-foreground">
-                No patient currently called or in service.
-              </p>
-            ) : (
-              [...board.called, ...board.inService].map((entry) => (
-                <EntryRow
-                  key={entry.id}
-                  entry={entry}
-                  actions={
-                    entry.state === 'CALLED' ? (
+                board.waiting.map((entry, index) => (
+                  <EntryRow
+                    key={entry.id}
+                    entry={entry}
+                    index={index}
+                    actions={
                       <>
                         <Button
                           size="sm"
+                          variant="outline"
                           disabled={busy}
-                          className="gap-1.5"
-                          onClick={() =>
-                            void run(() =>
-                              api(`/clinic/queue/${entry.id}/start-turn`, { method: 'POST', json: {} }),
-                            )
-                          }
+                          className="h-8 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-3 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+                          onClick={() => {
+                            setHoldReasonChoice(HOLD_REASONS[0]);
+                            setHoldCustomReason('');
+                            setHoldTarget(entry);
+                          }}
                         >
-                          <Play className="size-3.5" />
-                          Start consultation
+                          <Pause className="size-3.5 text-muted-foreground" />
+                          Hold
                         </Button>
                         <Button
                           size="sm"
                           variant="outline"
                           disabled={busy}
-                          className="gap-1.5"
+                          className="h-8 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-3 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
                           onClick={() => {
                             setSkipReasonChoice(SKIP_REASONS[0]);
                             setSkipCustomReason('');
@@ -721,147 +651,363 @@ export function SessionQueuePage() {
                           Skip
                         </Button>
                       </>
-                    ) : (
-                      <Button
-                        size="sm"
-                        disabled={busy}
-                        className="gap-1.5"
-                        onClick={() =>
-                          void run(() =>
-                            api(`/clinic/queue/${entry.id}/finish-turn`, { method: 'POST', json: {} }),
-                          )
-                        }
-                      >
-                        <CheckCircle2 className="size-3.5" />
-                        Complete consultation
-                      </Button>
-                    )
-                  }
-                />
-              ))
-            )}
-          </CardContent>
-        </Card>
+                    }
+                  />
+                ))
+              )}
+            </CardContent>
+          </Card>
 
-        <Card className="shadow-none lg:col-span-7 lg:h-[270px]">
-          <CardHeader className="space-y-2.5 px-5 pt-4 pb-2.5">
-            <h2 className="flex items-center gap-2 text-base font-semibold">
-              <Calendar className="size-4 text-primary" />
-              Booked (not checked in) / Held / Skipped
-            </h2>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1 rounded-lg bg-muted/60 p-1">
-                <button
-                  type="button"
-                  onClick={() => setSecondaryTab('booked')}
-                  className={
-                    secondaryTab === 'booked'
-                      ? 'cursor-pointer rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground shadow-xs'
-                      : 'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
-                  }
-                >
-                  Booked ({board.reserved.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSecondaryTab('held')}
-                  className={
-                    secondaryTab === 'held'
-                      ? 'cursor-pointer rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground shadow-xs'
-                      : 'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
-                  }
-                >
-                  Hold ({board.held.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSecondaryTab('skipped')}
-                  className={
-                    secondaryTab === 'skipped'
-                      ? 'cursor-pointer rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground shadow-xs'
-                      : 'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
-                  }
-                >
-                  Skipped ({board.skipped.length})
-                </button>
+          <div className="flex items-center gap-3 px-1">
+            <div className="h-px flex-1 bg-white/60 dark:bg-white/10" />
+            <span className="text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+              Off-Queue · Arrivals &amp; Hold
+            </span>
+            <div className="h-px flex-1 bg-white/60 dark:bg-white/10" />
+          </div>
+
+          <Card className={cn(LIQUID_GLASS_CARD, 'flex flex-col bg-white/40 dark:bg-slate-900/35')}>
+            <CardHeader className="space-y-3 px-6 pt-5 pb-2">
+              <div className="flex items-center gap-3">
+                <div className={GLASS_ICON_CIRCLE}>
+                  <Calendar className="size-4 text-indigo-600 dark:text-indigo-400" />
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <h2 className="text-base font-semibold text-foreground/90">
+                    Booked / Held / Skipped
+                  </h2>
+                  <span className="rounded-full bg-white/70 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground dark:bg-white/[0.08]">
+                    Not in queue
+                  </span>
+                </div>
               </div>
-              <Badge
-                tone="active"
-                className="gap-1 font-medium"
-                title={
-                  board.completed.length
-                    ? `Completed: ${board.completed.map((c) => `#${c.queueDisplay}`).join(', ')}`
-                    : undefined
-                }
-              >
-                <CheckCircle2 className="size-3" />
-                Completed ({board.completed.length})
-              </Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="flex-1 space-y-2 overflow-y-auto px-5 pt-0 pb-4">
-            {secondaryList.length === 0 ? (
-              <p className="py-3 text-center text-sm text-muted-foreground">
-                {secondaryTab === 'booked'
-                  ? 'No booked patients waiting to check in.'
-                  : secondaryTab === 'held'
-                    ? 'No patients currently on hold.'
-                    : 'No skipped patients.'}
-              </p>
-            ) : (
-              secondaryList.map((entry) => (
-                <EntryRow
-                  key={entry.id}
-                  entry={entry}
-                  actions={
-                    <>
-                      {entry.state === 'RESERVED' ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1 rounded-full border border-white/75 bg-white/55 p-1 backdrop-blur-sm dark:border-white/12 dark:bg-white/[0.06]">
+                  <button
+                    type="button"
+                    onClick={() => setSecondaryTab('booked')}
+                    className={
+                      secondaryTab === 'booked'
+                        ? 'cursor-pointer rounded-full bg-[#2563EB] px-3 py-1 text-xs font-semibold text-white shadow-xs'
+                        : 'cursor-pointer rounded-full px-3 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
+                    }
+                  >
+                    Booked ({board.reserved.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSecondaryTab('held')}
+                    className={
+                      secondaryTab === 'held'
+                        ? 'cursor-pointer rounded-full bg-[#2563EB] px-3 py-1 text-xs font-semibold text-white shadow-xs'
+                        : 'cursor-pointer rounded-full px-3 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
+                    }
+                  >
+                    Hold ({board.held.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSecondaryTab('skipped')}
+                    className={
+                      secondaryTab === 'skipped'
+                        ? 'cursor-pointer rounded-full bg-[#2563EB] px-3 py-1 text-xs font-semibold text-white shadow-xs'
+                        : 'cursor-pointer rounded-full px-3 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
+                    }
+                  >
+                    Skipped ({board.skipped.length})
+                  </button>
+                </div>
+                <Badge
+                  tone="active"
+                  className="gap-1 rounded-full px-2.5 py-0.5 font-medium"
+                  title={
+                    board.completed.length
+                      ? `Completed: ${board.completed.map((c) => `#${c.queueDisplay}`).join(', ')}`
+                      : undefined
+                  }
+                >
+                  <CheckCircle2 className="size-3" />
+                  Completed ({board.completed.length})
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="max-h-[300px] space-y-2 overflow-y-auto px-6 pt-3 pb-5">
+              {secondaryList.length === 0 ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  {secondaryTab === 'booked'
+                    ? 'No booked patients waiting to check in.'
+                    : secondaryTab === 'held'
+                      ? 'No patients currently on hold.'
+                      : 'No skipped patients.'}
+                </p>
+              ) : (
+                secondaryList.map((entry) => (
+                  <EntryRow
+                    key={entry.id}
+                    entry={entry}
+                    actions={
+                      <>
+                        {entry.state === 'RESERVED' ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busy}
+                            className="h-8 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-3 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+                            onClick={() =>
+                              void run(() =>
+                                api(`/clinic/appointments/${entry.appointmentId}/check-in`, {
+                                  method: 'POST',
+                                  json: {},
+                                }),
+                              )
+                            }
+                          >
+                            <CheckCircle2 className="size-3.5 text-[#2563EB] dark:text-sky-400" />
+                            Check in
+                          </Button>
+                        ) : null}
+                        {entry.state === 'HELD' || entry.state === 'SKIPPED' ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busy}
+                            className="h-8 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-3 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+                            onClick={() =>
+                              void run(() =>
+                                api(`/clinic/queue/${entry.id}/restore`, { method: 'POST', json: {} }),
+                              )
+                            }
+                          >
+                            <RotateCcw className="size-3.5 text-muted-foreground" />
+                            Restore
+                          </Button>
+                        ) : null}
+                      </>
+                    }
+                  />
+                ))
+              )}
+              {board.completed.length ? (
+                <p className="pt-2 text-xs text-muted-foreground">
+                  Completed: {board.completed.map((c) => `#${c.queueDisplay}`).join(', ')}
+                </p>
+              ) : null}
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* RIGHT COLUMN: Unified Now Spotlight Card */}
+        <div className="min-w-0 lg:sticky lg:top-[4.5rem] lg:col-span-5 lg:self-start">
+          <Card
+            className={cn(
+              LIQUID_GLASS_CARD,
+              board.currentInService
+                ? 'border-emerald-500/40 bg-emerald-50/75 hover:bg-emerald-50/85 dark:bg-slate-900/70 dark:hover:bg-slate-900/80'
+                : board.currentCalled
+                  ? 'border-amber-500/40 bg-amber-50/75 hover:bg-amber-50/85 dark:bg-slate-900/70 dark:hover:bg-slate-900/80'
+                  : 'bg-white/75 hover:bg-white/85 dark:bg-slate-900/65 dark:hover:bg-slate-900/75',
+            )}
+          >
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 px-6 pt-5 pb-2">
+              <div className="flex items-center gap-3">
+                <div className={GLASS_ICON_CIRCLE}>
+                  <Stethoscope className="size-4 text-[#2563EB] dark:text-sky-400" />
+                </div>
+                <h2 className="text-base font-semibold">Now</h2>
+              </div>
+              {board.currentInService ? (
+                <Badge tone="active" className="gap-1.5 rounded-full px-2.5 py-0.5 font-medium">
+                  <span className="size-1.5 rounded-full bg-emerald-500" />
+                  In Service
+                </Badge>
+              ) : board.currentCalled ? (
+                <Badge tone="pending" className="gap-1.5 rounded-full px-2.5 py-0.5 font-medium">
+                  <span className="size-1.5 rounded-full bg-amber-500" />
+                  Called
+                </Badge>
+              ) : (
+                <Badge tone="default" className="rounded-full px-2.5 py-0.5">Idle</Badge>
+              )}
+            </CardHeader>
+            <CardContent className="space-y-4 px-6 pt-2 pb-6">
+              <div>
+                {nowPrimary ? (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p
+                          className={`text-[11px] font-semibold tracking-wider uppercase ${
+                            board.currentInService
+                              ? 'text-emerald-700 dark:text-emerald-300'
+                              : 'text-amber-700 dark:text-amber-300'
+                          }`}
+                        >
+                          {nowPrimaryLabel}
+                        </p>
+                        <p
+                          className={`mt-0.5 font-mono text-3xl font-bold tracking-tight tabular-nums ${
+                            board.currentInService
+                              ? 'text-emerald-700 dark:text-emerald-300'
+                              : 'text-amber-700 dark:text-amber-300'
+                          }`}
+                        >
+                          #{nowPrimary.queueDisplay}
+                        </p>
+                      </div>
+                      <div className="min-w-0 text-left sm:text-right">
+                        <p className="truncate text-base font-semibold text-foreground">
+                          {nowPrimary.patientFullName ?? 'Patient'}
+                        </p>
+                        <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground sm:justify-end">
+                          {formatPatientDetails(nowPrimary).map((part, idx) => (
+                            <span
+                              key={part}
+                              className={idx === 0 && nowPrimary.patientNumber ? 'font-mono' : undefined}
+                            >
+                              {idx > 0 ? <span className="mr-1.5 text-border">|</span> : null}
+                              {part}
+                            </span>
+                          ))}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-2">
+                      {nowPrimary.state === 'CALLED' ? (
+                        <>
+                          <Button
+                            size="sm"
+                            disabled={busy}
+                            className="h-9 flex-1 cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
+                            onClick={() =>
+                              void run(() =>
+                                api(`/clinic/queue/${nowPrimary.id}/start-turn`, {
+                                  method: 'POST',
+                                  json: {},
+                                }),
+                              )
+                            }
+                          >
+                            <Play className="size-3.5" />
+                            Start consultation
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busy}
+                            className="h-9 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+                            onClick={() => {
+                              setSkipReasonChoice(SKIP_REASONS[0]);
+                              setSkipCustomReason('');
+                              setSkipTarget(nowPrimary);
+                            }}
+                          >
+                            <SkipForward className="size-3.5 text-muted-foreground" />
+                            Skip
+                          </Button>
+                        </>
+                      ) : (
                         <Button
                           size="sm"
-                          variant="outline"
                           disabled={busy}
-                          className="gap-1.5"
+                          className="h-9 w-full cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
                           onClick={() =>
                             void run(() =>
-                              api(`/clinic/appointments/${entry.appointmentId}/check-in`, {
+                              api(`/clinic/queue/${nowPrimary.id}/finish-turn`, {
                                 method: 'POST',
                                 json: {},
                               }),
                             )
                           }
                         >
-                          <CheckCircle2 className="size-3.5 text-primary" />
-                          Check in
+                          <CheckCircle2 className="size-3.5" />
+                          Complete consultation
                         </Button>
-                      ) : null}
-                      {entry.state === 'HELD' || entry.state === 'SKIPPED' ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={busy}
-                          className="gap-1.5"
-                          onClick={() =>
-                            void run(() =>
-                              api(`/clinic/queue/${entry.id}/restore`, { method: 'POST', json: {} }),
-                            )
-                          }
-                        >
-                          <RotateCcw className="size-3.5 text-muted-foreground" />
-                          Restore
-                        </Button>
-                      ) : null}
-                    </>
-                  }
-                />
-              ))
-            )}
-            {board.completed.length ? (
-              <p className="pt-2 text-xs text-muted-foreground">
-                Completed: {board.completed.map((c) => `#${c.queueDisplay}`).join(', ')}
-              </p>
-            ) : null}
-          </CardContent>
-        </Card>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="py-5 text-center">
+                    <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                      No active patient
+                    </p>
+                    <p className="mt-1 font-mono text-2xl font-semibold text-muted-foreground">—</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Click Call Next when ready for the next patient.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {otherActiveEntries.length > 0 ? (
+                <div className="space-y-2 pt-1">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Also active ({otherActiveEntries.length})
+                  </p>
+                  {otherActiveEntries.map((entry) => (
+                    <EntryRow
+                      key={entry.id}
+                      entry={entry}
+                      actions={
+                        entry.state === 'CALLED' ? (
+                          <>
+                            <Button
+                              size="sm"
+                              disabled={busy}
+                              className="h-8 cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-3 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
+                              onClick={() =>
+                                void run(() =>
+                                  api(`/clinic/queue/${entry.id}/start-turn`, {
+                                    method: 'POST',
+                                    json: {},
+                                  }),
+                                )
+                              }
+                            >
+                              <Play className="size-3.5" />
+                              Start
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={busy}
+                              className="h-8 cursor-pointer gap-1.5 rounded-full border-white/80 bg-white/70 px-3 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+                              onClick={() => {
+                                setSkipReasonChoice(SKIP_REASONS[0]);
+                                setSkipCustomReason('');
+                                setSkipTarget(entry);
+                              }}
+                            >
+                              <SkipForward className="size-3.5 text-muted-foreground" />
+                              Skip
+                            </Button>
+                          </>
+                        ) : (
+                          <Button
+                            size="sm"
+                            disabled={busy}
+                            className="h-8 cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-3 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
+                            onClick={() =>
+                              void run(() =>
+                                api(`/clinic/queue/${entry.id}/finish-turn`, {
+                                  method: 'POST',
+                                  json: {},
+                                }),
+                              )
+                            }
+                          >
+                            <CheckCircle2 className="size-3.5" />
+                            Complete
+                          </Button>
+                        )
+                      }
+                    />
+                  ))}
+                </div>
+              ) : null}
+            </CardContent>
+          </Card>
+        </div>
       </div>
 
       {/* Skip Patient Reason Dialog */}
@@ -896,19 +1042,22 @@ export function SessionQueuePage() {
           <div className="space-y-3">
             <div className="space-y-1.5">
               <Label htmlFor="skip-patient-reason-select">Reason *</Label>
-              <select
-                id="skip-patient-reason-select"
-                value={skipReasonChoice}
-                onChange={(e) => setSkipReasonChoice(e.target.value)}
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
-              >
-                {SKIP_REASONS.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-                <option value="OTHER">Other (specify)</option>
-              </select>
+              <Select value={skipReasonChoice} onValueChange={setSkipReasonChoice}>
+                <SelectTrigger
+                  id="skip-patient-reason-select"
+                  className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
+                  {SKIP_REASONS.map((r) => (
+                    <SelectItem key={r} value={r} className="rounded-xl">
+                      {r}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value="OTHER" className="rounded-xl">Other (specify)</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             {skipReasonChoice === 'OTHER' ? (
               <div className="space-y-1.5">
@@ -916,6 +1065,7 @@ export function SessionQueuePage() {
                 <Input
                   id="skip-patient-custom-reason"
                   placeholder="Enter reason (min 3 characters)"
+                  className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                   value={skipCustomReason}
                   onChange={(e) => setSkipCustomReason(e.target.value)}
                   autoFocus
@@ -929,7 +1079,8 @@ export function SessionQueuePage() {
           <DialogFooter>
             <Button
               type="button"
-              variant="secondary"
+              variant="outline"
+              className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
               onClick={() => {
                 setSkipTarget(null);
                 setSkipCustomReason('');
@@ -939,6 +1090,7 @@ export function SessionQueuePage() {
             </Button>
             <Button
               type="button"
+              className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
               disabled={
                 busy ||
                 (skipReasonChoice === 'OTHER' && skipCustomReason.trim().length < 3)
@@ -998,19 +1150,22 @@ export function SessionQueuePage() {
           <div className="space-y-3">
             <div className="space-y-1.5">
               <Label htmlFor="pause-session-reason-select">Reason *</Label>
-              <select
-                id="pause-session-reason-select"
-                value={pauseReasonChoice}
-                onChange={(e) => setPauseReasonChoice(e.target.value)}
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
-              >
-                {pauseReasons.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-                <option value="OTHER">Other (specify)</option>
-              </select>
+              <Select value={pauseReasonChoice} onValueChange={setPauseReasonChoice}>
+                <SelectTrigger
+                  id="pause-session-reason-select"
+                  className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
+                  {pauseReasons.map((r) => (
+                    <SelectItem key={r} value={r} className="rounded-xl">
+                      {r}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value="OTHER" className="rounded-xl">Other (specify)</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             {pauseReasonChoice === 'OTHER' ? (
               <div className="space-y-1.5">
@@ -1018,6 +1173,7 @@ export function SessionQueuePage() {
                 <Input
                   id="pause-session-custom-reason"
                   placeholder="Enter reason (min 3 characters)"
+                  className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                   value={pauseCustomReason}
                   onChange={(e) => setPauseCustomReason(e.target.value)}
                   autoFocus
@@ -1029,11 +1185,17 @@ export function SessionQueuePage() {
             ) : null}
           </div>
           <DialogFooter>
-            <Button type="button" variant="secondary" onClick={() => setPauseDialogOpen(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+              onClick={() => setPauseDialogOpen(false)}
+            >
               Cancel
             </Button>
             <Button
               type="button"
+              className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
               disabled={
                 busy ||
                 (pauseReasonChoice === 'OTHER' && pauseCustomReason.trim().length < 3)
@@ -1079,19 +1241,22 @@ export function SessionQueuePage() {
           <div className="space-y-3">
             <div className="space-y-1.5">
               <Label htmlFor="hold-patient-reason-select">Reason *</Label>
-              <select
-                id="hold-patient-reason-select"
-                value={holdReasonChoice}
-                onChange={(e) => setHoldReasonChoice(e.target.value)}
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
-              >
-                {HOLD_REASONS.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-                <option value="OTHER">Other (specify)</option>
-              </select>
+              <Select value={holdReasonChoice} onValueChange={setHoldReasonChoice}>
+                <SelectTrigger
+                  id="hold-patient-reason-select"
+                  className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
+                  {HOLD_REASONS.map((r) => (
+                    <SelectItem key={r} value={r} className="rounded-xl">
+                      {r}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value="OTHER" className="rounded-xl">Other (specify)</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             {holdReasonChoice === 'OTHER' ? (
               <div className="space-y-1.5">
@@ -1099,6 +1264,7 @@ export function SessionQueuePage() {
                 <Input
                   id="hold-patient-custom-reason"
                   placeholder="Enter reason (min 3 characters)"
+                  className="h-9 rounded-full border-white/80 bg-white/70 px-3.5 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
                   value={holdCustomReason}
                   onChange={(e) => setHoldCustomReason(e.target.value)}
                   autoFocus
@@ -1110,11 +1276,17 @@ export function SessionQueuePage() {
             ) : null}
           </div>
           <DialogFooter>
-            <Button type="button" variant="secondary" onClick={() => setHoldTarget(null)}>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9 cursor-pointer rounded-full border-white/80 bg-white/70 px-4 text-xs font-semibold backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+              onClick={() => setHoldTarget(null)}
+            >
               Cancel
             </Button>
             <Button
               type="button"
+              className="h-9 cursor-pointer rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
               disabled={
                 busy ||
                 (holdReasonChoice === 'OTHER' && holdCustomReason.trim().length < 3)

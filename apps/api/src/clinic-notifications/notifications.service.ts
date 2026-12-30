@@ -35,7 +35,8 @@ export type NotificationEventType =
   | 'CANCELLATION'
   | 'RESCHEDULE'
   | 'APPROACHING_TURN'
-  | 'SESSION_DELAY';
+  | 'SESSION_DELAY'
+  | 'INVOICE_COMPLETED';
 
 type SettingsRow = {
   id: string;
@@ -45,6 +46,7 @@ type SettingsRow = {
   reschedule_enabled: boolean;
   approaching_turn_enabled: boolean;
   delay_alert_enabled: boolean;
+  invoice_completed_enabled: boolean;
   approaching_threshold: number;
   approved_sender_id: string | null;
   language: string;
@@ -77,6 +79,7 @@ export class NotificationsService {
       rescheduleEnabled: row.reschedule_enabled,
       approachingTurnEnabled: row.approaching_turn_enabled,
       delayAlertEnabled: row.delay_alert_enabled,
+      invoiceCompletedEnabled: row.invoice_completed_enabled,
       approachingThreshold: row.approaching_threshold,
       approvedSenderId: row.approved_sender_id,
       language: row.language,
@@ -101,10 +104,11 @@ export class NotificationsService {
            reschedule_enabled = COALESCE($5, reschedule_enabled),
            approaching_turn_enabled = COALESCE($6, approaching_turn_enabled),
            delay_alert_enabled = COALESCE($7, delay_alert_enabled),
-           approaching_threshold = COALESCE($8, approaching_threshold),
-           language = COALESCE($9, language),
+           invoice_completed_enabled = COALESCE($8, invoice_completed_enabled),
+           approaching_threshold = COALESCE($9, approaching_threshold),
+           language = COALESCE($10, language),
            updated_at = NOW(),
-           updated_by = $10
+           updated_by = $11
          WHERE id = $1
          RETURNING *`,
         [
@@ -115,6 +119,7 @@ export class NotificationsService {
           dto.rescheduleEnabled ?? null,
           dto.approachingTurnEnabled ?? null,
           dto.delayAlertEnabled ?? null,
+          dto.invoiceCompletedEnabled ?? null,
           dto.approachingThreshold ?? null,
           dto.language ?? null,
           ctx.userId,
@@ -636,6 +641,153 @@ export class NotificationsService {
     return 'ENQUEUED';
   }
 
+  async enqueueForInvoiceCompleted(
+    client: PoolClient,
+    ctx: ClinicContext,
+    invoiceId: string,
+  ): Promise<'ENQUEUED' | 'SKIPPED'> {
+    const settings = await this.ensureSettings(client, ctx.quotedSchema);
+    if (!settings.enabled || !settings.invoice_completed_enabled) return 'SKIPPED';
+
+    const invRes = await client.query<{
+      id: string;
+      invoice_number: string | null;
+      invoice_type: string;
+      patient_id: string | null;
+      appointment_id: string | null;
+      currency: string;
+      invoice_total: string;
+    }>(
+      `SELECT id, invoice_number, invoice_type, patient_id, appointment_id, currency, invoice_total::text
+       FROM ${ctx.quotedSchema}.invoices
+       WHERE id = $1`,
+      [invoiceId],
+    );
+    const inv = invRes.rows[0];
+    // Walk-in customers do not have patient contact details, so skip SMS for WALK_IN or anonymous invoices.
+    if (!inv || inv.invoice_type === 'WALK_IN' || !inv.patient_id) return 'SKIPPED';
+
+    const dedupeKey = `INVOICE_COMPLETED:${inv.id}`;
+    const contact = await this.resolveMobileContact(client, ctx.quotedSchema, inv.patient_id);
+    if (!contact) {
+      await this.insertSkipped(client, ctx, {
+        appointmentId: inv.appointment_id,
+        sessionId: null,
+        patientId: inv.patient_id,
+        eventType: 'INVOICE_COMPLETED',
+        dedupeKey,
+        reason: 'NO_MOBILE_CONTACT',
+      });
+      return 'SKIPPED';
+    }
+
+    const runtime = await this.gateway.getRuntimeConfig();
+    const platformBlock = gatewaySkipReason(runtime);
+    if (platformBlock) {
+      await this.insertSkipped(client, ctx, {
+        appointmentId: inv.appointment_id,
+        sessionId: null,
+        patientId: inv.patient_id,
+        eventType: 'INVOICE_COMPLETED',
+        dedupeKey,
+        reason: platformBlock,
+        contactId: contact.id,
+        recipientMasked: maskPhone(contact.normalized_value),
+        recipientHash: hashRecipient(contact.normalized_value),
+      });
+      return 'SKIPPED';
+    }
+
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: ctx.tenantId },
+      select: { smsEnabled: true },
+    });
+    if (!tenant?.smsEnabled) {
+      await this.insertSkipped(client, ctx, {
+        appointmentId: inv.appointment_id,
+        sessionId: null,
+        patientId: inv.patient_id,
+        eventType: 'INVOICE_COMPLETED',
+        dedupeKey,
+        reason: 'CLINIC_SMS_DISABLED',
+        contactId: contact.id,
+        recipientMasked: maskPhone(contact.normalized_value),
+        recipientHash: hashRecipient(contact.normalized_value),
+      });
+      return 'SKIPPED';
+    }
+
+    const template = await client.query<{ template_body: string; version: number }>(
+      `SELECT template_body, version FROM ${ctx.quotedSchema}.notification_templates
+       WHERE event_type = 'INVOICE_COMPLETED' AND language = $1 AND enabled = TRUE AND approval_status = 'APPROVED'
+       ORDER BY version DESC
+       LIMIT 1`,
+      [settings.language],
+    );
+    if (!template.rows[0]) return 'SKIPPED';
+
+    const message = renderTemplate(template.rows[0].template_body, {
+      clinicName: ctx.clinicName,
+      invoiceNumber: inv.invoice_number ?? '',
+      invoiceTotal: `${inv.currency} ${inv.invoice_total}`,
+    });
+
+    const payload = encryptPayload({
+      toE164: contact.normalized_value,
+      message,
+      senderId: runtime.senderId || settings.approved_sender_id || process.env.SMS_DEFAULT_SENDER_ID || 'HelloDoc',
+      trackingUrl: null,
+    });
+    if (!payload) {
+      await this.insertSkipped(client, ctx, {
+        appointmentId: inv.appointment_id,
+        sessionId: null,
+        patientId: inv.patient_id,
+        eventType: 'INVOICE_COMPLETED',
+        dedupeKey,
+        reason: 'MISSING_ENCRYPTION_KEY',
+        contactId: contact.id,
+        recipientMasked: maskPhone(contact.normalized_value),
+        recipientHash: hashRecipient(contact.normalized_value),
+      });
+      return 'SKIPPED';
+    }
+
+    const outboxId = randomUUID();
+    const inserted = await client.query(
+      `INSERT INTO ${ctx.quotedSchema}.notification_outbox
+        (id, appointment_id, session_id, patient_id, contact_id, event_type, template_version,
+         recipient_masked, recipient_e164_hash, payload_ciphertext, payload_nonce,
+         status, dedupe_key)
+       VALUES ($1,$2,$3,$4,$5,'INVOICE_COMPLETED',$6,$7,$8,$9,$10,'PENDING',$11)
+       ON CONFLICT (dedupe_key) DO NOTHING
+       RETURNING id`,
+      [
+        outboxId,
+        inv.appointment_id,
+        null,
+        inv.patient_id,
+        contact.id,
+        template.rows[0].version,
+        maskPhone(contact.normalized_value),
+        hashRecipient(contact.normalized_value),
+        payload.ciphertext,
+        payload.nonce,
+        dedupeKey,
+      ],
+    );
+    if ((inserted.rowCount ?? 0) === 0) return 'SKIPPED';
+
+    await client.query(
+      `INSERT INTO platform.sms_dispatch_index
+        (id, tenant_id, tenant_outbox_id, status, next_attempt_at)
+       VALUES ($1,$2,$3,'PENDING',NOW())
+       ON CONFLICT (tenant_id, tenant_outbox_id) DO NOTHING`,
+      [randomUUID(), ctx.tenantId, outboxId],
+    );
+    return 'ENQUEUED';
+  }
+
   async suppressApproaching(client: PoolClient, ctx: ClinicContext, appointmentId: string) {
     await this.cancelPendingByAppointment(client, ctx, appointmentId, ['APPROACHING_TURN']);
   }
@@ -793,8 +945,8 @@ export class NotificationsService {
     client: PoolClient,
     ctx: ClinicContext,
     input: {
-      appointmentId: string;
-      sessionId: string;
+      appointmentId: string | null;
+      sessionId: string | null;
       patientId: string;
       eventType: NotificationEventType;
       dedupeKey: string;

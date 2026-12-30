@@ -4,15 +4,22 @@ import {
   AppointmentBookingDialog,
   type AppointmentBookingDefaults,
 } from '@/components/appointment-booking-dialog';
-import { CalendarClock, CalendarDays, CheckCircle2, Eye, XCircle } from 'lucide-react';
+import { CalendarClock, CalendarDays, CheckCircle2, Eye, Plus, Search, XCircle } from 'lucide-react';
 import { ResetButton, TableActionButton } from '@/components/action-buttons';
 import { DoctorAvatar } from '@/components/doctor-avatar';
 import { PatientAvatar } from '@/components/patient-avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DateRangePicker } from '@/components/ui/date-range-picker';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -23,6 +30,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { TablePagination } from '@/components/ui/table-pagination';
+import { GLASS_ICON_CIRCLE, LIQUID_GLASS_CARD } from '@/features/dashboard/glass';
 import { clinicTodayIso } from '@/features/sessions/utils/session-formatters';
 import { cn } from '@/lib/utils';
 import { api, ApiError } from '@/lib/api';
@@ -241,32 +249,36 @@ export function AppointmentsPage() {
   const kpiCards = [
     {
       icon: CalendarDays,
-      iconBg: 'bg-primary/10 text-primary',
-      cardClass: 'border-primary/25 bg-linear-to-br from-primary/10 via-card to-card',
+      hero: true,
+      filterStatus: 'ALL' as const,
+      iconClass: 'border border-white/25 bg-white/15 text-white backdrop-blur-md',
       label: 'Total Appointments',
       value: counts?.all,
       hint: rangeHint,
     },
     {
       icon: CheckCircle2,
-      iconBg: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-      cardClass: 'border-emerald-500/25 bg-linear-to-br from-emerald-500/10 via-card to-card',
+      hero: false,
+      filterStatus: 'CONFIRMED' as const,
+      iconClass: 'text-emerald-600 dark:text-emerald-400',
       label: 'Confirmed',
       value: counts?.confirmed,
       hint: 'Active bookings',
     },
     {
       icon: CalendarClock,
-      iconBg: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-      cardClass: 'border-amber-500/25 bg-linear-to-br from-amber-500/10 via-card to-card',
+      hero: false,
+      filterStatus: 'RESCHEDULED' as const,
+      iconClass: 'text-amber-600 dark:text-amber-400',
       label: 'Rescheduled',
       value: counts?.rescheduled,
       hint: 'Moved to another slot',
     },
     {
       icon: XCircle,
-      iconBg: 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
-      cardClass: 'border-rose-500/25 bg-linear-to-br from-rose-500/10 via-card to-card',
+      hero: false,
+      filterStatus: 'CANCELLED' as const,
+      iconClass: 'text-rose-600 dark:text-rose-400',
       label: 'Cancelled',
       value: counts?.cancelled,
       hint: 'Cancelled bookings',
@@ -282,36 +294,88 @@ export function AppointmentsPage() {
             Book patients into consultation sessions and manage queue numbers.
           </p>
         </div>
-        <Button type="button" onClick={() => openBook()}>
-          + Book Appointment
+        <Button
+          type="button"
+          onClick={() => openBook()}
+          className="h-9 cursor-pointer gap-1.5 rounded-full bg-[#2563EB] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1D4ED8]"
+        >
+          <Plus className="size-4" />
+          Book Appointment
         </Button>
       </div>
 
       {/* Summary KPI Cards */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {kpiCards.map((card) => {
           const Icon = card.icon;
+          const isActive = status === card.filterStatus;
           return (
-            <Card key={card.label} className={cn('shadow-none', card.cardClass)}>
-              <CardContent className="flex items-center gap-3.5 p-4">
+            <Card
+              key={card.label}
+              role="button"
+              tabIndex={0}
+              aria-pressed={isActive}
+              title="Click to filter"
+              onClick={() => {
+                setStatus(card.filterStatus);
+                setOffset(0);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setStatus(card.filterStatus);
+                  setOffset(0);
+                }
+              }}
+              className={cn(
+                card.hero
+                  ? 'rounded-3xl border border-white/30 bg-gradient-to-br from-[#2563EB] via-[#2563EB] to-[#0EA5E9] text-white shadow-[0_14px_34px_rgba(37,99,235,0.25)] ring-1 ring-white/20 backdrop-blur-xl transition-all duration-200'
+                  : LIQUID_GLASS_CARD,
+                'cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
+                isActive && !card.hero && 'border-[#2563EB]/45 ring-2 ring-[#2563EB]/25',
+                isActive && card.hero && 'ring-2 ring-white/50',
+              )}
+            >
+              <CardContent className="flex items-center gap-3.5 p-4 sm:p-5">
                 <div
                   className={cn(
-                    'flex size-10 shrink-0 items-center justify-center rounded-xl',
-                    card.iconBg,
+                    card.hero
+                      ? 'flex size-10 shrink-0 items-center justify-center rounded-full'
+                      : cn(GLASS_ICON_CIRCLE, 'size-10'),
+                    card.iconClass,
                   )}
                 >
                   <Icon className="size-5" />
                 </div>
                 <div className="min-w-0">
-                  <p className="truncate text-xs font-medium text-muted-foreground">{card.label}</p>
+                  <p
+                    className={cn(
+                      'truncate text-[11px] font-semibold uppercase tracking-wider sm:text-xs',
+                      card.hero ? 'text-white/85' : 'text-muted-foreground',
+                    )}
+                  >
+                    {card.label}
+                  </p>
                   {typeof card.value === 'number' ? (
-                    <p className="mt-0.5 text-2xl font-bold tracking-tight text-foreground tabular-nums">
+                    <p
+                      className={cn(
+                        'mt-0.5 text-2xl font-bold tracking-tight tabular-nums',
+                        card.hero ? 'text-white' : 'text-foreground',
+                      )}
+                    >
                       {card.value.toLocaleString()}
                     </p>
                   ) : (
-                    <Skeleton className="mt-1 h-7 w-14" />
+                    <Skeleton className={cn('mt-1 h-7 w-14', card.hero && 'bg-white/25')} />
                   )}
-                  <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{card.hint}</p>
+                  <p
+                    className={cn(
+                      'mt-0.5 truncate text-[11px]',
+                      card.hero ? 'text-white/80' : 'text-muted-foreground',
+                    )}
+                  >
+                    {card.hint}
+                  </p>
                 </div>
               </CardContent>
             </Card>
@@ -319,79 +383,113 @@ export function AppointmentsPage() {
         })}
       </div>
 
-      <Card>
-        <CardHeader className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end">
-          <div className="min-w-56">
-            <label className="mb-1 block text-xs text-muted-foreground">Date Range</label>
-            <DateRangePicker
-              value={{ from, to }}
-              align="start"
-              onChange={(next) => {
-                setFrom(next.from);
-                setTo(next.to);
+      <Card className={cn(LIQUID_GLASS_CARD, 'overflow-hidden')}>
+        <CardHeader className="gap-4 border-b border-white/60 pb-4 dark:border-white/10">
+          <div className="flex items-center gap-3">
+            <div className={GLASS_ICON_CIRCLE}>
+              <CalendarDays className="size-4 text-[#2563EB] dark:text-sky-400" />
+            </div>
+            <div>
+              <CardTitle className="text-base font-semibold">Appointment directory</CardTitle>
+              <CardDescription className="text-xs">
+                Filter by date range, doctor, status, or search by patient and booking reference.
+              </CardDescription>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end">
+            <div className="min-w-56">
+              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Date Range
+              </label>
+              <DateRangePicker
+                value={{ from, to }}
+                align="start"
+                className="w-full"
+                triggerClassName="rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
+                onChange={(next) => {
+                  setFrom(next.from);
+                  setTo(next.to);
+                }}
+              />
+            </div>
+            <div className="min-w-44">
+              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Doctor
+              </label>
+              <Select
+                value={doctorId || 'ALL'}
+                onValueChange={(val) => setDoctorId(val === 'ALL' ? '' : val)}
+              >
+                <SelectTrigger className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55">
+                  <SelectValue placeholder="All doctors" />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
+                  <SelectItem value="ALL" className="rounded-xl">All doctors</SelectItem>
+                  {doctors.map((d) => (
+                    <SelectItem key={d.id} value={d.id} className="rounded-xl">
+                      {d.displayName}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="min-w-40">
+              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Status
+              </label>
+              <Select
+                value={status}
+                onValueChange={(val) => setStatus(val as AppointmentStatusFilter)}
+              >
+                <SelectTrigger className="h-9 w-full rounded-full border-white/80 bg-white/70 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl border-white/80 bg-white/90 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/90">
+                  <SelectItem value="CONFIRMED" className="rounded-xl">Confirmed</SelectItem>
+                  <SelectItem value="CHECKED_IN" className="rounded-xl">Checked In</SelectItem>
+                  <SelectItem value="CALLED" className="rounded-xl">Called</SelectItem>
+                  <SelectItem value="IN_SERVICE" className="rounded-xl">In Service</SelectItem>
+                  <SelectItem value="COMPLETED" className="rounded-xl">Completed</SelectItem>
+                  <SelectItem value="CANCELLED" className="rounded-xl">Cancelled</SelectItem>
+                  <SelectItem value="RESCHEDULED" className="rounded-xl">Rescheduled</SelectItem>
+                  <SelectItem value="ALL" className="rounded-xl">All</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="relative flex-1 lg:max-w-xs">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder="Search patient / booking ref"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                className="h-9 rounded-full border-white/80 bg-white/70 pl-9 shadow-2xs backdrop-blur-sm dark:border-white/15 dark:bg-slate-900/55"
+              />
+            </div>
+            <ResetButton
+              className="h-9 rounded-full border-white/80 bg-white/65 px-3.5 backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+              onClick={() => {
+                setFrom(today);
+                setTo(today);
+                setDoctorId('');
+                setStatus('CONFIRMED');
+                setQ('');
+                setOffset(0);
+                setApplied({ from: today, to: today, doctorId: '', status: 'CONFIRMED', q: '' });
               }}
             />
           </div>
-          <div>
-            <label className="mb-1 block text-xs text-muted-foreground">Doctor</label>
-            <select
-              className="h-9 rounded-md border border-input bg-background text-foreground px-3 text-sm shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
-              value={doctorId}
-              onChange={(e) => setDoctorId(e.target.value)}
-            >
-              <option value="">All doctors</option>
-              {doctors.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.displayName}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-muted-foreground">Status</label>
-            <select
-              className="h-9 rounded-md border border-input bg-background text-foreground px-3 text-sm shadow-xs focus:outline-hidden focus:ring-1 focus:ring-ring"
-              value={status}
-              onChange={(e) => setStatus(e.target.value as AppointmentStatusFilter)}
-            >
-              <option value="CONFIRMED">Confirmed</option>
-              <option value="CHECKED_IN">Checked In</option>
-              <option value="CALLED">Called</option>
-              <option value="IN_SERVICE">In Service</option>
-              <option value="COMPLETED">Completed</option>
-              <option value="CANCELLED">Cancelled</option>
-              <option value="RESCHEDULED">Rescheduled</option>
-              <option value="ALL">All</option>
-            </select>
-          </div>
-          <Input
-            placeholder="Search patient / booking ref"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            className="lg:max-w-xs"
-          />
-          <ResetButton
-            className="h-9"
-            onClick={() => {
-              setFrom(today);
-              setTo(today);
-              setDoctorId('');
-              setStatus('CONFIRMED');
-              setQ('');
-              setOffset(0);
-              setApplied({ from: today, to: today, doctorId: '', status: 'CONFIRMED', q: '' });
-            }}
-          />
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="p-0">
           {loading && items.length === 0 ? (
-            <div className="space-y-2">
+            <div className="space-y-3 p-6">
+              <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
             </div>
           ) : null}
           {error ? (
-            <div className="space-y-2">
+            <div className="space-y-2 p-6">
               <p className="text-sm text-destructive">{error}</p>
               <Button type="button" variant="secondary" onClick={() => void load()}>
                 Retry
@@ -399,44 +497,89 @@ export function AppointmentsPage() {
             </div>
           ) : null}
           {!loading && !error && items.length === 0 ? (
-            <div className="py-10 text-center">
-              <p className="text-sm text-muted-foreground">No appointments found for these filters.</p>
-              <Button
-                type="button"
-                variant="secondary"
-                className="mt-3"
-                onClick={() => openBook()}
-              >
-                Book appointment
-              </Button>
+            <div className="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center">
+              <div className={GLASS_ICON_CIRCLE}>
+                <CalendarDays className="size-4 text-muted-foreground" />
+              </div>
+              <p className="text-sm font-medium text-foreground">No appointments found</p>
+              <p className="text-xs text-muted-foreground">
+                Try adjusting your date range, doctor, or status filter.
+              </p>
+              <div className="mt-1 flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 cursor-pointer rounded-full border-white/80 bg-white/70 px-3.5 text-xs backdrop-blur-sm dark:border-white/15 dark:bg-white/[0.06]"
+                  onClick={() => {
+                    setFrom(today);
+                    setTo(today);
+                    setDoctorId('');
+                    setStatus('CONFIRMED');
+                    setQ('');
+                    setOffset(0);
+                    setApplied({ from: today, to: today, doctorId: '', status: 'CONFIRMED', q: '' });
+                  }}
+                >
+                  Reset filters
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8 cursor-pointer rounded-full bg-[#2563EB] px-3.5 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
+                  onClick={() => openBook()}
+                >
+                  Book appointment
+                </Button>
+              </div>
             </div>
           ) : null}
           {items.length > 0 ? (
             <div
-              className={`overflow-hidden rounded-lg border border-border/80 bg-card shadow-2xs transition-opacity duration-150 ${
-                loading ? 'pointer-events-none opacity-60' : ''
-              }`}
+              className={cn(
+                'transition-opacity duration-150',
+                loading && 'pointer-events-none opacity-60',
+              )}
             >
               <Table>
                 <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead>Queue</TableHead>
-                    <TableHead>Patient</TableHead>
-                    <TableHead>Doctor</TableHead>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Session</TableHead>
-                    <TableHead>Source</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                  <TableRow className="border-white/50 bg-white/40 hover:bg-white/40 dark:border-white/10 dark:bg-white/[0.03] dark:hover:bg-white/[0.03]">
+                    <TableHead className="h-10 py-2 pl-6 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Queue
+                    </TableHead>
+                    <TableHead className="h-10 py-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Patient
+                    </TableHead>
+                    <TableHead className="h-10 py-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Doctor
+                    </TableHead>
+                    <TableHead className="h-10 py-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Date
+                    </TableHead>
+                    <TableHead className="h-10 py-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Session
+                    </TableHead>
+                    <TableHead className="h-10 py-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Source
+                    </TableHead>
+                    <TableHead className="h-10 py-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Status
+                    </TableHead>
+                    <TableHead className="h-10 py-2 pr-6 text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Actions
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {items.map((item) => (
-                    <TableRow key={item.id}>
-                      <TableCell className="font-mono font-semibold tracking-wide">
+                    <TableRow
+                      key={item.id}
+                      className="border-white/50 transition-colors hover:bg-white/55 dark:border-white/10 dark:hover:bg-white/[0.05]"
+                    >
+                      <TableCell className="py-2.5 pl-6 font-mono font-semibold tracking-wide">
                         {item.queueDisplay}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="py-2.5">
                         <div className="flex items-center gap-2.5">
                           <PatientAvatar
                             patientId={item.patientId}
@@ -450,7 +593,7 @@ export function AppointmentsPage() {
                           </div>
                         </div>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="py-2.5">
                         {item.doctorId ? (
                           <div className="flex items-center gap-2">
                             <DoctorAvatar
@@ -465,24 +608,24 @@ export function AppointmentsPage() {
                           (item.doctorDisplayName ?? '—')
                         )}
                       </TableCell>
-                      <TableCell>{item.localDate ?? '—'}</TableCell>
-                      <TableCell className="text-sm">
+                      <TableCell className="py-2.5">{item.localDate ?? '—'}</TableCell>
+                      <TableCell className="py-2.5 text-sm">
                         {formatTimeRange(item.startAt, item.endAt)}
                       </TableCell>
-                      <TableCell>{item.bookingSource}</TableCell>
-                      <TableCell>
+                      <TableCell className="py-2.5">{item.bookingSource}</TableCell>
+                      <TableCell className="py-2.5">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge tone={appointmentDisplayStatusTone(item)}>
+                          <Badge tone={appointmentDisplayStatusTone(item)} className="rounded-full px-2.5 py-0.5">
                             {appointmentDisplayStatus(item)}
                           </Badge>
                           {item.rescheduledFromId && item.status !== 'RESCHEDULED' ? (
-                            <Badge tone="pending">Rescheduled</Badge>
+                            <Badge tone="pending" className="rounded-full px-2.5 py-0.5">Rescheduled</Badge>
                           ) : null}
                         </div>
                       </TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="py-2.5 pr-6 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          <TableActionButton asChild label={`View appointment ${item.queueDisplay}`}>
+                          <TableActionButton asChild label={`View appointment ${item.queueDisplay}`} className="rounded-full">
                             <Link to={`/appointments/${item.id}`}>
                               <Eye className="size-3.5" />
                             </Link>
@@ -493,8 +636,9 @@ export function AppointmentsPage() {
                   ))}
                 </TableBody>
               </Table>
-              <div className="border-t border-border/70 bg-muted/20 px-4 py-3">
+              <div className="border-t border-white/50 bg-white/30 px-4 py-3 dark:border-white/10 dark:bg-white/[0.02]">
                 <TablePagination
+                  variant="compact"
                   total={total}
                   limit={limit}
                   offset={offset}

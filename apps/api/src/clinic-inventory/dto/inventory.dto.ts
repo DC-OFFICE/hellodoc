@@ -17,6 +17,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -105,16 +106,17 @@ export class UpdateSupplierDto {
   physicalAddress?: string;
 
   @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => StockItemUnitDto)
+  units?: StockItemUnitDto[];
+
+  @IsOptional()
   @IsBoolean()
   active?: boolean;
 }
 
-export class RecordSupplierPaymentDto {
-  @IsOptional()
-  @Transform(emptyToUndefined)
-  @IsUUID()
-  grnId?: string;
-
+export class SupplierPaymentLineDto {
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
   @IsPositive({ message: 'Payment amount must be greater than 0' })
@@ -127,9 +129,84 @@ export class RecordSupplierPaymentDto {
 
   @IsOptional()
   @Transform(emptyToUndefined)
+  @IsUUID('4')
+  accountId?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   @MaxLength(100)
   referenceNo?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  @MaxLength(120)
+  bankName?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsISO8601()
+  payableDate?: string;
+}
+
+export class RecordSupplierPaymentDto {
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsUUID()
+  grnId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  grnIds?: string[];
+
+  @ValidateIf((o: RecordSupplierPaymentDto) => !o.lines || o.lines.length === 0)
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive({ message: 'Payment amount must be greater than 0' })
+  amount?: number;
+
+  @ValidateIf((o: RecordSupplierPaymentDto) => !o.lines || o.lines.length === 0)
+  @IsString()
+  @IsNotEmpty({ message: 'Payment method is required' })
+  @MaxLength(50)
+  paymentMethod?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsUUID('4')
+  accountId?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  @MaxLength(100)
+  referenceNo?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  @MaxLength(120)
+  bankName?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsISO8601()
+  payableDate?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => SupplierPaymentLineDto)
+  lines?: SupplierPaymentLineDto[];
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
 
   @IsOptional()
   @Transform(emptyToUndefined)
@@ -137,11 +214,58 @@ export class RecordSupplierPaymentDto {
   paidAt?: string;
 }
 
+export class SupplierCashbookQueryDto {
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  @MaxLength(120)
+  search?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsUUID('4')
+  supplierId?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  @MaxLength(50)
+  paymentMethod?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsISO8601()
+  from?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsISO8601()
+  to?: string;
+}
+
 export class CreateBrandDto {
   @IsString()
   @IsNotEmpty({ message: 'Brand name is required' })
   @MaxLength(120)
   name!: string;
+}
+
+export class StockItemUnitDto {
+  @IsString()
+  @IsNotEmpty({ message: 'Unit name is required' })
+  @MaxLength(50)
+  unitName!: string;
+
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive({ message: 'Conversion factor must be greater than 0' })
+  conversionFactor!: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0, { message: 'Unit selling price cannot be negative' })
+  sellingPrice?: number | null;
 }
 
 export class CreateStockItemDto {
@@ -179,6 +303,24 @@ export class CreateStockItemDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0, { message: 'Reorder level cannot be negative' })
   reorderLevel?: number;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  @MaxLength(50)
+  packUnit?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive({ message: 'Units per pack must be greater than 0' })
+  unitsPerPack?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => StockItemUnitDto)
+  units?: StockItemUnitDto[];
 }
 
 export class UpdateStockItemDto {
@@ -223,6 +365,24 @@ export class UpdateStockItemDto {
   reorderLevel?: number;
 
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? '' : value))
+  @IsString()
+  @MaxLength(50)
+  packUnit?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive({ message: 'Units per pack must be greater than 0' })
+  unitsPerPack?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => StockItemUnitDto)
+  units?: StockItemUnitDto[];
+
+  @IsOptional()
   @IsBoolean()
   active?: boolean;
 }
@@ -249,8 +409,27 @@ export class CreateGrnItemDto {
   @IsOptional()
   @Transform(emptyToUndefined)
   @IsString()
+  @MaxLength(50)
+  enteredUnit?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive({ message: 'Conversion factor must be greater than 0' })
+  conversionFactor?: number;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
   @MaxLength(100)
   batchNumber?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'Manufacture date must be in YYYY-MM-DD format',
+  })
+  manufactureDate?: string;
 
   @IsOptional()
   @Transform(emptyToUndefined)
@@ -293,6 +472,11 @@ export class CreateGrnPaymentDto {
     message: 'Payment method must be CASH, CARD_EXTERNAL, or BANK_TRANSFER',
   })
   paymentMethod!: 'CASH' | 'CARD_EXTERNAL' | 'BANK_TRANSFER';
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsUUID('4')
+  accountId?: string;
 
   @IsOptional()
   @Transform(emptyToUndefined)

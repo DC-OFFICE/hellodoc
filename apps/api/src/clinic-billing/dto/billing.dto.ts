@@ -7,6 +7,7 @@ import {
   IsEmail,
   IsIn,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   IsUUID,
@@ -135,6 +136,10 @@ export class BillingSettingsDto {
   @IsOptional()
   @IsIn(['ORDINARY_RECEIPT', 'VAT_TAX_INVOICE'])
   documentMode?: 'ORDINARY_RECEIPT' | 'VAT_TAX_INVOICE';
+
+  @IsOptional()
+  @IsBoolean()
+  requireReceptionPaymentBeforePos?: boolean;
 }
 
 export class CreateServiceDto {
@@ -214,7 +219,7 @@ export class InvoiceItemInput {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(99)
+  @Max(10000)
   quantity?: number;
 
   @IsOptional()
@@ -226,15 +231,44 @@ export class InvoiceItemInput {
   @IsString()
   @Matches(MONEY)
   discount?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  enteredUnit?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @Max(10000)
+  enteredQuantity?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @Max(100000)
+  conversionFactor?: number;
 }
 
 export class CreateInvoiceDto {
+  @IsOptional()
   @IsUUID()
-  patientId!: string;
+  patientId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  customerName?: string;
 
   @IsOptional()
   @IsUUID()
   appointmentId?: string;
+
+  @IsOptional()
+  @IsIn(['RECEPTION', 'PRESCRIPTION', 'WALK_IN'])
+  invoiceType?: 'RECEPTION' | 'PRESCRIPTION' | 'WALK_IN';
 
   @IsArray()
   @ArrayMinSize(1)
@@ -251,6 +285,52 @@ export class SaveInvoiceDraftDto extends CreateInvoiceDto {
   version!: number;
 }
 
+export class CheckoutPaymentLineDto {
+  @IsString()
+  @Matches(MONEY)
+  amount!: string;
+
+  @IsIn(METHODS)
+  method!: (typeof METHODS)[number];
+
+  @IsOptional()
+  @IsUUID()
+  accountId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  externalReference?: string;
+}
+
+export class CheckoutInvoiceDto extends CreateInvoiceDto {
+  @IsOptional()
+  @IsIn(METHODS)
+  method?: (typeof METHODS)[number];
+
+  @IsOptional()
+  @IsUUID()
+  accountId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  externalReference?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => CheckoutPaymentLineDto)
+  payments?: CheckoutPaymentLineDto[];
+
+  @IsString()
+  @MinLength(8)
+  @MaxLength(80)
+  idempotencyKey!: string;
+}
+
 export class VoidInvoiceDto {
   @IsString()
   @MinLength(3)
@@ -265,6 +345,10 @@ export class RecordPaymentDto {
 
   @IsIn(METHODS)
   method!: (typeof METHODS)[number];
+
+  @IsOptional()
+  @IsUUID()
+  accountId?: string;
 
   @IsOptional()
   @IsString()
@@ -284,6 +368,10 @@ export class RefundDto {
 
   @IsIn(METHODS)
   method!: (typeof METHODS)[number];
+
+  @IsOptional()
+  @IsUUID()
+  accountId?: string;
 
   @IsString()
   @MinLength(3)
@@ -324,6 +412,11 @@ export class ListQueryDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(60)
+  invoiceType?: string;
+
+  @IsOptional()
+  @IsString()
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   from?: string;
 
@@ -352,4 +445,10 @@ export class ListQueryDto {
   @IsInt()
   @Min(0)
   offset?: number;
+}
+
+export class PendingPrescriptionsQueryDto {
+  @IsOptional()
+  @IsUUID()
+  patientId?: string;
 }

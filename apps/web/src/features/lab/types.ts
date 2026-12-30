@@ -15,13 +15,24 @@ export const LAB_ADDITIONAL_COST_TYPES: { value: LabAdditionalCostType; label: s
 
 export type LabServiceItem = {
   id: string;
-  stockItemId: string;
+  stockItemId: string | null;
+  templateItemName?: string | null;
+  isLinked?: boolean;
   itemName: string;
   brandName: string;
   measurementType: string;
   quantity: number;
+  sellableStock?: number | null;
   unitBuyingPrice: string;
   lineCost: string;
+};
+
+export type LabConsumableShortage = {
+  stockItemId: string;
+  itemName: string;
+  available: number;
+  required: number;
+  measurementType: string;
 };
 
 export type LabServiceAdditionalCost = {
@@ -37,6 +48,11 @@ export type LabService = {
   name: string;
   sellingPrice: string;
   active: boolean;
+  sourceTemplateId?: string | null;
+  isCustomized?: boolean;
+  unlinkedItemsCount?: number;
+  consumablesInStock?: boolean;
+  insufficientConsumables?: LabConsumableShortage[];
   items: LabServiceItem[];
   additionalCosts: LabServiceAdditionalCost[];
   itemsCost: string;
