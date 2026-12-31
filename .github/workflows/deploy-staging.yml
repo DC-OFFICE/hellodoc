@@ -108,6 +108,8 @@ jobs:
           context: .
           file: deploy/caprover/Dockerfile.api
           push: true
+          provenance: false
+          sbom: false
           tags: |
             ${{ steps.image.outputs.api }}
             ${{ steps.image.outputs.api_latest }}
@@ -120,6 +122,8 @@ jobs:
           context: .
           file: deploy/caprover/Dockerfile.web
           push: true
+          provenance: false
+          sbom: false
           tags: |
             ${{ steps.image.outputs.web }}
             ${{ steps.image.outputs.web_latest }}
